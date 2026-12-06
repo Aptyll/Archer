@@ -28,7 +28,7 @@ export const WAVES = [
 export const TIERS = [
   { n: 1, numeral: 'I', name: 'The Trial', rule: 'The trial as the forest made it.', apply() {} },
   {
-    n: 2, numeral: 'II', name: 'Restless', rule: '30% more creatures, and slimes hop 20% faster.',
+    n: 2, numeral: 'II', name: 'Restless', rule: '30% more slimes, and they hop 20% faster.',
     apply(m) { m.countMul = 1.3; m.slimeHop = 1.2; },
   },
   {

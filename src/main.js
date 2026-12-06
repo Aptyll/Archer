@@ -243,8 +243,23 @@ function renderTierPick() {
     const el = document.getElementById(id);
     if (el) el.innerHTML = html;
   }
+  renderRecords();
 }
 const devOn = () => document.body.classList.contains('dev');
+// The records page beside the pause menu: one row per tier, so the ladder reads as
+// the player's own history.
+function renderRecords() {
+  const el = document.getElementById('records');
+  if (!el) return;
+  const head = '<tr><th>Trial</th><th>Best score</th><th>Best time</th><th>Furthest</th><th>Clears</th></tr>';
+  const rows = TIERS.map((t) => {
+    const r = records.of(t.n);
+    if (t.n > records.unlocked) return `<tr class="locked"><td><b>${t.numeral}</b> ${t.name}</td><td colspan="4">Clear Trial ${TIERS[t.n - 2].numeral} to unlock</td></tr>`;
+    const cur = t.n === trial.tier ? ' class="cur"' : '';
+    return `<tr${cur}><td><b>${t.numeral}</b> ${t.name}</td><td>${r.score ? r.score.toLocaleString() : '-'}</td><td>${r.time ? fmtTime(r.time) : '-'}</td><td>${r.clears ? 'Cleared' : r.wave ? `Wave ${r.wave}` : '-'}</td><td>${r.clears || '-'}</td></tr>`;
+  });
+  el.innerHTML = head + rows.join('');
+}
 function stepTier(d) {
   // With the developer overlay on (F3), every tier can be picked for testing.
   const cap = devOn() ? MAX_TIER : records.unlocked;

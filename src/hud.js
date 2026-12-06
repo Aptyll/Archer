@@ -117,6 +117,11 @@ export class Hud {
             <tr><td>Art style</td><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td></tr>
           </table>
         </div>
+        <div class="menu panel records">
+          <h2>Your trials</h2>
+          <table class="reclist" id="records"></table>
+          <div class="note">Bests are kept in this browser, one row per trial.</div>
+        </div>
       </div>
     `;
     const $ = (id) => document.getElementById(id);
