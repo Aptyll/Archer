@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, hash3 } from './rng.js';
 import { WIND, WIND_GLSL, bindWind, windAt } from './wind.js';
+import { patchCutaway } from './foliage/cutaway.js';
 
 // Trees: three species built from tapered tubes (trunk, roots, branches) and
 // lumpy leaf clumps, all colored per vertex so a whole tree is one material.
@@ -209,9 +210,25 @@ function barkColor(C, { marks = false, mossSide = 0 } = {}) {
 }
 
 // ---- Species --------------------------------------------------------------------
-// Each returns { trunk, crown, pivotY }: trunk holds the trunk and roots (static),
-// crown the branches and leaves, positioned relative to pivotY so it can sway.
-// Units are before the tree's scale; the old trees topped out near 3.3.
+// Each returns { trunk, crown, pivotY, crownY, crownR }: trunk holds the trunk,
+// roots and low side branches (static), crown the upper branches and leaves,
+// positioned relative to pivotY so it can sway. Every tree draws its own height,
+// crown width, clump count, clump sizes and branches from its seed.
+
+// Height of the world's trees, as a multiple of the original 3.3 m trees.
+// ?treeh=N overrides it for comparisons.
+const urlH = typeof location !== 'undefined' ? parseFloat(new URLSearchParams(location.search).get('treeh')) : NaN;
+export const TREE = { height: urlH > 0 ? urlH : 3 };
+
+const range = (rnd, a, b) => a + rnd() * (b - a);
+// Per-tree proportions: tallness T (trunk and tiers), crown width W, trunk girth.
+function proportions(rnd, q) {
+  const H = TREE.height;
+  const T = H * range(rnd, 0.82, 1.18);
+  const W = (1 + (H - 1) * 0.35) * range(rnd, 0.8, 1.22);
+  const girth = Math.min(q.girthMax, 1 + (T - 1) * 0.22) * range(rnd, 0.9, 1.1);
+  return { T, W, girth };
+}
 
 function roots(R0, n, rnd, color, q, spread = 1) {
   const out = [];
@@ -220,123 +237,171 @@ function roots(R0, n, rnd, color, q, spread = 1) {
     const a = a0 + (k / n) * Math.PI * 2 + (rnd() - 0.5) * 0.7;
     const len = (0.55 + rnd() * 0.45) * spread;
     const ca = Math.cos(a), sa = Math.sin(a);
+    const lift = 0.42 * Math.sqrt(spread);
     const path = [
-      new THREE.Vector3(ca * R0 * 0.35, 0.42, sa * R0 * 0.35),
-      new THREE.Vector3(ca * R0 * 1.05, 0.14, sa * R0 * 1.05),
+      new THREE.Vector3(ca * R0 * 0.35, lift, sa * R0 * 0.35),
+      new THREE.Vector3(ca * R0 * 1.05, lift * 0.33, sa * R0 * 1.05),
       new THREE.Vector3(ca * (R0 * 1.1 + len * 0.6), 0.05, sa * (R0 * 1.1 + len * 0.6)),
       new THREE.Vector3(ca * (R0 * 1.1 + len), -0.16, sa * (R0 * 1.1 + len)),
     ];
-    const rr = R0 * (0.42 + rnd() * 0.12);
+    const rr = R0 * (0.36 + rnd() * 0.16);
     out.push(tube(path, q.rootRadial, q.rootSegs, (u) => rr * (1 - u * 0.6) * (1 + 0.4 * Math.exp(-u * 6)), (u, ang, p, c) => color(p.y, ang, 0.3, c, p)));
   }
   return out;
 }
 
-function trunkTube(path, R0, taper, flareK, lobes, rnd, q, color) {
+function trunkTube(path, R0, taper, flareK, lobes, rnd, q, color, len = 1) {
   const ph = rnd() * 6.28;
   const s = rnd() * 40;
-  return tube(path, q.trunkRadial, q.trunkSegs, (u, a) => {
-    const flare = flareK * Math.exp(-u * 7) * (0.7 + 0.3 * Math.cos(a * lobes + ph));
-    const ridge = 0.05 * Math.sin(a * 7 + noise3(u * 3, s, 0) * 3);
+  const k = 3 * len;
+  return tube(path, q.trunkRadial, Math.round(q.trunkSegs * Math.sqrt(len)), (u, a) => {
+    const flare = flareK * Math.exp(-u * 7 * len) * (0.7 + 0.3 * Math.cos(a * lobes + ph));
+    const ridge = 0.05 * Math.sin(a * 7 + noise3(u * k, s, 0) * 3);
     return R0 * (1 - taper * u) * (1 + flare + ridge);
   }, (u, a, p, c) => {
-    const ridge = 0.5 + 0.5 * Math.sin(a * 7 + noise3(u * 3, s, 0) * 3);
+    const ridge = 0.5 + 0.5 * Math.sin(a * 7 + noise3(u * k, s, 0) * 3);
     return color(p.y, a, ridge, c, p);
   });
+}
+
+// A trunk path from the ground to `top`, with a random bend partway up.
+function trunkPath(top, bend, rnd) {
+  const b = (f) => new THREE.Vector3(top.x * f * f + (rnd() - 0.5) * bend, top.y * f, top.z * f * f + (rnd() - 0.5) * bend);
+  return [new THREE.Vector3(0, -0.1, 0), b(0.35), b(0.7), top];
+}
+
+// A branch from `from` toward `to`, arching up, tapering from r.
+function branch(from, to, r, q, color, arch = 0.25) {
+  const mid = from.clone().lerp(to, 0.5);
+  mid.y += arch * from.distanceTo(to);
+  return tube([from, mid, to], q.branchRadial, 4, (u) => r * (1 - u * 0.6), (u, a, p, c) => color(p.y, a, 0.4, c, p));
+}
+
+// Low side branches off the trunk, each ending in a small clump. They break up
+// the tall bare trunk and make every tree's silhouette its own.
+function sideBranches(n, R0, hLo, hHi, top, W, rnd, q, color, leaf, trunk, clumps) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd() * 6.28;
+    const f = range(rnd, hLo, hHi);
+    const from = new THREE.Vector3(top.x * f * f, top.y * f, top.z * f * f);
+    const len = range(rnd, 0.55, 1.05) * W;
+    const to = from.clone().add(new THREE.Vector3(Math.cos(a) * len, len * range(rnd, 0.25, 0.6), Math.sin(a) * len));
+    trunk.push(branch(from, from.clone().lerp(to, 0.85), R0 * range(rnd, 0.28, 0.38), q, color, 0.15));
+    const r = range(rnd, 0.28, 0.46) * W;
+    trunk.push(clump(to, r, q.detail, rnd, leaf, { lift: 0.35, others: clumps }));
+  }
 }
 
 function oak(rnd, q) {
   const C = COL.oak;
   const color = barkColor(C, { mossSide: rnd() * 6.28 });
-  const R0 = 0.3;
-  const H = 1.55;
-  const lean = new THREE.Vector3((rnd() - 0.5) * 0.25, 0, (rnd() - 0.5) * 0.25);
-  const top = new THREE.Vector3(lean.x, H, lean.z);
+  const { T, W, girth } = proportions(rnd, q);
+  const R0 = 0.3 * girth;
+  const H = 1.55 * T;
+  const lean = 0.12 * T;
+  const top = new THREE.Vector3((rnd() - 0.5) * lean, H, (rnd() - 0.5) * lean);
   const trunk = [
-    trunkTube([new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(lean.x * 0.2, H * 0.45, lean.z * 0.2), top], R0, 0.4, 0.55, 5, rnd, q, color),
-    ...roots(R0, q.roots, rnd, color, q),
+    trunkTube(trunkPath(top, 0.12 * T, rnd), R0, 0.45, q.flare, 5, rnd, q, color, T),
+    ...roots(R0, q.roots + Math.floor(rnd() * 2), rnd, color, q, 1 + (T - 1) * 0.2),
   ];
-  const pivotY = H * 0.9;
-  // Canopy clumps: a crown on top, a ring of mid clumps, a few low ones.
+  const pivotY = H * 0.86;
+  const at = (dx, dy, dz) => new THREE.Vector3(top.x + dx, H + dy, top.z + dz);
+  // Canopy clumps: one or two on top, a ring of mid clumps, a few low ones,
+  // all with their own sizes.
   const clumps = [];
-  clumps.push({ c: new THREE.Vector3(lean.x, 2.5, lean.z), r: 0.75, lift: 1 });
-  const nMid = 5;
+  const nTop = 1 + (rnd() < 0.5 ? 1 : 0);
+  for (let i = 0; i < nTop; i++) {
+    const a = rnd() * 6.28, d = nTop > 1 ? 0.3 * W : 0;
+    clumps.push({ c: at(Math.cos(a) * d, range(rnd, 0.85, 1.1) * W, Math.sin(a) * d), r: range(rnd, 0.55, 0.85) * W, lift: 1 });
+  }
+  const nMid = q.midMin + Math.floor(rnd() * (q.midMax - q.midMin + 1));
   const a0 = rnd() * 6.28;
   for (let i = 0; i < nMid; i++) {
-    const a = a0 + (i / nMid) * 6.28 + (rnd() - 0.5) * 0.6;
-    const d = 0.58 + rnd() * 0.14;
-    clumps.push({ c: new THREE.Vector3(lean.x + Math.cos(a) * d, 2.0 + rnd() * 0.3, lean.z + Math.sin(a) * d), r: 0.52 + rnd() * 0.1, lift: 0.65 });
+    const a = a0 + (i / nMid) * 6.28 + (rnd() - 0.5) * 0.7;
+    const d = range(rnd, 0.48, 0.82) * W;
+    clumps.push({ c: at(Math.cos(a) * d, range(rnd, 0.3, 0.75) * W, Math.sin(a) * d), r: range(rnd, 0.38, 0.72) * W, lift: 0.65 });
   }
-  for (let i = 0; i < q.low; i++) {
-    const a = a0 + 0.6 + (i / q.low) * 6.28 + (rnd() - 0.5) * 0.8;
-    const d = 0.8 + rnd() * 0.12;
-    clumps.push({ c: new THREE.Vector3(lean.x + Math.cos(a) * d, 1.6 + rnd() * 0.15, lean.z + Math.sin(a) * d), r: 0.4 + rnd() * 0.08, lift: 0.2 });
+  const nLow = Math.floor(rnd() * (q.low + 1));
+  for (let i = 0; i < nLow; i++) {
+    const a = a0 + 0.6 + (i / Math.max(1, nLow)) * 6.28 + (rnd() - 0.5) * 0.8;
+    const d = range(rnd, 0.75, 1.0) * W;
+    clumps.push({ c: at(Math.cos(a) * d, range(rnd, 0, 0.2) * W, Math.sin(a) * d), r: range(rnd, 0.3, 0.48) * W, lift: 0.2 });
   }
   const crown = [];
-  // Branches fork from the trunk top toward the mid clumps.
-  for (let i = 1; i <= nMid; i += q.branchStep) {
+  // Branches fork from the upper trunk toward the mid and low clumps.
+  for (let i = nTop; i < clumps.length; i += q.branchStep) {
     const k = clumps[i].c;
-    const from = new THREE.Vector3(lean.x * 0.9, H * (0.78 + rnd() * 0.12), lean.z * 0.9);
-    const mid = from.clone().lerp(k, 0.5);
-    mid.y += 0.25;
-    const end = from.clone().lerp(k, 0.82);
-    crown.push(tube([from, mid, end], q.branchRadial, 4, (u) => R0 * 0.5 * (1 - u * 0.55), (u, a, p, c) => color(p.y, a, 0.4, c, p)));
+    const from = new THREE.Vector3(top.x * 0.9, H * range(rnd, 0.74, 0.92), top.z * 0.9);
+    crown.push(branch(from, from.clone().lerp(k, 0.82), R0 * range(rnd, 0.38, 0.52), q, color));
   }
   for (const k of clumps) crown.push(clump(k.c, k.r, q.detail, rnd, C.leaf, { lift: k.lift, others: clumps }));
-  return { trunk, crown, pivotY, crownY: 1.55, crownR: 1.15 };
+  sideBranches(Math.floor(rnd() * (q.side + 1)), R0, 0.4, 0.72, top, W, rnd, q, color, C.leaf, trunk, clumps);
+  return { trunk, crown, pivotY, crownY: H + 0.1 * W, crownR: 0.85 * W };
 }
 
 function birch(rnd, q) {
   const C = COL.birch;
   const color = barkColor(C, { marks: true, mossSide: rnd() * 6.28 });
-  const R0 = 0.15;
-  const H = 2.5;
-  const lx = (rnd() - 0.5) * 0.4, lz = (rnd() - 0.5) * 0.4;
+  const { T, W, girth } = proportions(rnd, q);
+  const R0 = 0.15 * girth;
+  const H = 2.5 * T;
+  const top = new THREE.Vector3((rnd() - 0.5) * 0.18 * T, H, (rnd() - 0.5) * 0.18 * T);
   const trunk = [
-    trunkTube([new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(lx * 0.3 + 0.05, H * 0.5, lz * 0.3), new THREE.Vector3(lx, H, lz)], R0, 0.45, 0.45, 4, rnd, q, color),
-    ...roots(R0, Math.max(3, q.roots - 1), rnd, color, q, 0.7),
+    trunkTube(trunkPath(top, 0.15 * T, rnd), R0, 0.45, 0.45, 4, rnd, q, color, T),
+    ...roots(R0, Math.max(3, q.roots - 1), rnd, color, q, 0.7 * (1 + (T - 1) * 0.15)),
   ];
-  const pivotY = 1.6;
-  const clumps = [{ c: new THREE.Vector3(lx, 3.15, lz), r: 0.55, lift: 1 }];
+  const base = H - 0.75 * W;
+  const pivotY = base;
+  const span = 1.0 * W + range(rnd, 0, 0.5) * W;
+  const clumps = [{ c: new THREE.Vector3(top.x, base + span + 0.35 * W, top.z), r: range(rnd, 0.42, 0.6) * W, lift: 1 }];
   const a0 = rnd() * 6.28;
-  const n = q.low + 3;
+  const n = q.low + 3 + Math.floor(rnd() * 3);
   for (let i = 0; i < n; i++) {
-    const a = a0 + i * 2.4;
+    const a = a0 + i * 2.4 + (rnd() - 0.5) * 0.5;
     const t = i / (n - 1);
-    const d = 0.38 + 0.18 * Math.sin(t * Math.PI) + rnd() * 0.1;
-    clumps.push({ c: new THREE.Vector3(lx * (0.6 + t * 0.4) + Math.cos(a) * d, 2.85 - t * 1.0, lz * (0.6 + t * 0.4) + Math.sin(a) * d), r: 0.46 + rnd() * 0.1 - t * 0.06, lift: 0.85 - t * 0.6 });
+    const d = (0.32 + 0.2 * Math.sin(t * Math.PI) + rnd() * 0.12) * W;
+    const y = base + span * (1 - t);
+    const f = Math.min(1, y / H);
+    clumps.push({ c: new THREE.Vector3(top.x * f * f + Math.cos(a) * d, y, top.z * f * f + Math.sin(a) * d), r: (range(rnd, 0.32, 0.56) - t * 0.06) * W, lift: 0.85 - t * 0.6 });
   }
   const crown = [];
   for (let i = 1; i < clumps.length; i += 2) {
     const k = clumps[i].c;
-    const from = new THREE.Vector3(lx * 0.7, k.y - 0.45, lz * 0.7);
-    crown.push(tube([from, from.clone().lerp(k, 0.5).add(new THREE.Vector3(0, 0.12, 0)), from.clone().lerp(k, 0.85)], q.branchRadial, 3, (u) => 0.055 * (1 - u * 0.5), (u, a, p, c) => color(p.y, a, 0.3, c, p)));
+    const fy = k.y - 0.45 * W;
+    const f = Math.min(1, fy / H);
+    const from = new THREE.Vector3(top.x * f * f, fy, top.z * f * f);
+    crown.push(branch(from, from.clone().lerp(k, 0.85), R0 * 0.4, q, color, 0.2));
   }
   for (const k of clumps) crown.push(clump(k.c, k.r, q.detail, rnd, C.leaf, { lift: k.lift, squash: 0.95, lump: 0.2, others: clumps }));
-  return { trunk, crown, pivotY, crownY: 1.9, crownR: 0.8 };
+  sideBranches(Math.floor(rnd() * q.side), R0, 0.45, 0.7, top, W * 0.7, rnd, q, color, C.leaf, trunk, clumps);
+  return { trunk, crown, pivotY, crownY: base, crownR: 0.6 * W };
 }
 
 function pine(rnd, q) {
   const C = COL.pine;
   const color = barkColor(C, { mossSide: rnd() * 6.28 });
-  const R0 = 0.24;
-  const H = 3.4;
+  const { T, W, girth } = proportions(rnd, q);
+  const R0 = 0.24 * girth;
+  const H = 3.4 * T;
+  const top = new THREE.Vector3((rnd() - 0.5) * 0.08 * T, H, (rnd() - 0.5) * 0.08 * T);
   const trunk = [
-    trunkTube([new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(0.03, H * 0.5, -0.02), new THREE.Vector3(0, H, 0)], R0, 0.75, 0.5, 4, rnd, q, color),
-    ...roots(R0, q.roots, rnd, color, q, 0.8),
+    trunkTube(trunkPath(top, 0.06 * T, rnd), R0, 0.75, q.flare, 4, rnd, q, color, T),
+    ...roots(R0, q.roots, rnd, color, q, 0.8 * (1 + (T - 1) * 0.2)),
   ];
-  const pivotY = 0.8;
+  // Tall pines carry a bare lower trunk; tiers start part way up.
+  const y0 = 0.75 * T * range(rnd, 0.7, 1.3);
+  const pivotY = y0;
   const crown = [];
-  const tiers = q.tiers;
-  let y = 0.75;
+  const tiers = Math.min(q.tiersMax, Math.round(5 + (T - 1) * 2.2 + (rnd() - 0.5) * 2));
+  const R = 1.45 * W * range(rnd, 0.85, 1.15);
+  const step = (H + 0.3 - y0) / tiers;
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1);
-    const R = 1.45 - t * 1.0 + (rnd() - 0.5) * 0.1;
-    const h = 0.95 - t * 0.3;
-    crown.push(pineTier(y, R, h, 7 + Math.round(rnd() * 2) - (i > tiers - 3 ? 1 : 0), rnd() * 6.28, rnd, C.leaf, t));
-    y += 0.62 - t * 0.12;
+    const Ri = R * (1 - t * 0.75) * range(rnd, 0.9, 1.1);
+    const h = Math.max(step * 1.5, 0.95 * W * (1 - t * 0.35));
+    crown.push(pineTier(y0 + i * step, Ri, h, 7 + Math.round(rnd() * 2) - (i > tiers - 3 ? 1 : 0), rnd() * 6.28, rnd, C.leaf, t));
   }
-  return { trunk, crown, pivotY, crownY: 1.3, crownR: 1 };
+  return { trunk, crown, pivotY, crownY: y0, crownR: R * 0.7 };
 }
 
 const SPECIES = { oak, birch, pine };
@@ -349,9 +414,10 @@ export function speciesFor(kind, x, z, allowBirch = true) {
   return hash3(x, 1.7, z)[0] < 0.4 ? 'birch' : 'oak';
 }
 
+// Cover trees keep their trunk (flare included) near the 0.42 * scale collider.
 const QUALITY = {
-  hero: { detail: 3, trunkRadial: 14, trunkSegs: 10, rootRadial: 8, rootSegs: 7, roots: 5, branchRadial: 7, branchStep: 1, low: 3, tiers: 6 },
-  ring: { detail: 2, trunkRadial: 8, trunkSegs: 5, rootRadial: 5, rootSegs: 4, roots: 4, branchRadial: 5, branchStep: 2, low: 2, tiers: 5 },
+  hero: { detail: 3, trunkRadial: 14, trunkSegs: 10, rootRadial: 8, rootSegs: 7, roots: 5, branchRadial: 7, branchStep: 1, midMin: 5, midMax: 8, low: 4, side: 2, tiersMax: 13, girthMax: 1.15, flare: 0.4 },
+  ring: { detail: 2, trunkRadial: 8, trunkSegs: 5, rootRadial: 5, rootSegs: 4, roots: 4, branchRadial: 5, branchStep: 2, midMin: 4, midMax: 7, low: 3, side: 2, tiersMax: 10, girthMax: 1.5, flare: 0.55 },
 };
 
 function buildParts(species, seed, quality) {
@@ -364,32 +430,50 @@ function buildParts(species, seed, quality) {
   return { trunk, crown, pivotY: t.pivotY, crownY: t.crownY, crownR: t.crownR };
 }
 
-// One white toon material with vertex colors, shared by every tree.
-let sharedMat = null;
-function treeMaterial(S) {
-  if (!sharedMat) {
-    sharedMat = S.material('#ffffff');
-    sharedMat.vertexColors = true;
+// White toon materials with vertex colors, shared by every tree. Leaves get
+// their own so the rustle patch never touches trunks.
+const mats = {};
+function treeMaterial(S, kind = 'wood') {
+  if (!mats[kind]) {
+    mats[kind] = S.material('#ffffff');
+    mats[kind].vertexColors = true;
   }
-  return sharedMat;
+  return mats[kind];
 }
 
-// Crown height and radius (world units, scaled) for hanging vines and such.
-export function treeCrown(species, scale) {
-  const c = { oak: [1.55, 1.15], birch: [1.9, 0.8], pine: [1.3, 1] }[species];
-  return { crownY: c[0] * scale, crownR: c[1] * scale };
+// ---- Forest ring variants -----------------------------------------------------
+// Each species has RING_VARIANTS seeded models; a ring spot picks one by a hash
+// of its position and stretches it a little, so neighbours never match.
+const RING_VARIANTS = 6;
+const ringParts = new Map();
+function ringVariant(species, v) {
+  const key = species + v;
+  if (!ringParts.has(key)) ringParts.set(key, buildParts(species, 1000 + v * 7919 + species.length * 131, 'ring'));
+  return ringParts.get(key);
+}
+function ringPick(x, z) {
+  const h = hash3(x, 5.3, z);
+  const h2 = hash3(z, 8.1, x);
+  return { v: Math.floor(h[0] * RING_VARIANTS), tint: h[1], ph: h[2] * 6.28, sy: 0.88 + h2[0] * 0.26, sxz: 0.9 + h2[1] * 0.22 };
+}
+
+// Crown height and radius (world units) of the ring tree at (x, z), for vines.
+export function treeCrown(species, scale, x = 0, z = 0) {
+  const p = ringPick(x, z);
+  const parts = ringVariant(species, p.v);
+  return { crownY: parts.crownY * scale * p.sy, crownR: parts.crownR * scale * p.sxz };
 }
 
 // A cover tree for the glade: { g, crown }. The crown group pivots near the
 // trunk top, so rotating it sways branches and leaves while roots stay put.
-export function makeCoverTree(S, species, scale, x, z) {
-  const seed = (hash3(x, 3.1, z)[0] * 1e9) >>> 0;
+// Push `g` (not just the crown) through applyCutaway: tall trunks hide
+// characters too.
+export function makeCoverTree(S, species, scale, x, z, seed = (hash3(x, 3.1, z)[0] * 1e9) >>> 0) {
   const parts = buildParts(species, seed, 'hero');
-  const mat = treeMaterial(S);
   const g = new THREE.Group();
-  const trunk = new THREE.Mesh(parts.trunk, mat);
+  const trunk = new THREE.Mesh(parts.trunk, treeMaterial(S));
   trunk.castShadow = trunk.receiveShadow = true;
-  // Same layer as the cut-away crown (out of the normal-outline pass): on layer 0
+  // Layer 1 like the cut-away crown (out of the normal-outline pass): on layer 0
   // the trunk's normal edges were inked straight through the canopy above it.
   // Depth edges still outline it against the ground.
   trunk.layers.set(1);
@@ -397,8 +481,9 @@ export function makeCoverTree(S, species, scale, x, z) {
   parts.crown.translate(0, -parts.pivotY, 0);
   const crown = new THREE.Group();
   crown.position.y = parts.pivotY;
-  const leaves = new THREE.Mesh(parts.crown, mat);
+  const leaves = new THREE.Mesh(parts.crown, treeMaterial(S, 'leaves'));
   leaves.castShadow = leaves.receiveShadow = true;
+  leaves.userData.rustle = true;
   crown.add(leaves);
   g.add(crown);
   g.scale.setScalar(scale);
@@ -428,7 +513,7 @@ const RUSTLE = /* glsl */ `
 }`;
 export function addRustle(obj) {
   obj.traverse((o) => {
-    if (!o.isMesh || o.material.userData.rustle) return;
+    if (!o.isMesh || !o.userData.rustle || o.material.userData.rustle) return;
     const m = o.material;
     const prev = m.onBeforeCompile;
     m.onBeforeCompile = (sh, r) => {
@@ -447,15 +532,16 @@ export function addRustle(obj) {
 // The forest ring: collect placements, then build one InstancedMesh per
 // species variant. update() leans every tree from its base with the shared wind.
 export function createTreeRing(S) {
-  const VARIANTS = 3;
   const items = [];
   return {
     add(species, x, z, scale, rot) {
-      const h = hash3(x, 5.3, z);
-      items.push({ species, x, z, scale, rot, v: Math.floor(h[0] * VARIANTS), tint: h[1], ph: h[2] * 6.28 });
+      items.push({ species, x, z, scale, rot, ...ringPick(x, z) });
     },
-    build(parent) {
-      const mat = treeMaterial(S);
+    // U: the foliage uniforms, for the cutaway around characters (tall ring
+    // trees along the near edge reach far over the glade on screen).
+    build(parent, U) {
+      let mat = treeMaterial(S);
+      if (U) mat = patchCutaway(mat, U);
       const groups = new Map();
       for (const it of items) {
         const key = it.species + it.v;
@@ -467,13 +553,11 @@ export function createTreeRing(S) {
       dummy.rotation.order = 'ZXY';
       const col = new THREE.Color();
       for (const [key, list] of groups) {
-        const species = list[0].species;
-        const parts = buildParts(species, 1000 + list[0].v * 7919 + species.length * 131, 'ring');
+        const parts = ringVariant(list[0].species, list[0].v);
         const geo = mergeGeometries([parts.trunk, parts.crown]);
-        parts.trunk.dispose();
-        parts.crown.dispose();
         const mesh = new THREE.InstancedMesh(geo, mat, list.length);
         mesh.castShadow = mesh.receiveShadow = true;
+        if (U) mesh.layers.set(1); // out of the normal pass, which cannot cut away
         mesh.name = 'trees-' + key;
         list.forEach((it, i) => {
           col.setHSL(0, 0, 0.8 + it.tint * 0.14);
@@ -482,6 +566,11 @@ export function createTreeRing(S) {
         meshes.push({ mesh, list });
         parent.add(mesh);
       }
+      for (const p of ringParts.values()) {
+        p.trunk.dispose();
+        p.crown.dispose();
+      }
+      ringParts.clear();
       const place = (t) => {
         const wx = WIND.uWindDir.value.x, wz = WIND.uWindDir.value.y;
         for (const { mesh, list } of meshes) {
@@ -490,7 +579,7 @@ export function createTreeRing(S) {
             dummy.position.set(it.x, 0, it.z);
             // Lean along the wind: tilt about the axis perpendicular to it.
             dummy.rotation.set(lean * wz, it.rot, -lean * wx);
-            dummy.scale.setScalar(it.scale);
+            dummy.scale.set(it.scale * it.sxz, it.scale * it.sy, it.scale * it.sxz);
             dummy.updateMatrix();
             mesh.setMatrixAt(i, dummy.matrix);
           });
