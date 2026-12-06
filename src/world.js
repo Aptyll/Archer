@@ -4,6 +4,7 @@ import { segFor } from './styles.js';
 import { hash3 } from './rng.js';
 import { createFoliage } from './foliage/index.js';
 import { applyCutaway } from './foliage/cutaway.js';
+import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle } from './trees.js';
 
 export const GLADE_R = 17;
 export const PLAY_R = GLADE_R - 1.4;
@@ -123,56 +124,6 @@ export function buildWorld(scene, S, M, rng) {
   const props = [];
 
   // ---- Builders ----------------------------------------------------------------
-  const makeTree = (kind, scale, big) => {
-    const g = new THREE.Group();
-    const crown = new THREE.Group();
-    const lolli = kind === 'lolli' || kind === 'blossom';
-    const trunkH = lolli ? 1.6 : 1.0;
-    const tr = big ? 0.32 : 0.2;
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(tr * 0.75, tr, trunkH, seg(8)), M(P.wood));
-    trunk.position.y = trunkH / 2;
-    g.add(trunk);
-    crown.position.y = trunkH;
-    g.add(crown);
-    const c1 = big ? P.leaf : P.canopy;
-    const c2 = big ? P.leaf2 : P.canopy2;
-    if (kind === 'pine') {
-      [1.3, 1.0, 0.7].forEach((r, i) => {
-        const c = new THREE.Mesh(jitter(new THREE.ConeGeometry(r, 1.2, seg(9)), S.jitter * 0.6), M(i === 1 ? c2 : c1));
-        c.position.y = 0.4 + i * 0.65;
-        crown.add(c);
-      });
-    } else if (kind === 'ico') {
-      const a = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(1.25, 0), S.jitter), M(c1));
-      a.position.y = 0.9;
-      const b = new THREE.Mesh(jitter(new THREE.IcosahedronGeometry(0.75, 0), S.jitter), M(c2));
-      b.position.set(0.55, 1.55, 0.2);
-      crown.add(a, b);
-    } else if (kind === 'puff') {
-      [
-        [0, 0.9, 0, 1.05, c1],
-        [0.7, 0.75, 0.25, 0.7, c1],
-        [-0.6, 0.8, -0.2, 0.75, c1],
-        [0.1, 1.6, 0.05, 0.75, c2],
-      ].forEach(([x, y, z, r, c]) => {
-        const s = new THREE.Mesh(new THREE.SphereGeometry(r, seg(16), seg(12)), M(c));
-        s.position.set(x, y, z);
-        crown.add(s);
-      });
-    } else {
-      const col = kind === 'blossom' ? c2 : c1;
-      const s = new THREE.Mesh(new THREE.SphereGeometry(1.15, seg(18), seg(14)), M(col));
-      s.position.y = 0.85;
-      s.scale.set(1, 0.92, 1);
-      const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.55, seg(14), seg(10)), M(col));
-      s2.position.set(0.75, 0.45, 0.35);
-      crown.add(s, s2);
-    }
-    g.scale.setScalar(scale);
-    shadowAll(g);
-    return { g, crown };
-  };
-
   const capGeo = (() => {
     const g = new THREE.SphereGeometry(1, seg(14), seg(8), 0, Math.PI * 2, 0, Math.PI / 2);
     g.scale(1, 0.62, 1);
@@ -224,15 +175,13 @@ export function buildWorld(scene, S, M, rng) {
 
   // ---- Forest ring (static, baked) -------------------------------------------
   const forest = new THREE.Group();
+  const ring = createTreeRing(S);
   tryPlace(GLADE_R + 1.2, GLADE_R + 14, 2.0, 90, (x, z, a, r) => {
     const kind = S.treeKinds[Math.floor(rng() * S.treeKinds.length)];
     const sc = 1.15 + rng() * 0.6 + (r - GLADE_R) * 0.03;
-    const { g } = makeTree(kind, sc, false);
-    g.position.set(x, 0, z);
-    g.rotation.y = rng() * Math.PI * 2;
-    forest.add(g);
-    const lolli = kind === 'lolli' || kind === 'blossom';
-    props.push({ x, z, r: 0.22 * sc, kind: 'ring', tree: kind, scale: sc, crownY: (lolli ? 1.85 : 1.3) * sc, crownR: sc });
+    const species = speciesFor(kind, x, z);
+    ring.add(species, x, z, sc, rng() * Math.PI * 2);
+    props.push({ x, z, r: 0.22 * sc, kind: 'ring', tree: species === 'pine' ? 'pine' : kind, scale: sc, ...treeCrown(species, sc) });
   }, 3000);
   // Edge bushes now come from the foliage module (they bend and fade). This pass
   // only reserves their spots and keeps the random sequence, so the layout of
@@ -264,7 +213,7 @@ export function buildWorld(scene, S, M, rng) {
   tryPlace(6.5, 12, 4.2, 3, (x, z) => {
     const kind = S.treeKinds[Math.floor(rng() * S.treeKinds.length)];
     const sc = 1.25 + rng() * 0.2;
-    const { g, crown } = makeTree(kind, sc, true);
+    const { g, crown } = makeCoverTree(S, speciesFor(kind, x, z, false), sc, x, z);
     g.position.set(x, 0, z);
     g.rotation.y = rng() * Math.PI * 2;
     root.add(g);
@@ -330,7 +279,12 @@ export function buildWorld(scene, S, M, rng) {
   // Placement scales with GLADE_R, so a bigger arena only needs a new radius.
   const foliage = createFoliage(scene, S, { R: GLADE_R, playR: PLAY_R, centerR: CENTER_R, colliders, props, seed: 11 });
   // Cover-tree crowns cut away wherever they would hide a character.
-  for (const c of canopies) applyCutaway(c, foliage.uniforms);
+  for (const c of canopies) {
+    applyCutaway(c, foliage.uniforms);
+    addRustle(c, foliage.uniforms);
+  }
+  const ringTrees = ring.build(root, foliage.uniforms);
+  animated.push(ringTrees.update);
 
   // ---- Fireflies --------------------------------------------------------------
   const NFF = 80;
