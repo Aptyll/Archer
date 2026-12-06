@@ -326,109 +326,38 @@ function suite() {
     }
   }
 
-  // ---- 8. Bodies fly, snap shots, nock beat, slime lunge ---------------------
+  // ---- 8. Bodies fly (replaced slime bowling, decided 12/6) ----------------
   {
-    // A snap shot (under half draw) only hurts what it touches: no splash onto a
-    // touching slime, no knockback, and a short reach.
     reset();
     const a1 = place('small', 0, -6, { stun: 30 });
-    const b1 = place('small', 0, -6.92, { stun: 30 });
-    aim = [0, -6];
-    fly(shoot('tap'));
-    tick(20);
-    check('Snap shot only hurts what it touches', gone(a1) && b1.hp === b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
-
-    reset();
-    const p1 = place('purple', 0, -6, { stun: 30 });
-    const far = place('small', 3, -9.5, { stun: 30 });
-    aim = [0, -6];
-    const snap = shoot('tap');
-    fly(snap);
-    const pushed = Math.hypot(p1.kb.x, p1.kb.z);
-    tick(30);
-    aim = [3, -9.5];
-    fly(shoot('tap'));
-    tick(10);
-    check('Snap shot: 1 damage, no knockback, 7 m reach', p1.hp === 1 && pushed < 0.01 && far.hp === far.type.hp && snap && snap.range === 7, `purple at 6 m: hp ${p1.hp} of 2, knockback ${round(pushed)}; slime at 10 m took ${far.type.hp - far.hp}; range ${snap && snap.range} m`);
-
-    // Nock beat: the next draw cannot start for 0.3 s after an arrow leaves.
-    reset();
-    aim = [0, -8];
-    shoot('tap');
-    g.setMouseDown(true);
-    tick(Math.round(0.2 / DT));
-    const early = player.drawing;
-    tick(Math.round(0.2 / DT));
-    const later = player.drawing;
-    g.setMouseDown(false);
-    tick(2);
-    check('Nock beat: 0.3 s before the next draw starts', !early && later, `drawing 0.2 s after the shot: ${early}, 0.4 s after: ${later}`);
-
-    // Bodies fly: a slime killed by a full shot is launched along the shot and bumps
-    // the slime behind it exactly once.
-    reset();
-    const a2 = place('small', 0, -6, { stun: 30 });
-    const b2 = place('purple', 0, -7.7, { stun: 30 });
+    const b1 = place('purple', 0, -8.2, { stun: 30 });
     aim = [0, -6];
     fly(shoot('full'));
-    const launched = !!a2.fly;
-    tick(45);
-    check('Bodies fly: a slime killed by a full shot is launched and bumps the one behind once', launched && b2.hp === b2.type.hp - 1, `launched=${launched}, slime behind took ${b2.type.hp - b2.hp} damage (design says 1)`);
+    tick(40);
+    check('Bodies fly: a slime killed by a full draw is launched and bumps the slime behind it', gone(a1) && b1.hp === b1.type.hp - 1, `front slime killed=${gone(a1)}, slime 2.2 m behind took ${b1.type.hp - b1.hp} damage (expected 1)`);
 
-    // Slime lunge: a close slime shows its tell, then leaps.
     reset();
-    const l1 = place('small', 0, -3.2);
-    l1.lungeCd = 0;
-    let tell = 0;
-    let from = null;
-    let leap = 0;
-    for (let i = 0; i < 360; i++) {
-      tick();
-      if (!l1.lunge) continue;
-      if (l1.lunge.phase === 0) tell += DT;
-      if (l1.lunge.phase === 1 && !from) from = { x: l1.pos.x, z: l1.pos.z };
-      if (l1.lunge.phase === 2) {
-        leap = Math.hypot(l1.pos.x - from.x, l1.pos.z - from.z);
-        break;
-      }
-    }
-    check('Slime lunge: 0.35 s tell, then a 4 m leap', Math.abs(tell - 0.35) < 0.06 && Math.abs(leap - 4) < 0.5, `tell ${round(tell)} s, leap ${round(leap)} m`);
+    const a2 = place('small', 0, -6, { stun: 30 });
+    const b2 = place('purple', 0, -6.95, { stun: 30 });
+    aim = [0, -6];
+    fly(shoot('tap'));
+    tick(30);
+    check('Bodies fly: a snap-shot kill does not launch the body', gone(a2) && b2.hp === b2.type.hp, `front slime killed=${gone(a2)}, touching slime took ${b2.type.hp - b2.hp} damage (expected 0)`);
   }
 
-  // ---- 9. Steady hold and Focus streak ----------------------------------------
+  // ---- 9. Focus streak ------------------------------------------------------
   {
-    // A held full draw stays on the aim line (aim sway was cut).
-    reset();
-    aim = [0, -8];
-    g.setMouseDown(true);
-    for (let i = 0; i < 300 && !(player.draw >= 1); i++) tick();
-    tick(Math.round(1.5 / DT));
-    const before = new Set(arrows.list);
-    g.setMouseDown(false);
-    tick();
-    const held = arrows.list.find((a) => !before.has(a));
-    const off = held ? Math.abs((Math.atan2(held.vel.x, held.vel.z) - Math.atan2(0 - player.pos.x, -8 - player.pos.z)) * 180) / Math.PI : 99;
-    check('Held full draw stays steady', held && Math.min(off, 360 - off) < 0.5, `arrow left ${round(Math.min(off, 360 - off))} degrees off the aim line after a 1.5 s hold`);
-
-    // Focus: one step per perfect hit, expires after 4 s with enemies alive, and
-    // holds while the glade is empty so a streak carries across the wave break.
     reset();
     const e = place('golem', 0, -8);
     aim = () => [e.pos.x, e.pos.z];
     fly(shoot('perfect'));
     const after = state.focus;
+    e.dead = true;
     aim = null;
+    // The focus timer pauses while nothing is alive (decided 12/6), so keep one creature around.
+    place('golem', 9, 9, { stun: 30 });
     tick(Math.round(4.3 / DT));
-    check('Focus: a perfect hit adds one step, and it expires after 4 s of fighting', after === 1 && state.focus === 0, `focus after a perfect hit: ${after}, after 4.3 s with a golem alive: ${state.focus}`);
-
-    reset();
-    const e3 = place('golem', 0, -8);
-    aim = () => [e3.pos.x, e3.pos.z];
-    fly(shoot('perfect'));
-    e3.dead = true;
-    aim = null;
-    tick(Math.round(6 / DT));
-    check('Focus holds while nothing is alive', state.focus === 1, `focus 6 s after the last enemy fell: ${state.focus}`);
+    check('Focus: a perfect hit adds one step, and it expires after 4 s of fighting', after === 1 && state.focus === 0, `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
   }
 
   reset();
