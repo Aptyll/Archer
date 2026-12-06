@@ -92,6 +92,40 @@ export class Sound {
     o.stop(t + attack + dur + 0.05);
   }
 
+  // Opening swell: a warm open chord and a breath of air that rise as the camera
+  // settles into the play view, then fade. Soft on purpose; it sits under everything.
+  swell() {
+    if (!this.ready() || !this.voice('swell', 1, 4)) return;
+    const c = this.ctx;
+    const t = c.currentTime + 0.02;
+    const out = c.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(0.16, t + 1.3);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + 3.8);
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.6;
+    lp.frequency.setValueAtTime(260, t);
+    lp.frequency.exponentialRampToValueAtTime(2200, t + 1.5);
+    lp.frequency.exponentialRampToValueAtTime(700, t + 3.8);
+    lp.connect(out).connect(this.master);
+    // D2, A2, D3, F#3, A3: an open major chord, each note slightly detuned for width.
+    for (const [f, g] of [[73.42, 0.5], [110, 0.7], [146.83, 0.8], [185, 0.45], [220, 0.5]]) {
+      for (const cents of [-6, 7]) {
+        const o = c.createOscillator();
+        o.type = 'triangle';
+        o.frequency.value = f;
+        o.detune.value = cents;
+        const og = c.createGain();
+        og.gain.value = g * 0.5;
+        o.connect(og).connect(lp);
+        o.start(t);
+        o.stop(t + 3.9);
+      }
+    }
+    this.noiseBurst({ t0: 0.02, dur: 2.6, freq: 500, sweepTo: 1500, q: 0.7, peak: 0.035, attack: 1.2 });
+  }
+
   vary(x, pct = 0.08) {
     return x * (1 + (Math.random() * 2 - 1) * pct);
   }

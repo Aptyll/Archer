@@ -17,6 +17,7 @@ import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js'
 import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
+import { createOpening, OPENING } from './opening.js';
 import { store } from './store.js';
 import { createCamZoom } from './camzoom.js';
 import { createWardrobe } from './wardrobe.js';
@@ -336,7 +337,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => {
-  if (!state.over && !SHOT) setPaused(true);
+  if (!state.over && !SHOT && !opening.active) setPaused(true);
   keys.clear();
   mouseDown = false;
 });
@@ -501,6 +502,10 @@ async function toggleGui() {
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
+  {
+    const c = gui.addFolder('Title shot');
+    for (const [k, min, max, step] of [['pitch', 8, 55, 0.5], ['yaw', -45, 45, 0.5], ['zoom', 1, 5, 0.05], ['ahead', 0, 12, 0.1], ['side', -6, 6, 0.1], ['facing', -180, 180, 1], ['driftYaw', 0, 12, 0.1], ['driftPitch', 0, 5, 0.1], ['driftZoom', 0, 0.2, 0.005], ['driftPan', 0, 3, 0.05], ['driftPeriod', 10, 120, 1], ['settle', 0.3, 4, 0.05], ['vitalsAt', 0, 4, 0.05]]) c.add(OPENING, k, min, max, step);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1484,6 +1489,7 @@ function updateCamera(dt) {
   camera.position.x += (Math.random() - 0.5) * sh * 1.5;
   camera.position.z += (Math.random() - 0.5) * sh * 1.5;
   camera.lookAt(camera.position.x - camOffset.x, camera.position.y - camOffset.y, camera.position.z - camOffset.z);
+  opening.applyCamera(camTarget); // title shot and settle; does nothing in play
 }
 
 // ---------------------------------------------------------------------------
@@ -1572,6 +1578,30 @@ onLoadoutChange(() => archer.setLoadout(resolveLoadout()));
 if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
 window.__wardrobe = wardrobe;
 
+// Title shot, opening reveal and staged HUD (src/opening.js). Presentation only.
+const opening = createOpening({
+  params, camera, playPitch: PITCH, playYaw: YAW, dist: 60,
+  onBegin: () => {
+    player.bar.group.visible = true;
+    // Wave 1 waits for the camera to land.
+    state.phaseT = Math.max(state.phaseT, OPENING.settle + 0.2);
+    sfx.init();
+    sfx.swell();
+  },
+});
+if (opening.active) player.bar.group.visible = false;
+// The glade is alive behind the title: wind, fireflies, the ranger standing idle.
+function titleFrame(dt) {
+  opening.update(dt, 0);
+  feedFoliage(dt);
+  world.update(state.time);
+  archer.root.rotation.y = OPENING.facing * (Math.PI / 180);
+  archer.animate(dt, { speed: 0, drawing: false, roll: -1, hurt: 0, dead: -1, t: state.time });
+  fx.update(dt);
+  opening.applyCamera(camTarget);
+  post.render(scene, camera);
+}
+
 const timer = new THREE.Timer();
 const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => ARROW.damage(d), perfect: () => isPerfect() };
 let frames = 0;
@@ -1622,6 +1652,8 @@ function frame() {
     return;
   }
 
+  if (opening.active) return titleFrame(dt);
+  opening.update(dt, state.wave);
   if (!state.paused) step(dt);
   post.render(scene, camera, true);
 }
