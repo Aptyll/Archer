@@ -667,6 +667,20 @@ function suite() {
       tick(2);
       check('Fog of war: tall cover hides what is behind it, not what is beside it', hid(behind) && !hid(beside), `behind hidden=${hid(behind)}, beside hidden=${hid(beside)} (cover radius ${round(c.r)})`);
     }
+    // A hidden spitter shows itself while it winds up a shot, then hides again.
+    reset(0, 0);
+    const sp = place('spitter', 14, 0);
+    tick(2);
+    const before = hid(sp);
+    sp.cd = 0;
+    let shownInWind = false;
+    for (let i = 0; i < 40 && thorns.length === 0; i++) {
+      tick(1);
+      if (sp.wind > 0 && !hid(sp)) shownInWind = true;
+    }
+    sp.cd = 99;
+    tick(90);
+    check('Fog of war: a hidden spitter shows itself while it winds up, then hides again', before && shownInWind && hid(sp), `hidden before=${before}, shown during wind-up=${shownInWind}, hidden 1.5 s after=${hid(sp)}`);
   }
 
   // ---- Movement momentum: run, roll and slide chain without losing speed. ----

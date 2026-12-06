@@ -1533,7 +1533,10 @@ function stageShot() {
 function applySight() {
   vision.update(player.pos.x, player.pos.z);
   for (const e of enemies) {
-    const seen = vision.seen(e, e.pos.x, e.pos.z, e.r);
+    // A creature winding up a shot gives itself away for a moment (its glowing
+    // core is the attack warning), and the warm-up's straw target is never hidden.
+    if (e.wind > 0) e.shownUntil = state.time + 0.7;
+    const seen = vision.seen(e, e.pos.x, e.pos.z, e.r) || e.practice || state.time < e.shownUntil;
     vision.setHidden(e.group, !seen);
     e.bar.group.visible = seen;
   }
