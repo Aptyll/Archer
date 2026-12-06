@@ -471,6 +471,8 @@ async function toggleGui() {
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
+  const fol = { density: world.foliage.level };
+  gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
 }
 
@@ -688,6 +690,7 @@ function golemSlam(e, radius) {
   fx.burst(p, P.dust, 22, { speed: 7, up: 2.5, size: 0.18, life: 0.6 });
   fx.burst(p, P.rock, 10, { speed: 5, up: 5, size: 0.14, life: 0.7 });
   shockwave(p, radius);
+  world.foliage.impulse(p.x, p.z, radius * 1.3);
   state.shake = Math.max(state.shake, 0.3);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
 }
@@ -949,6 +952,7 @@ function updatePlayer(dt) {
     }
     fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 9, { speed: 2.6, up: 1.4, size: 0.13, life: 0.45 });
     sfx.roll();
+    world.foliage.kick(player.pos.x, player.pos.z, player.rollDir.x, player.rollDir.z);
   }
 
   // ---- Slide: buffered press, needs some speed, held to keep going. ----
@@ -1316,7 +1320,7 @@ function updateCamera(dt) {
 // Screenshot staging for the concept art page (?shot=1)
 // ---------------------------------------------------------------------------
 function stageShot() {
-  player.pos.set(0.6, 0, 0.8);
+  player.pos.set(parseFloat(params.get('px') || '0.6'), 0, parseFloat(params.get('pz') || '0.8'));
   mouse.set(-0.3, 0.32);
   player.drawing = true;
   player.draw = 0.9;
@@ -1353,6 +1357,23 @@ function stageShot() {
 }
 
 // ---------------------------------------------------------------------------
+// Foliage: everything that should push grass and bushes aside this frame.
+// ---------------------------------------------------------------------------
+function feedFoliage(dt, t = state.time) {
+  const fol = world.foliage;
+  fol.beginFrame();
+  const fast = rolling() || sliding();
+  fol.addMover(player.pos.x, player.pos.z, fast ? 1.3 : 0.95, fast ? 1.4 : 1);
+  for (const e of enemies) if (!e.dead) fol.addMover(e.pos.x, e.pos.z, e.r + 0.55, e.typeId === 'golem' ? 1.3 : 1);
+  for (const a of arrows.list) {
+    if (a.stuck) continue;
+    fol.addMover(a.pos.x, a.pos.z, a.pierce ? 1.0 : 0.6, a.pierce ? 1.3 : 0.7, a.pierce ? a : null);
+  }
+  for (const th of thorns) fol.addMover(th.pos.x, th.pos.z, 0.55, 0.7);
+  fol.update(dt, t, camera);
+}
+
+// ---------------------------------------------------------------------------
 // Loop
 // ---------------------------------------------------------------------------
 const timer = new THREE.Timer();
@@ -1381,6 +1402,7 @@ function frame() {
 
   if (SHOT && frames > 3) {
     // Freeze gameplay but keep the scene alive for a few frames.
+    feedFoliage(1 / 60, state.time + 4);
     world.update(state.time + 4);
     archer.setDraw(player.draw, true);
     archer.animate(1 / 60, { speed: 0, drawing: true, roll: -1, hurt: 0, dead: -1, t: state.time });
@@ -1406,6 +1428,7 @@ function frame() {
 }
 
 function step(dt) {
+  feedFoliage(dt);
   if (state.focusT > 0) {
     state.focusT -= dt;
     if (state.focusT <= 0) state.focus = 0;
@@ -1427,6 +1450,10 @@ function step(dt) {
 }
 
 // Test hook: advance the simulation without rendering (used by tools/playtest.mjs).
+if (params.has('test') || params.has('perf')) {
+  window.__foliage = world.foliage;
+  window.__renderer = renderer;
+}
 if (params.has('test')) {
   window.__spawn = (typeId, x = 0, z = 6) => spawnEnemy(typeId, x, z).typeId;
   window.__killAll = () => enemies.forEach((e) => !(e.dying >= 0) && !e.dead && killEnemy(e));
