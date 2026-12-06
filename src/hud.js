@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { GLADE_R } from './world.js';
 import { store } from './store.js';
+import { WAVES } from './trial.js';
 
-// Desktop HUD, laid out for mouse and keyboard:
-//   top left     : trial (wave, progress, remaining, run timer) + FPS
-//   top right    : glade map + run stats (score, kills, accuracy)
-//   bottom center: vitals (health) and ability bar (bow, roll) with keybinds
+// Desktop HUD, themed as the exile's kit (dark wood and brass plaques, carved
+// serif headings), laid out for mouse and keyboard:
+//   top left     : trial plaque (tier, wave, wave pips with guardian marks, timer)
+//   top right    : round glade map + run stats (score, kills, accuracy) + focus
+//   bottom center: vitals (health) and ability bar (bow, roll, slide) with keybinds
 //   at the cursor: precision reticle with draw ring and roll pip
 // Floating damage numbers, a low-health vignette, wave banners, a pause menu and
 // an end-of-run summary sit on top.
@@ -17,6 +19,7 @@ export const fmtTime = (s) => {
 };
 
 const BOW_ICON = `<svg viewBox="0 0 32 32"><path d="M10 4q14 12 0 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M10 4v24" stroke="currentColor" stroke-width="1" opacity=".7"/><path d="M6 16h20m0 0-4-3m4 3-4 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+const SLIDE_ICON = `<svg viewBox="0 0 32 32"><circle cx="21" cy="9" r="3" fill="currentColor"/><path d="M19 13l-6 6 9 1M13 19l-5 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 26h18M7 29h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".6"/></svg>`;
 const ROLL_ICON = `<svg viewBox="0 0 32 32"><path d="M8 22a9 9 0 1 1 9 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M17 22v4.5h-4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 27h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".6"/></svg>`;
 
 export class Hud {
@@ -31,46 +34,57 @@ export class Hud {
       <div id="floaters"></div>
 
       <section class="hud-tl">
-        <div class="panel trial">
-          <div class="row"><span class="lbl">Trial of the Glade</span><span class="timer" id="t-time">00:00</span></div>
-          <div class="row big"><span class="wave">Wave <b id="t-wave">0</b></span><span class="remain" id="t-sub">Prepare</span></div>
-          <div class="bar thin"><div class="fill" id="t-fill"></div></div>
+        <div class="panel plaque trial">
+          <div class="row"><span class="eyebrow" id="t-name">Trial of the Glade</span><span class="timer" id="t-time">00:00</span></div>
+          <div class="row big"><span class="wave">Wave <b id="t-wave">0</b><small id="t-of"></small></span><span class="remain" id="t-sub">Prepare</span></div>
+          <div class="wavepips hud-pips" id="t-pips"></div>
         </div>
         <div class="fps" id="fps"></div>
       </section>
 
       <section class="hud-tr">
-        <div class="panel map"><canvas id="minimap" width="320" height="320"></canvas></div>
-        <div class="panel stats">
+        <div class="mapframe"><canvas id="minimap" width="320" height="320"></canvas><span class="north">N</span></div>
+        <div class="panel plaque stats">
           <div><span class="lbl">Score</span><b id="score">0</b></div>
           <div><span class="lbl">Kills</span><b id="kills">0</b></div>
           <div><span class="lbl">Accuracy</span><b id="acc">0%</b></div>
         </div>
-        <div class="panel focus" id="focus">
+        <div class="best" id="best"></div>
+        <div class="panel plaque focus" id="focus">
           <div class="row"><span class="lbl">Focus</span><b id="focus-mult">x1</b></div>
           <div class="pips">${'<i></i>'.repeat(5)}</div>
           <div class="bar thin"><div class="fill" id="focus-fill"></div></div>
         </div>
-        <div class="best" id="best"></div>
       </section>
 
       <section class="hud-bc">
-        <div class="vitals panel">
-          <div class="row"><span class="lbl">The Exile</span><span class="hpnum"><b id="hp-num">100</b> / 100</span></div>
+        <div class="vitals panel plaque">
+          <div class="row"><span class="name">The Exile</span><span class="hpnum"><b id="hp-num">100</b><span class="sep">/</span><span id="hp-max">100</span></span></div>
           <div class="bar hp"><div class="lag" id="hp-lag"></div><div class="fill" id="hp-fill"></div><div class="ticks"></div></div>
         </div>
         <div class="abilities">
-          <div class="slot" id="slot-bow">
-            <div class="fillv" id="bow-fill"></div>
-            <div class="icon">${BOW_ICON}</div>
+          <div class="ability">
+            <div class="slot" id="slot-bow">
+              <div class="fillv" id="bow-fill"></div>
+              <div class="icon">${BOW_ICON}</div>
+              <span class="tier" id="bow-tier"></span>
+            </div>
             <span class="key">LMB</span>
-            <span class="tier" id="bow-tier"></span>
           </div>
-          <div class="slot" id="slot-roll">
-            <div class="icon">${ROLL_ICON}</div>
-            <div class="cd" id="roll-cd"></div>
-            <span class="cdnum" id="roll-num"></span>
-            <span class="key">SPACE</span>
+          <div class="ability">
+            <div class="slot" id="slot-roll">
+              <div class="icon">${ROLL_ICON}</div>
+              <div class="cd" id="roll-cd"></div>
+              <span class="cdnum" id="roll-num"></span>
+            </div>
+            <span class="key">Space</span>
+          </div>
+          <div class="ability">
+            <div class="slot" id="slot-slide">
+              <div class="icon">${SLIDE_ICON}</div>
+              <div class="cd" id="slide-cd"></div>
+            </div>
+            <span class="key">Shift</span>
           </div>
         </div>
       </section>
@@ -89,44 +103,47 @@ export class Hud {
 
       <div id="banner"></div>
 
-      <div class="hud-br">
-        <div id="help"><kbd>WASD</kbd>Move <kbd>LMB</kbd>Draw <kbd>Space</kbd>Roll <kbd>Shift</kbd>Slide <kbd>Esc</kbd>Pause</div>
-        <div id="styles">
-          <button data-style="lowpoly"><kbd>1</kbd>Low-poly</button>
-          <button data-style="toon"><kbd>2</kbd>Toon</button>
-          <button data-style="pastel"><kbd>3</kbd>Pastel</button>
-        </div>
-      </div>
-
       <div id="pause" class="hidden">
-        <div class="menu panel">
+        <div class="menu panel plaque">
+          <div class="eyebrow">The trial waits</div>
           <h2>Paused</h2>
           <button id="resume" class="primary">Resume <kbd>Esc</kbd></button>
           <button id="restart2">Restart run <kbd>R</kbd></button>
+          <div class="tier" id="pause-tier"></div>
           <table class="binds">
+            <caption>Controls</caption>
             <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
             <tr><td>Aim</td><td><kbd>Mouse</kbd></td></tr>
             <tr><td>Draw and release</td><td><kbd>Hold LMB</kbd></td></tr>
             <tr><td>Dodge roll</td><td><kbd>Space</kbd></td></tr>
             <tr><td>Slide (keeps momentum, can shoot)</td><td><kbd>Shift</kbd></td></tr>
-            <tr><td>Show hitboxes</td><td><kbd>H</kbd></td></tr>
-            <tr><td>Tuning panel</td><td><kbd>\`</kbd></td></tr>
+            <tr><td>Wardrobe</td><td><kbd>C</kbd></td></tr>
+            <tr><td>Mute</td><td><kbd>M</kbd></td></tr>
+            <tr class="devonly"><td>Show hitboxes</td><td><kbd>H</kbd></td></tr>
+            <tr class="devonly"><td>Tuning panel</td><td><kbd>\`</kbd></td></tr>
+            <tr class="devonly"><td>Clear the wave</td><td><kbd>]</kbd></td></tr>
             <tr><td>Developer overlay</td><td><kbd>F3</kbd></td></tr>
-            <tr><td>Art style</td><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td></tr>
           </table>
+        </div>
+        <div class="menu panel plaque records">
+          <div class="eyebrow">Personal bests</div>
+          <h2>Your trials</h2>
+          <table class="reclist" id="records"></table>
+          <div class="note">Bests are kept in this browser, one row per trial.</div>
         </div>
       </div>
     `;
     const $ = (id) => document.getElementById(id);
     this.el = {
-      time: $('t-time'), wave: $('t-wave'), fill: $('t-fill'), sub: $('t-sub'), fps: $('fps'),
+      time: $('t-time'), wave: $('t-wave'), pips: $('t-pips'), sub: $('t-sub'), fps: $('fps'),
       score: $('score'), kills: $('kills'), acc: $('acc'), best: $('best'),
       hpFill: $('hp-fill'), hpLag: $('hp-lag'), hpNum: $('hp-num'),
       bow: $('slot-bow'), bowFill: $('bow-fill'), bowTier: $('bow-tier'),
       roll: $('slot-roll'), rollCd: $('roll-cd'), rollNum: $('roll-num'),
+      slide: $('slot-slide'), slideCd: $('slide-cd'),
       reticle: $('reticle'), retDraw: $('ret-draw'), retRoll: $('ret-roll'),
       focus: $('focus'), focusMult: $('focus-mult'), focusFill: $('focus-fill'), focusPips: [...document.querySelectorAll('#focus .pips i')],
-      banner: $('banner'), lowhp: $('lowhp'), floaters: $('floaters'), help: $('help'), pause: $('pause'),
+      banner: $('banner'), lowhp: $('lowhp'), floaters: $('floaters'), pause: $('pause'),
     };
     this.ringLen = 2 * Math.PI * 20;
     this.el.retDraw.style.strokeDasharray = `${this.ringLen}`;
@@ -138,8 +155,8 @@ export class Hud {
     this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
     this.lastScore = -1;
     this.v = new THREE.Vector3();
-    this.colors = { small: P.slime, purple: P.slime2, golem: P.rock, spitter: P.spitter };
-    this.helpT = 15;
+    this.colors = { small: P.slime, purple: P.slime2, golem: P.rock, spitter: P.spitter, boar: P.wood, beetle: P.stump, gloop: P.slime, mossback: P.rock, widow: P.spitterLip };
+    this.buildPips(WAVES.length);
     this.fpsAcc = 0;
     this.fpsN = 0;
     this.mouse = { x: innerWidth / 2, y: innerHeight / 2 };
@@ -157,6 +174,29 @@ export class Hud {
 
   setPaused(p) {
     this.el.pause.classList.toggle('hidden', !p);
+  }
+
+  // Name the trial tier in the top left panel and size the health readout to it.
+  setTrial(label, maxHp, waves) {
+    document.getElementById('t-name').textContent = label;
+    this.buildPips(waves);
+    document.getElementById('t-of').textContent = ` / ${waves}`;
+    document.getElementById('hp-max').textContent = maxHp;
+    this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
+  }
+
+  // One pip per wave; guardian waves are taller and gold-edged.
+  buildPips(n) {
+    if (this.pipN === n) return;
+    this.pipN = n;
+    this.el.pips.innerHTML = Array.from({ length: n }, (_, i) => `<i class="${WAVES[i]?.guardian ? 'guardian' : ''}"><b></b></i>`).join('');
+    this.pipEls = [...this.el.pips.children];
+  }
+
+  // The moment a run beats the personal best for its tier, say so under the score.
+  newBest(on) {
+    this.el.best.classList.toggle('new', on);
+    if (on) this.el.best.textContent = 'New best';
   }
 
   // Back to a fresh run without rebuilding the HUD.
@@ -197,15 +237,23 @@ export class Hud {
     // Trial.
     el.time.textContent = fmtTime(state.runTime);
     el.wave.textContent = state.wave || '0';
+    let prog = 0;
     if (state.phase === 'fight') {
       const total = state.waveTotal || 1;
-      const left = enemies.filter((e) => !(e.dying >= 0)).length + state.toSpawn;
-      el.fill.style.width = `${((total - left) / total) * 100}%`;
+      const left = enemies.filter((e) => !(e.dying >= 0) && !e.practice).length + state.toSpawn;
+      prog = (total - left) / total;
       el.sub.textContent = `${left} remaining`;
     } else {
-      el.fill.style.width = state.wave ? '100%' : '0%';
+      prog = state.wave ? 1 : 0;
       el.sub.textContent = state.over ? 'Trial ended' : state.warmup ? 'Warm-up' : `Next in ${Math.max(0, state.phaseT).toFixed(1)}s`;
     }
+    this.pipEls.forEach((p, i) => {
+      const w = i + 1;
+      const k = w < state.wave ? 1 : w === state.wave ? prog : 0;
+      p.classList.toggle('done', k >= 1);
+      p.classList.toggle('now', w === state.wave && k < 1);
+      p.firstChild.style.width = `${k * 100}%`;
+    });
 
     // Stats.
     if (state.score !== this.lastScore) {
@@ -241,6 +289,10 @@ export class Hud {
     el.rollCd.style.setProperty('--p', `${cd * 360}deg`);
     el.roll.classList.toggle('ready', cd <= 0);
     el.rollNum.textContent = cdLeft > 0 ? cdLeft.toFixed(1) : '';
+    const scd = tune.slideCooldown ? (player.slideCd || 0) / tune.slideCooldown : 0;
+    el.slideCd.style.setProperty('--p', `${scd * 360}deg`);
+    el.slide.classList.toggle('ready', scd <= 0);
+    el.slide.classList.toggle('active', player.slideT >= 0);
 
     // Reticle.
     el.reticle.style.transform = `translate(${this.mouse.x}px, ${this.mouse.y}px)`;
@@ -265,10 +317,6 @@ export class Hud {
     if (this.bannerT > 0) {
       this.bannerT -= dt;
       if (this.bannerT <= 0) el.banner.classList.remove('show');
-    }
-    if (this.helpT > 0) {
-      this.helpT -= dt;
-      if (this.helpT <= 0) el.help.classList.add('fade');
     }
 
     // Floaters.
@@ -302,14 +350,14 @@ export class Hud {
     c.save();
     c.translate(W / 2, W / 2);
     c.rotate(Math.PI / 4); // match the camera's 45 degree yaw so up is up
-    c.fillStyle = 'rgba(10, 16, 12, 0.85)';
+    c.fillStyle = 'rgba(14, 20, 15, 0.92)';
     c.fillRect(-W, -W, W * 2, W * 2);
     c.beginPath();
     c.arc(0, 0, GLADE_R * k, 0, Math.PI * 2);
-    c.fillStyle = 'rgba(120, 201, 92, 0.22)';
+    c.fillStyle = 'rgba(120, 190, 100, 0.2)';
     c.fill();
     c.lineWidth = 2;
-    c.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    c.strokeStyle = 'rgba(216, 180, 106, 0.35)';
     c.stroke();
     // 8 m spacing ring around the archer.
     c.beginPath();
@@ -335,7 +383,7 @@ export class Hud {
         c.lineTo(e.pos.x * k - s, e.pos.z * k);
         c.closePath();
       } else {
-        c.arc(e.pos.x * k, e.pos.z * k, e.typeId === 'golem' ? 10 : 6, 0, Math.PI * 2);
+        c.arc(e.pos.x * k, e.pos.z * k, e.guardian ? 14 : e.typeId === 'golem' ? 10 : 6, 0, Math.PI * 2);
       }
       c.fillStyle = this.colors[e.typeId] || this.colors.small;
       c.fill();

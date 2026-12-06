@@ -20,7 +20,7 @@
       }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Cinzel:wght@600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
@@ -30,10 +30,12 @@
 
     <div id="gameover" class="hidden">
       <div class="card">
-        <div class="eyebrow">The trial is over</div>
-        <h1>The glade falls quiet</h1>
+        <div class="eyebrow" id="go-eyebrow">The trial is over</div>
+        <h1 id="go-title">The glade falls quiet</h1>
         <div class="by" id="go-by"></div>
+        <div class="wavepips" id="go-pips"></div>
         <table class="summary" id="go-stats"></table>
+        <div class="tier" id="go-tier"></div>
         <button id="restart">Try again <kbd>R</kbd></button>
       </div>
     </div>

@@ -1,0 +1,203 @@
+// Scripted bots that play the real simulation headlessly and report balance numbers.
+// node tools/bots.mjs <baseUrl> [bots=afk,turretTap,...] [runs=5] [maxSeconds=600] [extraQuery]
+// A bot is a per-tick policy with direct input access through window.__g (?test=1).
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
+const [base = 'http://localhost:4173/', botList = 'afk,turretTap,kiteTap,kiteHalf,kiteFull', runs = '5', maxS = '600', extra = ''] = process.argv.slice(2);
+
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+
+// Runs inside the page.
+function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
+  const g = window.__g;
+  // A draft wave table for this run only: WAVES='[{"boar":1,"small":3}, ...]' replaces the first packs.
+  if (waves && g.WAVES) waves.forEach((pack, i) => (g.WAVES[i].pack = pack));
+  const { THREE, keys, mouse, player, enemies, thorns, state, camera, ARROW, camFwd, camRight } = g;
+  if (g.flow && g.flow.holding) g.flow.skip();
+  const v = new THREE.Vector3();
+  const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73;
+  let noise = 0;
+  const aimAt = (x, z) => {
+    const dx = x - player.pos.x;
+    const dz = z - player.pos.z;
+    const c = Math.cos(noise);
+    const s = Math.sin(noise);
+    v.set(player.pos.x + dx * c - dz * s, ARROW.height, player.pos.z + dx * s + dz * c).project(camera);
+    mouse.set(v.x, v.y);
+  };
+  const moveDir = (dx, dz) => {
+    keys.clear();
+    const l = Math.hypot(dx, dz);
+    if (l < 1e-4) return;
+    const f = (dx * camFwd.x + dz * camFwd.z) / l;
+    const r = (dx * camRight.x + dz * camRight.z) / l;
+    if (f > 0.38) keys.add('w');
+    if (f < -0.38) keys.add('s');
+    if (r > 0.38) keys.add('d');
+    if (r < -0.38) keys.add('a');
+  };
+  const nearest = () => {
+    let best = null;
+    let bd = 1e9;
+    for (const e of enemies) {
+      if (e.dying >= 0 || e.dead) continue;
+      const d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
+      // Spitters are stationary: prefer them slightly less than things closing in.
+      if (d < bd) { bd = d; best = e; }
+    }
+    return [best, bd];
+  };
+  const kite = () => {
+    let fx = 0;
+    let fz = 0;
+    for (const e of enemies) {
+      const dx = player.pos.x - e.pos.x;
+      const dz = player.pos.z - e.pos.z;
+      const d = Math.max(0.3, Math.hypot(dx, dz));
+      if (d > 9 || e.typeId === 'spitter') continue;
+      fx += dx / (d * d * d) * 4;
+      fz += dz / (d * d * d) * 4;
+    }
+    for (const t of thorns) {
+      // Sidestep thorns on a collision course.
+      const rx = player.pos.x - t.pos.x;
+      const rz = player.pos.z - t.pos.z;
+      const sp = Math.hypot(t.vel.x, t.vel.z);
+      const along = (rx * t.vel.x + rz * t.vel.z) / sp;
+      if (along < 0 || along > 8) continue;
+      const px = rx - (t.vel.x / sp) * along;
+      const pz = rz - (t.vel.z / sp) * along;
+      const pd = Math.hypot(px, pz);
+      if (pd < 1.2) {
+        const sx = pd > 0.05 ? px / pd : -t.vel.z / sp;
+        const sz = pd > 0.05 ? pz / pd : t.vel.x / sp;
+        fx += sx * 1.5;
+        fz += sz * 1.5;
+      }
+    }
+    const r = Math.hypot(player.pos.x, player.pos.z);
+    // Circle the glade and stay off the rim.
+    const tx = -player.pos.z / (r + 0.01);
+    const tz = player.pos.x / (r + 0.01);
+    const threat = Math.hypot(fx, fz);
+    if (threat > 0.02) {
+      fx += tx * 0.5 * threat;
+      fz += tz * 0.5 * threat;
+    }
+    const rim = Math.pow(Math.max(0, r - 7) / 5, 2);
+    fx -= (player.pos.x / (r + 0.01)) * rim * (threat + 0.2) * 3;
+    fz -= (player.pos.z / (r + 0.01)) * rim * (threat + 0.2) * 3;
+    if (Math.hypot(fx, fz) < 0.03) keys.clear();
+    else moveDir(fx, fz);
+  };
+
+  let hold = 0;
+  let rest = 0;
+  let relAt = 0.06;
+  const shoot = (mode) => {
+    const [e, d] = nearest();
+    if (!e || (mode === 'tap' && hold === 0 && d > tapRange)) { g.setMouseDown(false); hold = 0; return; }
+    aimAt(e.pos.x, e.pos.z);
+    if (rest > 0) { rest--; g.setMouseDown(false); return; }
+    if (hold === 0) noise = (gauss() * aimNoiseDeg * Math.PI) / 180;
+    g.setMouseDown(true);
+    hold++;
+    if (hold === 1) relAt = Math.max(0, 0.06 + gauss() * timingNoise);
+    const done = mode === 'tap' ? player.drawing && player.drawAge >= 0.13 : mode === 'half' ? player.draw >= 0.5 : mode === 'perfect' ? player.draw >= 1 && player.fullAge >= relAt : player.draw >= 1;
+    if (done) { hold = 0; rest = mode === 'tap' ? 3 : 2; }
+  };
+
+  const policies = {
+    afk() {},
+    turretTap() { shoot('tap'); },
+    turretFull() { shoot('full'); },
+    kiteOnly() { kite(); },
+    kiteTap() { kite(); shoot('tap'); },
+    kiteHalf() { kite(); shoot('half'); },
+    kiteFull() { kite(); shoot('full'); },
+    kitePerfect() { kite(); shoot('perfect'); },
+  };
+  const policy = policies[bot];
+  const wavesLog = [];
+  let lastWave = 0;
+  let waveStart = 0;
+  let dmgAtWave = 0;
+  let t = 0;
+  let firstHit = -1;
+  let prevPhase = state.phase;
+  let watching = false;
+  let hitsAt = 0;
+  const carry = { had: 0, kept: 0 };
+  while (t < maxS && !state.over && !state.won) {
+    camera.updateMatrixWorld();
+    policy();
+    state.time += 1 / 60;
+    g.step(1 / 60);
+    t += 1 / 60;
+    if (firstHit < 0 && state.damageTaken > 0) firstHit = t;
+    // Focus streak carry-over: does a streak alive at wave clear survive to the next wave's first hit?
+    if (state.phase === 'intermission' && prevPhase === 'fight' && state.focus > 0) { carry.had++; watching = true; hitsAt = state.hits; }
+    if (watching && state.phase === 'fight' && state.hits > hitsAt) { watching = false; if (state.focus > 1) carry.kept++; }
+    prevPhase = state.phase;
+    if (state.wave !== lastWave) {
+      if (lastWave > 0) wavesLog.push({ w: lastWave, dur: +(t - waveStart).toFixed(1), dmg: Math.round(state.damageTaken - dmgAtWave) });
+      lastWave = state.wave;
+      waveStart = t;
+      dmgAtWave = state.damageTaken;
+    }
+  }
+  return {
+    bot, t: +t.toFixed(1), over: state.over, won: !!state.won, hp: Math.round(player.hp), wave: state.wave, kills: state.kills, shots: state.shots, hits: state.hits,
+    acc: state.shots ? +(state.hits / state.shots).toFixed(2) : 0, perfects: state.perfects || 0, bestSkewer: state.bestSkewer || 0, skewers: state.skewers || 0, tally: state.tally || {}, carry, dmg: Math.round(state.damageTaken), score: state.score, firstHit: +firstHit.toFixed(1), waves: wavesLog,
+  };
+}
+
+const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+const out = [];
+for (const spec of botList.split(',')) {
+  const [bot, noiseStr] = spec.split(':');
+  const res = [];
+  for (let i = 0; i < +runs; i++) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.on('pageerror', (e) => console.log('pageerror', e.message));
+    await page.goto(`${base}?test=1&seed=${i + 1}${extra ? '&' + extra : ''}`);
+    await page.waitForFunction(() => !!window.__g);
+    res.push(await page.evaluate(runBot, { bot, maxS: +maxS, aimNoiseDeg: +(noiseStr || 0), timingNoise: +(process.env.TIMING || 0.04), tapRange: +(process.env.TAPRANGE || 99), waves: process.env.WAVES ? JSON.parse(process.env.WAVES) : null }));
+    await page.close();
+  }
+  const row = {
+    bot: spec,
+    won: res.filter((r) => r.won).length + '/' + res.length,
+    died: res.filter((r) => r.over && !r.won).length + '/' + res.length,
+    medWave: med(res.map((r) => r.wave)),
+    medTime: med(res.map((r) => r.t)),
+    acc: med(res.map((r) => r.acc)),
+    killsPerMin: +med(res.map((r) => (r.kills / r.t) * 60)).toFixed(1),
+    dmgPerMin: +med(res.map((r) => (r.dmg / r.t) * 60)).toFixed(1),
+    // Seconds until the first hit; a run that was never hit counts as later than any hit.
+    firstHit: ((m) => (m > 1e8 ? 'never' : m))(med(res.map((r) => (r.firstHit < 0 ? 1e9 : r.firstHit)))),
+    hitBy25s: res.filter((r) => r.firstHit >= 0 && r.firstHit < 25).length + '/' + res.length,
+    score: med(res.map((r) => r.score)),
+    perfectRate: +med(res.map((r) => r.perfects / Math.max(1, r.shots))).toFixed(2),
+    bestSkewer: med(res.map((r) => r.bestSkewer)),
+    skewersPerMin: +med(res.map((r) => (r.skewers / r.t) * 60)).toFixed(1),
+  };
+  const tl = {};
+  for (const r of res) for (const [k, v] of Object.entries(r.tally)) tl[k] = (tl[k] || 0) + v;
+  const mins = res.reduce((a, r) => a + r.t, 0) / 60;
+  row.perMin = Object.fromEntries(Object.entries(tl).map(([k, v]) => [k, +(v / mins).toFixed(2)]));
+  row.focusCarry = res.reduce((a, r) => a + r.carry.kept, 0) + '/' + res.reduce((a, r) => a + r.carry.had, 0);
+  out.push(row);
+  console.log(JSON.stringify(row));
+  if (process.env.VERBOSE) console.log(JSON.stringify(res[0].waves));
+  // Per wave across seeds: median seconds and median damage taken, with how many runs reached it.
+  if (process.env.PERWAVE) {
+    const per = [];
+    for (let w = 1; w <= +process.env.PERWAVE; w++) {
+      const rows = res.map((r) => (r.waves || []).find((x) => x.w === w)).filter(Boolean);
+      if (rows.length) per.push(`w${w} ${med(rows.map((x) => x.dur))}s/${med(rows.map((x) => x.dmg))}dmg (${rows.length}/${res.length})`);
+    }
+    console.log('  ' + per.join('  '));
+  }
+}
+await browser.close();

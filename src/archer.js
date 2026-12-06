@@ -1,189 +1,305 @@
 import * as THREE from 'three';
 import { segFor } from './styles.js';
+import { resolveLoadout } from './loadout.js';
+import { createCape } from './cape.js';
+import {
+  rangerMaterials, bakeRig, buildHead, buildBow, buildArrow, buildQuiver, rod, placeRod,
+  darken, lighten, LEATHER, LEATHER_DARK, LEATHER_LIGHT,
+} from './ranger-parts.js';
 
-// A small hooded archer. Local +Z is forward. Built from primitives so every art
-// style can restyle it through materials and segment counts.
+// The hooded ranger. Local +Z is forward (the aim direction).
+//
+//   root   position + yaw (owned by the game)
+//   rig    pivot at mid height: rolls, falls, flinches
+//   inner  "aim space": the bow, arms and hips are solved here
+//   body   torso, mantle, head, quiver: bobs, leans, turns side-on to shoot
+//
+// Arms are two-bone IK chains from the shoulders to the bow grip and the string,
+// legs are jointed at hip and knee, and the cape is simulated cloth. The whole
+// look comes from a loadout (see loadout.js) and can be swapped at any time.
 
-const UP = new THREE.Vector3(0, 1, 0);
-
-function rod(mat, radius, seg) {
-  const g = new THREE.CylinderGeometry(radius, radius, 1, seg);
-  g.translate(0, 0.5, 0);
-  return new THREE.Mesh(g, mat);
-}
-
-// Stretch a unit rod (base at origin, length 1 along +Y) between two points.
-function placeRod(mesh, a, b) {
-  const d = new THREE.Vector3().subVectors(b, a);
-  const len = d.length();
-  mesh.position.copy(a);
-  mesh.scale.set(1, Math.max(len, 1e-4), 1);
-  mesh.quaternion.setFromUnitVectors(UP, d.normalize());
-}
-
+// ---------------------------------------------------------------------------
+// Flying arrows share one fletching material so a loadout change recolors them.
+// ---------------------------------------------------------------------------
+let fletchMat = null;
 export function makeArrowMesh(S, M) {
   const P = S.palette;
-  const seg = segFor(S);
-  const g = new THREE.Group();
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.95, seg(6)), M(P.arrow));
-  shaft.rotation.x = Math.PI / 2;
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, seg(6)), M(P.tip));
-  tip.rotation.x = Math.PI / 2;
-  tip.position.z = 0.55;
-  const f1 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.012, 0.24), M(P.fletch));
-  f1.position.z = -0.36;
-  const f2 = f1.clone();
-  f2.rotation.z = Math.PI / 2;
-  g.add(shaft, tip, f1, f2);
-  g.traverse((o) => o.isMesh && (o.castShadow = true));
-  return g;
+  fletchMat ??= S.material(resolveLoadout().fletch);
+  return buildArrow(S, { shaft: M(P.arrow), tip: M(P.tip) }, fletchMat);
 }
 
-export function createArcher(S, M) {
-  const P = S.palette;
+const smooth = (cur, target, k, dt) => cur + (target - cur) * (1 - Math.exp(-k * dt));
+const easeInOut = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const UP = new THREE.Vector3(0, 1, 0);
+const SLEEVE = '#eadfc6'; // linen shirt under the tunic
+
+const ARM1 = 0.27;
+const ARM2 = 0.27;
+const THIGH = 0.2;
+const SHIN = 0.2;
+const HIP_Y = 0.5;
+const PIVOT_Y = 0.6;
+const AIM_TWIST = -1.2; // body turns side-on, bow arm toward the target
+const AIM_X = -0.2; // the arrow line sits in front of the chest
+const AIM_Y = 1.0;
+const GRIP_Z = 0.68;
+const PULL = 0.42;
+
+// Two-bone IK: places the elbow given shoulder, hand target and a pole direction.
+const _n = new THREE.Vector3();
+const _p = new THREE.Vector3();
+function solveArm(shoulder, hand, pole, elbow) {
+  _n.subVectors(hand, shoulder);
+  let dist = _n.length();
+  const max = (ARM1 + ARM2) * 0.999;
+  if (dist > max) {
+    hand.copy(shoulder).addScaledVector(_n, max / dist);
+    _n.subVectors(hand, shoulder);
+    dist = max;
+  }
+  _n.divideScalar(dist || 1);
+  const a = (ARM1 * ARM1 - ARM2 * ARM2 + dist * dist) / (2 * dist || 1);
+  const h = Math.sqrt(Math.max(0, ARM1 * ARM1 - a * a));
+  _p.copy(pole).addScaledVector(_n, -pole.dot(_n));
+  if (_p.lengthSq() < 1e-6) _p.set(0, -1, 0);
+  _p.normalize();
+  elbow.copy(shoulder).addScaledVector(_n, a).addScaledVector(_p, h);
+}
+
+function aimBone(group, from, to) {
+  group.position.copy(from);
+  _n.subVectors(to, from).normalize();
+  group.quaternion.setFromUnitVectors(UP, _n);
+}
+
+export function createArcher(S, M, initialLook = resolveLoadout()) {
   const seg = segFor(S);
-  // root: position + yaw. rig: pivot at mid height (rolls, falls, flinches).
-  // inner: offsets the model back down so the pivot sits at the hips.
   const root = new THREE.Group();
-  const PIVOT_Y = 0.6;
   const rig = new THREE.Group();
   rig.position.y = PIVOT_Y;
   root.add(rig);
   const inner = new THREE.Group();
   inner.position.y = -PIVOT_Y;
   rig.add(inner);
-  const body = new THREE.Group(); // bobs, leans and twists
-  inner.add(body);
 
-  // Legs pivot at the hip.
-  const legGeo = new THREE.CapsuleGeometry(0.1, 0.22, seg(4), seg(8));
-  legGeo.translate(0, -0.2, 0);
-  const legL = new THREE.Mesh(legGeo, M(P.boots));
-  const legR = new THREE.Mesh(legGeo, M(P.boots));
-  legL.position.set(0.13, 0.42, 0);
-  legR.position.set(-0.13, 0.42, 0);
-  inner.add(legL, legR);
+  let R = null; // the current build: meshes, joints and helpers for one loadout
+  let mat = null;
+  let look = initialLook;
 
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.3, seg(6), seg(12)), M(P.tunic));
-  torso.position.y = 0.78;
-  torso.scale.set(1, 1, 0.9);
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.045, seg(6), seg(16)), M(P.belt));
-  belt.rotation.x = Math.PI / 2;
-  belt.position.y = 0.62;
-
-  const head = new THREE.Group();
-  head.position.y = 1.28;
-  const face = new THREE.Mesh(new THREE.SphereGeometry(0.26, seg(16), seg(12)), M(P.skin));
-  const hoodBack = new THREE.Mesh(new THREE.SphereGeometry(0.31, seg(16), seg(12)), M(P.hood));
-  hoodBack.position.set(0, 0.04, -0.07);
-  hoodBack.scale.set(1, 1, 0.95);
-  const hoodTip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, seg(10)), M(P.hood));
-  hoodTip.position.set(0, 0.3, -0.2);
-  hoodTip.rotation.x = -0.75;
-  const eyeGeo = new THREE.SphereGeometry(0.035, seg(8), seg(6));
-  const eyeL = new THREE.Mesh(eyeGeo, M(P.eye));
-  const eyeR = new THREE.Mesh(eyeGeo, M(P.eye));
-  eyeL.position.set(0.09, 0.0, 0.245);
-  eyeR.position.set(-0.09, 0.0, 0.245);
-  eyeL.scale.y = eyeR.scale.y = 1.5;
-  head.add(face, hoodBack, hoodTip, eyeL, eyeR);
-
-  // Flowing cape: a segmented sheet whose vertices are animated every frame.
-  const CAPE_W = 0.56;
-  const CAPE_H = 0.82;
-  // Verlet cloth: a COLS x ROWS grid pinned along the top edge at the shoulders,
-  // simulated in world space so it lags behind turns, streams during rolls and
-  // settles with a few swings when the archer stops.
-  const COLS = 5;
-  const ROWS = 7;
-  const capeGeo = new THREE.PlaneGeometry(CAPE_W, CAPE_H, COLS - 1, ROWS - 1);
-  capeGeo.translate(0, -CAPE_H / 2, 0);
-  const capeBase = capeGeo.attributes.position.array.slice();
-  const cloth = { p: [], o: [], init: false };
-  for (let i = 0; i < COLS * ROWS; i++) {
-    cloth.p.push(new THREE.Vector3());
-    cloth.o.push(new THREE.Vector3());
-  }
-  const restX = CAPE_W / (COLS - 1);
-  const restY = CAPE_H / (ROWS - 1);
-  const capeMat = S.material(P.cape || P.hood);
-  capeMat.side = THREE.DoubleSide;
-  const cape = new THREE.Mesh(capeGeo, capeMat);
-  cape.position.set(0, 1.12, -0.25);
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.07, seg(6), seg(14)), M(P.cape || P.hood));
-  collar.rotation.x = Math.PI / 2;
-  collar.position.set(0, 1.08, -0.02);
-
-  const quiver = new THREE.Group();
-  const qBody = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.5, seg(8)), M(P.belt));
-  quiver.add(qBody);
-  for (let i = 0; i < 3; i++) {
-    const f = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.14, 3), M(P.fletch));
-    f.position.set((i - 1) * 0.045, 0.3, (i % 2) * 0.03);
-    quiver.add(f);
-  }
-  quiver.position.set(-0.14, 0.95, -0.3);
-  quiver.rotation.set(-0.25, 0, 0.45);
-
-  body.add(torso, belt, head, cape, collar, quiver);
-
-  // ---- Bow -----------------------------------------------------------------
-  const BOW_R = 0.5;
-  const ARC = Math.PI * 0.78;
-  const bow = new THREE.Group(); // pivot near the grip
-  const limb = new THREE.Mesh(new THREE.TorusGeometry(BOW_R, 0.035, seg(6), seg(20), ARC), M(P.bow));
-  limb.rotation.z = -ARC / 2;
-  const limbHolder = new THREE.Group();
-  limbHolder.rotation.y = -Math.PI / 2;
-  limbHolder.add(limb);
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.16, seg(8)), M(P.belt));
-  grip.position.z = BOW_R;
-  bow.add(limbHolder, grip);
-
-  const tipTop = new THREE.Vector3(0, BOW_R * Math.sin(ARC / 2), BOW_R * Math.cos(ARC / 2));
-  const tipBot = new THREE.Vector3(0, -tipTop.y, tipTop.z);
-  const stringMat = M(P.string);
-  const strA = rod(stringMat, 0.012, 4);
-  const strB = rod(stringMat, 0.012, 4);
-  bow.add(strA, strB);
-
-  const nocked = makeArrowMesh(S, M);
-  nocked.scale.setScalar(0.9);
-  bow.add(nocked);
-  body.add(bow);
-
-  // Arms: rods from the shoulders to the hands, re-aimed every frame.
-  const handGeo = new THREE.SphereGeometry(0.075, seg(8), seg(6));
-  const handL = new THREE.Mesh(handGeo, M(P.skin));
-  const handR = new THREE.Mesh(handGeo, M(P.skin));
-  const armL = rod(M(P.tunic), 0.065, seg(6));
-  const armR = rod(M(P.tunic), 0.065, seg(6));
-  body.add(handL, handR, armL, armR);
-  const shoulderL = new THREE.Vector3(0.24, 1.0, 0.02);
-  const shoulderR = new THREE.Vector3(-0.24, 1.0, 0.02);
-
-  root.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
+  function build() {
+    if (R) {
+      inner.remove(R.body, R.hips, R.bow, R.arms);
+      root.remove(R.cape.group);
+      const seen = new Set();
+      for (const o of [R.body, R.hips, R.bow, R.arms, R.cape.group]) {
+        o.traverse((m) => m.isMesh && !seen.has(m.geometry) && (seen.add(m.geometry), m.geometry.dispose()));
+      }
+      mat.dispose();
     }
-  });
+    mat = rangerMaterials(S);
+    const trim = mat(look.trim, look.trimGlow ? { glow: 0.55 } : undefined);
+    const tunic = mat(look.tunic);
+    const pants = mat(darken(look.tunic, 0.42));
+    const boot = mat(LEATHER_DARK);
+    const leather = mat(LEATHER);
+    const cloakMat = mat(look.cloak);
 
-  // Bow poses (body space): relaxed at the hip, raised to aim.
+    // ---- Body ----------------------------------------------------------------
+    const body = new THREE.Group();
+    const torsoPts = [[0.02, 0.42], [0.19, 0.44], [0.215, 0.55], [0.2, 0.66], [0.232, 0.82], [0.245, 0.95], [0.19, 1.06], [0.11, 1.12], [0.09, 1.2]];
+    const torso = new THREE.Mesh(
+      new THREE.LatheGeometry(new THREE.SplineCurve(torsoPts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(28), seg(18)),
+      tunic
+    );
+    torso.scale.z = 0.86;
+    // Tunic skirt below the belt.
+    const skirtPts = [[0.2, 0.64], [0.225, 0.56], [0.262, 0.44], [0.292, 0.35]];
+    const skirt = new THREE.Mesh(
+      new THREE.LatheGeometry(new THREE.SplineCurve(skirtPts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(10), seg(18)),
+      mat(look.tunic, { side: THREE.DoubleSide })
+    );
+    skirt.scale.z = 0.88;
+    const hem = new THREE.Mesh(new THREE.TorusGeometry(0.292, 0.012, seg(6), seg(22)), mat(lighten(look.tunic, 0.3)));
+    hem.rotation.x = Math.PI / 2;
+    hem.position.y = 0.352;
+    hem.scale.y = 0.88; // torus Y is depth after the rotation
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.212, 0.04, seg(8), seg(20)), leather);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.y = 0.62;
+    belt.scale.set(1, 0.88, 1.15);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.085, 0.035), trim);
+    buckle.position.set(0, 0.62, 0.218);
+    const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.07), mat(LEATHER_LIGHT));
+    pouch.position.set(-0.19, 0.57, 0.11);
+    pouch.rotation.y = -0.9;
+    // Quiver strap across the chest.
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.262, 0.022, seg(6), seg(22)), mat(LEATHER_DARK));
+    strap.rotation.set(Math.PI / 2, 0.82, 0);
+    strap.position.y = 0.84;
+    strap.scale.set(1, 0.82, 1.5);
+
+    // Shoulder mantle: the top of the cloak, with a trim edge and a clasp.
+    const mantlePts = [[0.12, 1.21], [0.16, 1.17], [0.235, 1.09], [0.285, 0.99], [0.315, 0.9]];
+    const mantle = new THREE.Mesh(
+      new THREE.LatheGeometry(new THREE.SplineCurve(mantlePts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(14), seg(22)),
+      mat(look.cloak, { side: THREE.DoubleSide })
+    );
+    mantle.scale.z = 0.94;
+    const mantleTrim = new THREE.Mesh(new THREE.TorusGeometry(0.315, 0.016, seg(6), seg(26)), trim);
+    mantleTrim.rotation.x = Math.PI / 2;
+    mantleTrim.position.y = 0.9;
+    mantleTrim.scale.y = 0.94;
+    const clasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), trim);
+    clasp.position.set(0, 1.1, 0.215);
+    clasp.scale.set(1, 1.25, 0.6);
+
+    const head = new THREE.Group();
+    head.position.y = 1.3;
+    const headModel = buildHead(S, mat, look);
+    head.add(headModel);
+    const eyes = headModel.children.filter((o) => o.isMesh && o.scale.z === 0.6);
+
+    const quiver = buildQuiver(S, mat, look);
+    quiver.position.set(-0.215, 0.85, -0.3);
+    quiver.rotation.set(-0.24, 0, 0.26);
+    quiver.scale.setScalar(0.72);
+
+    body.add(torso, skirt, hem, belt, buckle, pouch, strap, mantle, mantleTrim, clasp, head, quiver);
+
+    // ---- Legs: hip and knee joints --------------------------------------------
+    const hips = new THREE.Group();
+    const legs = [];
+    const thighGeo = new THREE.CapsuleGeometry(0.1, THIGH - 0.06, seg(4), seg(10));
+    thighGeo.translate(0, -THIGH / 2, 0);
+    const bootPts = [[0.085, -SHIN - 0.04], [0.1, -SHIN + 0.02], [0.098, -0.08], [0.112, -0.02], [0.128, 0.03]];
+    const bootGeo = new THREE.LatheGeometry(new THREE.SplineCurve(bootPts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(12), seg(12));
+    const cuffGeo = new THREE.TorusGeometry(0.122, 0.026, seg(6), seg(14));
+    const footGeo = new THREE.SphereGeometry(1, seg(12), seg(8));
+    const kneeGeo = new THREE.SphereGeometry(0.1, seg(10), seg(8));
+    for (const s of [1, -1]) {
+      const hip = new THREE.Group();
+      hip.position.set(s * 0.115, HIP_Y, 0);
+      hip.add(new THREE.Mesh(thighGeo, pants));
+      const knee = new THREE.Group();
+      knee.position.y = -THIGH;
+      knee.add(new THREE.Mesh(kneeGeo, pants));
+      const shin = new THREE.Mesh(bootGeo, mat(LEATHER_DARK, { side: THREE.DoubleSide }));
+      const cuff = new THREE.Mesh(cuffGeo, mat(LEATHER_LIGHT));
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.y = 0.02;
+      const foot = new THREE.Mesh(footGeo, boot);
+      foot.scale.set(0.105, 0.075, 0.17);
+      foot.position.set(0, -SHIN - 0.03, 0.055);
+      knee.add(shin, cuff, foot);
+      hip.add(knee);
+      hips.add(hip);
+      legs.push({ hip, knee, s });
+    }
+
+    // ---- Bow -----------------------------------------------------------------
+    const bow = new THREE.Group(); // origin at the grip
+    const bowModel = buildBow(S, mat, look);
+    bow.add(bowModel.group);
+    const stringMat = mat('#fff6e0', { rim: 0 });
+    const strA = rod(stringMat, 0.011, 0.011, 4);
+    const strB = rod(stringMat, 0.011, 0.011, 4);
+    bow.add(strA, strB);
+    const nocked = buildArrow(S, { shaft: mat('#f2dcae'), tip: mat('#8a98ae') }, mat(look.fletch));
+    nocked.scale.setScalar(0.86);
+    bow.add(nocked);
+
+    // ---- Arms: shoulder -> elbow -> hand -----------------------------------------
+    const arms = new THREE.Group();
+    const sleeve = mat(SLEEVE);
+    const upperGeo = new THREE.CylinderGeometry(0.054, 0.064, ARM1, seg(8));
+    upperGeo.translate(0, ARM1 / 2, 0);
+    const foreGeo = new THREE.CylinderGeometry(0.048, 0.054, ARM2, seg(8));
+    foreGeo.translate(0, ARM2 / 2, 0);
+    const bracerGeo = new THREE.CylinderGeometry(0.058, 0.066, ARM2 * 0.5, seg(8));
+    bracerGeo.translate(0, ARM2 * 0.62, 0);
+    const bandGeo = new THREE.TorusGeometry(0.064, 0.011, seg(5), seg(12));
+    const jointGeo = new THREE.SphereGeometry(0.056, seg(10), seg(8));
+    const handGeo = new THREE.SphereGeometry(0.068, seg(10), seg(8));
+    const makeArm = (s) => {
+      const upper = new THREE.Group();
+      upper.add(new THREE.Mesh(upperGeo, sleeve));
+      const fore = new THREE.Group();
+      fore.add(new THREE.Mesh(foreGeo, sleeve), new THREE.Mesh(bracerGeo, leather));
+      for (const y of [ARM2 * 0.4, ARM2 * 0.84]) {
+        const band = new THREE.Mesh(bandGeo, trim);
+        band.rotation.x = Math.PI / 2;
+        band.position.y = y;
+        band.scale.setScalar(y > ARM2 * 0.6 ? 0.92 : 1.02);
+        fore.add(band);
+      }
+      // Joint balls and the hand ride on the two bones: the upper arm starts at the
+      // shoulder, the forearm starts at the elbow and always ends at the hand.
+      const elbow = new THREE.Mesh(jointGeo, sleeve);
+      const hand = new THREE.Mesh(handGeo, mat(LEATHER_DARK));
+      hand.position.y = ARM2;
+      fore.add(elbow, hand);
+      const shoulderBall = new THREE.Mesh(jointGeo, sleeve);
+      shoulderBall.scale.setScalar(1.2);
+      upper.add(shoulderBall);
+      arms.add(upper, fore);
+      return {
+        upper, fore,
+        local: new THREE.Vector3(s * 0.25, 1.0, 0), // shoulder in body space
+        shoulder: new THREE.Vector3(),
+        target: new THREE.Vector3(),
+        elbowAt: new THREE.Vector3(),
+        pole: new THREE.Vector3(),
+      };
+    };
+    const armL = makeArm(1);
+    const armR = makeArm(-1);
+
+    const cape = createCape(S, mat, look);
+
+    inner.add(hips, body, bow, arms);
+    root.add(cape.group);
+    root.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = !o.userData.noShadow;
+      }
+    });
+    if (fletchMat) fletchMat.color.set(look.fletch);
+    // Collapse the 70 odd parts to one mesh per bone and material (render cost).
+    const bones = [
+      body, head, ...eyes, hips, ...legs.flatMap((l) => [l.hip, l.knee]),
+      bow, ...bowModel.bones, strA, strB, nocked, armL.upper, armL.fore, armR.upper, armR.fore,
+    ];
+    const baked = bakeRig(inner, bones, mat);
+    // Breathing scales the merged body piece (torso, skirt, belt, mantle, quiver).
+    const chest = (baked.get(body) || []).find((m) => m.userData.plain) || torso;
+    // Too thin or small to throw a readable shadow.
+    for (const o of [...eyes, strA, strB]) o.castShadow = false;
+    R = { body, torso: chest, head, eyes, hips, legs, bow, bowModel, strA, strB, nocked, arms, armL, armR, cape };
+  }
+  build();
+
+  // Bow carried at the side, and raised on the aim line.
   const POSE = {
-    rest: { pos: new THREE.Vector3(0.36, 0.72, 0.16), rot: new THREE.Euler(1.15, 0.15, -0.35) },
-    aim: { pos: new THREE.Vector3(0.2, 0.98, 0.14), rot: new THREE.Euler(0, 0, -1.0) },
+    rest: { pos: new THREE.Vector3(0.33, 0.52, 0.12), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(1.15, 0.0, -0.22)) },
+    aim: { pos: new THREE.Vector3(AIM_X, AIM_Y, GRIP_Z), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.78)) },
+    tuck: { pos: new THREE.Vector3(0.26, 0.74, 0.2), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(1.35, 0.3, -0.5)) },
   };
-  const qRest = new THREE.Quaternion().setFromEuler(POSE.rest.rot);
-  const qAim = new THREE.Quaternion().setFromEuler(POSE.aim.rot);
-
   const nock = new THREE.Vector3();
-  const tmpV = new THREE.Vector3();
-  const st = { walk: 0, capeLift: 0, aim: 0, aimHold: 0, release: 0, draw: 0 };
+  const tmp = new THREE.Vector3();
+  const tmpQ = new THREE.Quaternion();
+  const lastPos = new THREE.Vector3();
+  const st = {
+    walk: 0, aim: 0, aimHold: 0, release: 0, draw: 0, hasArrow: false,
+    hipYaw: 0, stride: 0, tuck: 0, land: 0, wasRolling: false, blink: 2, havePos: false, lean: 0,
+    slide: 0, lastSgn: 0,
+  };
 
   function setDraw(t, hasArrow) {
     st.draw = t;
-    nocked.visible = hasArrow;
+    st.hasArrow = hasArrow;
   }
 
   function release() {
@@ -191,156 +307,66 @@ export function createArcher(S, M) {
     st.aimHold = 0.28; // keep the bow up briefly for follow-through
   }
 
-  const smooth = (cur, target, k, dt) => cur + (target - cur) * (1 - Math.exp(-k * dt));
-  const easeInOut = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
-
-  const _w = new THREE.Vector3();
-  const _c = new THREE.Vector3();
-  const _g = new THREE.Vector3(0, -9.8, 0);
-  const _wind = new THREE.Vector3();
-  function simulateCape(dt, vel, rolling) {
-    root.updateMatrixWorld(true);
-    const pinWorld = (i, out) => out.set(capeBase[i * 3], capeBase[i * 3 + 1], capeBase[i * 3 + 2]).applyMatrix4(cape.matrixWorld);
-    if (!cloth.init) {
-      for (let i = 0; i < cloth.p.length; i++) {
-        pinWorld(i, cloth.p[i]);
-        cloth.o[i].copy(cloth.p[i]);
-      }
-      cloth.init = true;
-    }
-    // Moving through air reads as wind blowing against the motion.
-    _wind.set(-(vel?.x || 0), 0, -(vel?.z || 0)).multiplyScalar(rolling ? 2.2 : 1.4);
-    // A light breeze so the cape never hangs dead still.
-    const bt = performance.now() * 0.001;
-    _wind.x += Math.sin(bt * 1.3) * 0.6;
-    _wind.z += Math.cos(bt * 0.9) * 0.6;
-    const steps = 2;
-    const h = dt / steps;
-    // Torso collider in world space keeps the cloth outside the body.
-    torso.getWorldPosition(_c);
-    _c.y += 0.05;
-    for (let sIdx = 0; sIdx < steps; sIdx++) {
-      for (let i = 0; i < cloth.p.length; i++) {
-        const row = Math.floor(i / COLS);
-        if (row === 0) {
-          pinWorld(i, cloth.p[i]);
-          cloth.o[i].copy(cloth.p[i]);
-          continue;
-        }
-        const p = cloth.p[i];
-        const o = cloth.o[i];
-        _w.subVectors(p, o).multiplyScalar(0.94); // damping
-        o.copy(p);
-        p.add(_w).addScaledVector(_g, h * h).addScaledVector(_wind, h * h * 4 * (row / (ROWS - 1)));
-      }
-      for (let it = 0; it < 4; it++) {
-        for (let r = 0; r < ROWS; r++) {
-          for (let c = 0; c < COLS; c++) {
-            const i = r * COLS + c;
-            // Rest width grows toward the hem so the cape fans out.
-            if (c < COLS - 1) constrain(i, i + 1, restX * (1 + (r / (ROWS - 1)) * 0.45), r === 0, r === 0);
-            if (r < ROWS - 1) constrain(i, i + COLS, restY, r === 0, false);
-          }
-        }
-        for (let i = COLS; i < cloth.p.length; i++) {
-          const p = cloth.p[i];
-          _w.subVectors(p, _c);
-          const d = _w.length();
-          const R = 0.4;
-          if (d < R && d > 1e-5) p.addScaledVector(_w, (R - d) / d);
-          if (p.y < 0.05) p.y = 0.05;
-        }
-      }
-    }
-    // Write back into the cape's local space.
-    const inv = _m.copy(cape.matrixWorld).invert();
-    const pos = capeGeo.attributes.position;
-    for (let i = 0; i < cloth.p.length; i++) {
-      _w.copy(cloth.p[i]).applyMatrix4(inv);
-      pos.setXYZ(i, _w.x, _w.y, _w.z);
-    }
-    pos.needsUpdate = true;
-    capeGeo.computeVertexNormals();
-    capeGeo.computeBoundingSphere();
-  }
-  const _m = new THREE.Matrix4();
-  const _dv = new THREE.Vector3();
-  function constrain(i, j, rest, pinI, pinJ) {
-    const a = cloth.p[i];
-    const b = cloth.p[j];
-    _dv.subVectors(b, a);
-    const d = _dv.length() || 1e-6;
-    const diff = (d - rest) / d;
-    if (pinI && pinJ) return;
-    if (pinI) b.addScaledVector(_dv, -diff);
-    else if (pinJ) a.addScaledVector(_dv, diff);
-    else {
-      a.addScaledVector(_dv, diff * 0.5);
-      b.addScaledVector(_dv, -diff * 0.5);
-    }
+  function setLoadout(next) {
+    look = next;
+    build();
   }
 
-  // a: { speed, vel, drawing, roll (-1 or 0..1), slide (bool), hurt (0..1), dead (seconds or -1), t }
+  // a: { speed, vel, drawing, roll (-1 or 0..1), slide (bool), hurt (0..1), dead (seconds or -1), t, air? }
+  // Returns true on the frame a foot lands (the game plays a footstep).
   function animate(dt, a) {
+    const { body, head, legs, bow, armL, armR } = R;
     const t = a.t;
     const rolling = a.roll >= 0;
-    st.slide = smooth(st.slide || 0, a.slide ? 1 : 0, a.slide ? 26 : 12, dt);
-    const sliding = st.slide > 0.05;
-    const moving = a.speed > 0.3 && !rolling && !a.slide;
+    const dead = a.dead >= 0;
+    st.slide = smooth(st.slide, a.slide && !rolling && !dead ? 1 : 0, a.slide ? 26 : 12, dt);
+    const slide = st.slide;
+    const moving = a.speed > 0.3 && !rolling && !dead && !a.slide;
     st.aimHold = Math.max(0, st.aimHold - dt);
-    const aimTarget = !rolling && a.dead < 0 && (a.drawing || st.aimHold > 0) ? 1 : 0;
-    st.aim = smooth(st.aim, aimTarget, aimTarget ? 22 : 9, dt);
+    const aimTarget = !rolling && !dead && (a.drawing || st.aimHold > 0) ? 1 : 0;
+    st.aim = smooth(st.aim, aimTarget, aimTarget ? 20 : 9, dt);
     st.release = Math.max(0, st.release - dt * 4);
+    const k = easeInOut(clamp01(st.aim));
+    const draw = st.draw;
 
-    // ---- Locomotion ----
-    const cadence = 7 + a.speed * 1.0;
-    if (moving) st.walk += dt * cadence;
+    // ---- Which way are we really moving, relative to the facing? ---------------
+    // Read from the root's own motion, so strafing and backpedaling step correctly.
+    root.updateWorldMatrix(true, false);
+    tmp.setFromMatrixPosition(root.matrixWorld);
+    let moveYaw = 0;
+    let dir = 1;
+    if (st.havePos && dt > 1e-5 && moving) {
+      const vx = (tmp.x - lastPos.x) / dt;
+      const vz = (tmp.z - lastPos.z) / dt;
+      if (vx * vx + vz * vz > 0.04) {
+        const yaw = root.rotation.y;
+        const lx = vx * Math.cos(yaw) - vz * Math.sin(yaw);
+        const lz = vx * Math.sin(yaw) + vz * Math.cos(yaw);
+        moveYaw = Math.atan2(lx, lz);
+        if (Math.abs(moveYaw) > 1.75) {
+          moveYaw -= Math.sign(moveYaw) * Math.PI;
+          dir = -1;
+        }
+      }
+    }
+    lastPos.copy(tmp);
+    st.havePos = true;
+
+    // ---- Locomotion ---------------------------------------------------------
+    const cadence = 7.2 + a.speed * 1.0;
+    if (moving) st.walk += dt * cadence * dir;
     const ph = st.walk;
     // A footfall happens each time the stride crosses center.
     const sgn = Math.sign(Math.sin(ph));
     const stepped = moving && sgn !== 0 && sgn !== st.lastSgn;
     st.lastSgn = sgn;
-    const stride = moving ? Math.min(1, a.speed / 5) : 0;
-    const swing = Math.sin(ph) * 0.75 * stride;
-    legL.rotation.x = smooth(legL.rotation.x, swing, 20, dt);
-    legR.rotation.x = smooth(legR.rotation.x, -swing, 20, dt);
-    legL.position.y = 0.42 + Math.max(0, Math.cos(ph)) * 0.05 * stride;
-    legR.position.y = 0.42 + Math.max(0, -Math.cos(ph)) * 0.05 * stride;
-    const bob = moving ? Math.abs(Math.sin(ph)) * 0.065 * stride : Math.sin(t * 2.2) * 0.012;
-    body.position.y = bob;
-    body.rotation.x = smooth(body.rotation.x, moving ? 0.1 * stride - st.release * 0.08 : -st.release * 0.06, 10, dt);
-    body.rotation.z = smooth(body.rotation.z, moving ? Math.sin(ph) * 0.05 * stride : 0, 10, dt);
-    // Turn side-on to the target while aiming; the head keeps looking forward.
-    body.rotation.y = smooth(body.rotation.y, -0.42 * st.aim, 16, dt);
-    head.rotation.y = -body.rotation.y * 0.85;
-    head.rotation.x = 0.06 * st.aim + (moving ? 0 : Math.sin(t * 0.7) * 0.02);
-    torso.scale.y = 1 + Math.sin(t * 2.2) * 0.012;
+    st.stride = smooth(st.stride, moving ? Math.min(1, a.speed / 5) : 0, 14, dt);
+    const stride = st.stride;
+    const hipYawTarget = moving ? moveYaw : AIM_TWIST * 0.55 * k;
+    st.hipYaw = smooth(st.hipYaw, hipYawTarget, 14, dt);
+    R.hips.rotation.y = st.hipYaw;
 
-    // ---- Bow pose and string ----
-    const k = easeInOut(Math.min(1, Math.max(0, st.aim)));
-    bow.position.lerpVectors(POSE.rest.pos, POSE.aim.pos, k);
-    bow.quaternion.slerpQuaternions(qRest, qAim, k);
-    if (!moving && k < 0.5) bow.position.y += Math.sin(t * 2.2) * 0.01;
-    if (moving && k < 0.5) bow.rotation.x += Math.sin(ph) * 0.12 * stride;
-    bow.position.z += st.release * 0.07; // kick forward on release
-    const e = 1 - Math.pow(1 - st.draw, 2);
-    nock.set(0, 0, tipTop.z - e * 0.5);
-    // String twang after release.
-    nock.z += Math.sin(t * 70) * st.release * st.release * 0.06;
-    placeRod(strA, tipTop, nock);
-    placeRod(strB, tipBot, nock);
-    nocked.position.set(0, st.draw >= 1 ? Math.sin(t * 50) * 0.006 : 0, nock.z + 0.44);
-
-    // ---- Hands and arms ----
-    bow.updateMatrix();
-    handL.position.set(0, 0, BOW_R - 0.02).applyMatrix4(bow.matrix);
-    const restR = tmpV.set(-0.34, 0.66 + (moving ? Math.max(0, -Math.sin(ph)) * 0.05 : 0), 0.06 + (moving ? -swing * 0.25 : 0));
-    const drawR = nock.clone().applyMatrix4(bow.matrix);
-    handR.position.lerpVectors(restR, drawR, k);
-    placeRod(armL, shoulderL, handL.position);
-    placeRod(armR, shoulderR, handR.position);
-
-    // ---- Whole-body actions on the rig ----
+    // Roll and death drive a tuck; landing from a roll adds a short squash.
     let rx = 0;
     let ry = PIVOT_Y;
     let tuck = 0;
@@ -348,36 +374,132 @@ export function createArcher(S, M) {
       const r = a.roll;
       rx = Math.PI * 2 * easeInOut(r);
       tuck = Math.sin(Math.PI * r);
-      ry = PIVOT_Y - tuck * 0.22;
-    } else if (a.dead >= 0) {
+      ry = PIVOT_Y - tuck * 0.2;
+    } else if (dead) {
       const d = Math.min(1, a.dead / 0.7);
       const f = d < 0.4 ? d / 0.4 : 1;
       rx = -1.45 * (1 - Math.pow(1 - f, 3));
-      ry = PIVOT_Y - 0.45 * f;
+      ry = PIVOT_Y - 0.42 * f;
       tuck = d < 0.4 ? 0.3 * Math.sin((d / 0.4) * Math.PI) : 0;
     } else {
-      rx = -0.38 * a.hurt;
-      if (sliding) {
-        // Baseball slide: drop low, lean back, lead leg out, trail leg folded.
-        rx -= 0.32 * st.slide;
-        ry = PIVOT_Y - 0.26 * st.slide;
+      // Slide: drop low and lean back, lead leg out, trail leg folded.
+      rx = -0.38 * a.hurt - 0.34 * slide;
+      ry = PIVOT_Y - 0.25 * slide;
+    }
+    if (st.wasRolling && !rolling) st.land = 1;
+    st.wasRolling = rolling;
+    st.land = Math.max(0, st.land - dt * 7);
+    st.tuck = tuck;
+    const land = Math.sin(st.land * Math.PI) * 0.5;
+    rig.rotation.x = rx;
+    rig.position.y = ry - land * 0.06;
+    inner.scale.set(1 + tuck * 0.06 + land * 0.08, 1 - tuck * 0.2 - land * 0.14, 1 + tuck * 0.06 + land * 0.08);
+
+    for (const leg of legs) {
+      const p = ph + (leg.s > 0 ? 0 : Math.PI);
+      let hipA = -Math.sin(p) * 0.85 * stride;
+      let kneeA = (0.1 + Math.max(0, Math.cos(p)) * 1.3) * stride + 0.05;
+      // Shooting stance: feet apart, weight low.
+      let spread = leg.s * (0.05 + 0.13 * k) * (1 - stride * 0.6);
+      hipA += leg.s * 0.1 * k * (1 - stride);
+      if (tuck > 0) {
+        hipA = lerp(hipA, -1.5, tuck);
+        kneeA = lerp(kneeA, 1.9, tuck);
+        spread *= 1 - tuck;
+      }
+      if (slide > 0) {
+        hipA = lerp(hipA, leg.s > 0 ? -1.3 : -0.5, slide);
+        kneeA = lerp(kneeA, leg.s > 0 ? 0.15 : 1.9, slide);
+      }
+      hipA -= land * 0.5;
+      kneeA += land * 1.0;
+      leg.hip.rotation.x = smooth(leg.hip.rotation.x, hipA, 26, dt);
+      leg.hip.rotation.z = smooth(leg.hip.rotation.z, spread, 16, dt);
+      leg.knee.rotation.x = smooth(leg.knee.rotation.x, kneeA, 26, dt);
+    }
+
+    // ---- Body ---------------------------------------------------------------
+    const breathe = Math.sin(t * 2.2);
+    const bob = moving ? Math.abs(Math.sin(ph)) * 0.06 * stride : breathe * 0.01;
+    body.position.y = bob - land * 0.05;
+    st.lean = smooth(st.lean, moving ? 0.17 * stride * dir : 0, 10, dt);
+    // Lean into the run, lean back into the draw, rock on release.
+    const leanX = st.lean * (1 - k) - draw * 0.05 * k - st.release * 0.07;
+    body.rotation.set(0, 0, 0);
+    const twist = AIM_TWIST * k + (moving ? Math.sin(ph) * 0.14 * stride * (1 - k) : 0);
+    // Yaw first, then lean along the travel direction (aim space X axis).
+    body.rotateOnWorldAxis(UP, twist);
+    tmpQ.setFromAxisAngle(tmp.set(1, 0, 0), leanX + (moving ? 0 : breathe * 0.008));
+    body.quaternion.premultiply(tmpQ);
+    R.torso.scale.y = 1 + breathe * 0.012;
+    head.rotation.y = -twist * 0.94;
+    head.rotation.x = 0.05 * k - leanX * 0.5 + (moving ? 0 : Math.sin(t * 0.7) * 0.025) + a.hurt * -0.3;
+    head.rotation.z = moving ? 0 : Math.sin(t * 0.45) * 0.02;
+    // Blink.
+    st.blink -= dt;
+    if (st.blink < -0.12) st.blink = 2 + Math.random() * 3.5;
+    const lid = st.blink < 0 ? 0.12 : 1;
+    for (const e of R.eyes) e.scale.y = 1.55 * lid;
+
+    // ---- Bow pose, limbs and string -----------------------------------------
+    const tk = clamp01(tuck * 1.4);
+    bow.position.lerpVectors(POSE.rest.pos, POSE.aim.pos, k);
+    bow.quaternion.slerpQuaternions(POSE.rest.q, POSE.aim.q, k);
+    if (tk > 0) {
+      bow.position.lerp(POSE.tuck.pos, tk);
+      bow.quaternion.slerp(POSE.tuck.q, tk);
+    }
+    if (k < 0.5) {
+      bow.position.y += bob;
+      if (moving) {
+        bow.position.z += Math.sin(ph) * 0.07 * stride;
+        bow.rotateX(Math.sin(ph) * 0.14 * stride);
       }
     }
-    rig.rotation.x = rx;
-    rig.position.y = ry;
-    inner.scale.set(1 + tuck * 0.08, 1 - tuck * 0.28, 1 + tuck * 0.08);
-    if (tuck > 0) {
-      legL.rotation.x = legR.rotation.x = -1.4 * tuck;
-    } else if (sliding) {
-      legL.rotation.x = -1.25 * st.slide;
-      legR.rotation.x = 0.7 * st.slide;
+    bow.position.z += st.release * 0.06 * k; // kick forward on release
+    bow.rotateX(-st.release * 0.22 * k); // and tip toward the target
+    const e = 1 - Math.pow(1 - draw, 2);
+    const { top, bot } = R.bowModel.flex(e);
+    nock.set(0, 0, Math.min(top.z, R.bowModel.braceZ) - e * PULL);
+    if (e <= 0) nock.z = top.z;
+    nock.z += Math.sin(t * 70) * st.release * st.release * 0.05; // string twang
+    placeRod(R.strA, top, nock);
+    placeRod(R.strB, bot, nock);
+    R.nocked.visible = st.hasArrow;
+    R.nocked.position.set(0, draw >= 1 ? Math.sin(t * 50) * 0.005 : 0, nock.z + 0.41);
+
+    // ---- Arms ----------------------------------------------------------------
+    body.updateMatrix();
+    bow.updateMatrix();
+    armL.shoulder.copy(armL.local).applyMatrix4(body.matrix);
+    armR.shoulder.copy(armR.local).applyMatrix4(body.matrix);
+    // Bow hand on the grip.
+    armL.target.set(0, 0, -0.01).applyMatrix4(bow.matrix);
+    armL.pole.set(0.25, -0.3, -1);
+    // String hand: swings at the side, comes to the string to draw, flicks back on release.
+    const swing = Math.sin(ph + Math.PI) * stride;
+    tmp.set(-0.31, 0.51 + Math.max(0, swing) * 0.06 + bob, 0.05 + swing * 0.22);
+    if (tk > 0) tmp.lerp(_p.set(-0.24, 0.76, 0.22), tk);
+    armR.target.copy(nock).applyMatrix4(bow.matrix);
+    armR.target.z -= st.release * 0.16;
+    armR.target.x -= st.release * 0.1;
+    armR.target.lerpVectors(tmp, armR.target, k);
+    armR.pole.set(-0.25 - k * 0.45, -0.3 + k * 0.85, -1 + k * 0.55);
+    for (const arm of [armL, armR]) {
+      solveArm(arm.shoulder, arm.target, arm.pole, arm.elbowAt);
+      aimBone(arm.upper, arm.shoulder, arm.elbowAt);
+      aimBone(arm.fore, arm.elbowAt, arm.target);
     }
 
-    // ---- Cape (verlet cloth) ----
-    simulateCape(Math.min(dt, 1 / 30), a.vel, rolling);
-
+    // ---- Cape ----------------------------------------------------------------
+    const gust = rolling || a.slide ? 1 : moving ? 0.25 + Math.min(a.speed, 10) * 0.04 : a.hurt * 0.5;
+    R.cape.update(dt, body, root, gust, a.air || null);
     return stepped;
   }
 
-  return { root, bow, setDraw, release, animate };
+  return {
+    root, setDraw, release, animate, setLoadout,
+    get bow() { return R.bow; },
+    get look() { return look; },
+  };
 }

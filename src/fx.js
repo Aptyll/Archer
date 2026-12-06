@@ -386,9 +386,13 @@ export class Arrows {
         if (t >= 0 && a.bounces > 0) {
           // Ricochet: reflect the horizontal velocity about the surface normal.
           a.bounces--;
+          a.bounced = true;
+          ctx.onBounce?.(a);
           a.pos.addScaledVector(a.vel, -dt * (1 - t));
-          const nx = a.pos.x - c.x;
-          const nz = a.pos.z - c.z;
+          // Normal at the tip that touched the cover, not the arrow's center.
+          const tipP = tipOf(a, _p1);
+          const nx = tipP.x - c.x;
+          const nz = tipP.z - c.z;
           const nl = Math.hypot(nx, nz) || 1;
           const dot = (a.vel.x * nx + a.vel.z * nz) / nl;
           a.vel.x -= (2 * dot * nx) / nl;

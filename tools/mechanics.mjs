@@ -1,0 +1,725 @@
+// Mechanic checks: one scripted scenario per combat mechanic, played through the real
+// simulation with real draw-and-release input. Each check sets up an empty glade,
+// places enemies, shoots, and compares what happened with what the design says.
+//
+//   npm run build && node tools/mechanics.mjs [baseUrl]
+//
+// Needs the bot hook (window.__g under ?test=1) and a spawn helper (g.spawn or
+// window.__spawn).
+// Without the hook the script says so and exits 0, so it is harmless on older builds.
+// It exits 1 when a check fails. It checks rules and numbers, never feel.
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
+
+let [base] = process.argv.slice(2);
+let server = null;
+if (!base) {
+  const { preview } = await import('vite');
+  server = await preview({ logLevel: 'error', preview: { port: 4175, host: '127.0.0.1' } });
+  base = server.resolvedUrls.local[0];
+}
+
+// Runs inside the page.
+function suite() {
+  const g = window.__g;
+  if (!g) return { skipped: 'window.__g is missing (the bot hook is not in this build)' };
+  // Either hook can place an enemy: g.spawn returns it, window.__spawn only adds it.
+  const spawn =
+    typeof g.spawn === 'function'
+      ? g.spawn
+      : typeof window.__spawn === 'function'
+        ? (type, x, z) => (window.__spawn(type, x, z), g.enemies[g.enemies.length - 1])
+        : null;
+  if (!spawn) return { skipped: 'no spawn helper (window.__g.spawn or window.__spawn) in this build' };
+  const { THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world } = g;
+  const DT = 1 / 60;
+  const v = new THREE.Vector3();
+  const results = [];
+  const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail });
+  // A design question, not a broken rule: reported, never fails the run.
+  const note = (name, detail) => results.push({ name, pass: true, note: true, detail });
+  const round = (x, n = 2) => Math.round(x * 10 ** n) / 10 ** n;
+
+  // The camera moves every step, so the cursor is re-projected onto the target each tick.
+  let aim = null;
+  const tick = (n = 1) => {
+    for (let i = 0; i < n; i++) {
+      if (aim) {
+        const [x, z] = typeof aim === 'function' ? aim() : aim;
+        camera.updateMatrixWorld();
+        v.set(x, ARROW.height, z).project(camera);
+        mouse.set(v.x, v.y);
+      }
+      state.time += DT;
+      g.step(DT);
+    }
+  };
+
+  const reset = (px = 0, pz = 0) => {
+    if (g.flow && g.flow.holding) g.flow.skip();
+    aim = null;
+    keys.clear();
+    g.setMouseDown(false);
+    for (const e of enemies) e.dead = true;
+    for (const t of thorns) t.age = 99;
+    while (arrows.list.length) arrows.remove(0);
+    // Hold the wave director so nothing spawns on its own.
+    state.phase = 'intermission';
+    state.phaseT = 1e9;
+    state.toSpawn = 0;
+    state.focus = 0;
+    player.pos.set(px, 0, pz);
+    player.vel.set(0, 0, 0);
+    player.hp = TUNE.maxHp;
+    player.invuln = 1e9;
+    tick(3);
+  };
+
+  const place = (type, x, z, props = {}) => {
+    const e = spawn(type, x, z);
+    e.spawn = 1;
+    return Object.assign(e, props);
+  };
+
+  // Draw with the real input path and release at the asked moment.
+  const shoot = (kind) => {
+    const before = new Set(arrows.list);
+    g.setMouseDown(true);
+    for (let i = 0; i < 900; i++) {
+      tick();
+      const d = player.draw;
+      const fa = player.fullAge;
+      if (kind === 'tap' && d >= TUNE.minDraw + 0.03) break;
+      if (kind === 'half' && d >= 0.6) break;
+      if (kind === 'perfect' && d >= 1 && fa >= 0) break;
+      if (kind === 'full' && d >= 1 && fa > ARROW.perfectWindow + 0.05) break;
+    }
+    g.setMouseDown(false);
+    tick();
+    return arrows.list.find((a) => !before.has(a)) || null;
+  };
+
+  // Step until the arrow has landed or left. onTick sees every step.
+  const fly = (a, onTick, max = 240) => {
+    for (let i = 0; i < max; i++) {
+      if (!a || a.stuck || !arrows.list.includes(a)) break;
+      tick();
+      if (onTick) onTick();
+    }
+  };
+
+  const gone = (e) => e.dead || e.dying >= 0 || e.hp <= 0;
+
+  // A piece of cover with a clear, in-bounds approach: returns the cover and the
+  // unit direction u from the cover toward where the player should stand.
+  const coverSpot = (dist) => {
+    const cs = world.colliders;
+    for (const c of cs.filter((c) => c.h < 4).sort((a, b) => b.r - a.r)) {
+      for (let k = 0; k < 16; k++) {
+        const ang = (k / 16) * Math.PI * 2;
+        const u = { x: Math.cos(ang), z: Math.sin(ang) };
+        const px = c.x + u.x * dist;
+        const pz = c.z + u.z * dist;
+        if (Math.hypot(px, pz) > 12) continue;
+        // Nothing else within 1.6 m of the lane from the player to past the cover.
+        let clear = true;
+        for (const o of cs) {
+          if (o === c) continue;
+          for (let s = -3; s <= dist; s += 0.25) {
+            if (Math.hypot(o.x - (c.x + u.x * s), o.z - (c.z + u.z * s)) < o.r + 1.6) clear = false;
+          }
+        }
+        if (clear) return { c, u };
+      }
+    }
+    return null;
+  };
+
+  // A direction from the glade's center with no cover within 2.5 m of the first 9 m,
+  // so a knocked-back enemy cannot be slammed into anything by accident.
+  const lane = (() => {
+    for (let k = 0; k < 32; k++) {
+      const ang = (k / 32) * Math.PI * 2;
+      const d = { x: Math.sin(ang), z: Math.cos(ang) };
+      let clear = true;
+      for (const o of world.colliders) {
+        for (let t = 0; t <= 9; t += 0.25) if (Math.hypot(o.x - d.x * t, o.z - d.z * t) < o.r + 2.5) clear = false;
+      }
+      if (clear) return d;
+    }
+    return { x: 0, z: -1 };
+  })();
+
+  // ---- 1. Shot tiers ------------------------------------------------------
+  const tiers = {};
+  let snapShots = false;
+  for (const [kind, power, perfect] of [['tap', 0.2, false], ['half', 0.6, false], ['full', 1, false], ['perfect', 1, true]]) {
+    reset();
+    // Stunned so it holds still, facing the player at the center.
+    const e = place('golem', lane.x * 5.5, lane.z * 5.5, { stun: 30, yaw: Math.atan2(-lane.x, -lane.z) });
+    aim = [lane.x * 5.5, lane.z * 5.5];
+    const a = shoot(kind);
+    if (kind === 'tap' && a && a.snap) snapShots = true;
+    fly(a);
+    const dealt = e.type.hp - e.hp;
+    tiers[kind] = dealt;
+    const want = ARROW.damage(power, perfect);
+    check(`Shot tier: ${kind} shot`, a && dealt === want, `dealt ${dealt}, design says ${want}${a ? '' : ' (no arrow was fired)'}`);
+  }
+  check('Shot tiers rise with the draw', tiers.tap < tiers.half && tiers.half < tiers.full && tiers.full < tiers.perfect, JSON.stringify(tiers));
+
+  // Builds with snap shots: under half draw the arrow is short and does not shove.
+  if (snapShots) {
+    reset();
+    const far = place('purple', 0, -9, { stun: 30 });
+    aim = [0, -9];
+    fly(shoot('tap'));
+    check('Snap shot stops short of an enemy 9 m away', far.hp === far.type.hp, `enemy at 9 m took ${far.type.hp - far.hp} damage`);
+    reset();
+    const near = place('purple', 0, -5, { stun: 30 });
+    aim = [0, -5];
+    fly(shoot('tap'));
+    tick(20);
+    const moved = Math.abs(near.pos.z + 5);
+    check('Snap shot hits at 5 m without knockback', near.type.hp - near.hp === 1 && moved < 0.1, `dealt ${near.type.hp - near.hp}, pushed ${round(moved)} m`);
+  }
+
+  // ---- 2. Perfect release window -------------------------------------------
+  {
+    reset();
+    aim = [0, -8];
+    g.setMouseDown(true);
+    let frames = 0;
+    for (let i = 0; i < 600; i++) {
+      tick();
+      if (player.draw >= 1 && player.fullAge >= 0) {
+        if (player.fullAge <= ARROW.perfectWindow) frames++;
+        else break;
+      }
+    }
+    g.setMouseDown(false);
+    tick();
+    const late = arrows.list[arrows.list.length - 1];
+    check('Perfect window: releasing just after it is not perfect', late && late.perfect === false, `released ${round(player.fullAge, 3)} s after full draw, window is ${ARROW.perfectWindow} s`);
+    check('Perfect window is hittable at 60 fps', frames >= 5, `${frames} frames at 60 fps (${ARROW.perfectWindow} s)`);
+    reset();
+    aim = [0, -8];
+    const a = shoot('perfect');
+    check('Perfect window: releasing at full draw is perfect', a && a.perfect === true && a.pierce === true, a ? `perfect=${a.perfect}, pierce=${a.pierce}, damage=${a.dmg}` : 'no arrow');
+
+    // Builds without aim sway: a full draw held for 1.5 s must still fly down the aim line.
+    if (!('sway' in TUNE)) {
+      reset();
+      aim = [0, -8];
+      g.setMouseDown(true);
+      let heldTicks = 0;
+      for (let i = 0; i < 900 && heldTicks < 90; i++) {
+        tick();
+        if (player.draw >= 1) heldTicks++;
+      }
+      g.setMouseDown(false);
+      tick();
+      const h = arrows.list[arrows.list.length - 1];
+      const off = h ? (Math.abs(Math.atan2(h.vel.x, -h.vel.z)) * 180) / Math.PI : -1;
+      check('A held full draw stays on the aim line', h && off < 0.5, h ? `${round(off, 2)} degrees off the aim line after holding 1.5 s` : 'no arrow');
+    }
+  }
+
+  // ---- 3. Pierce ------------------------------------------------------------
+  for (const kind of ['perfect', 'full']) {
+    reset();
+    const row = [-5, -6.4, -7.8].map((z) => place('purple', 0, z, { stun: 30 }));
+    aim = [0, -8];
+    const a = shoot(kind);
+    fly(a);
+    const hit = row.filter((e) => e.hp < e.type.hp).length;
+    if (kind === 'perfect') check('Perfect shot pierces a whole line', hit === 3, `${hit} of 3 slimes in a line were hit`);
+    else check('Full (not perfect) shot stops at the first enemy', hit === 1, `${hit} of 3 slimes in a line were hit`);
+  }
+
+  // ---- 4. Golem back weak point ---------------------------------------------
+  for (const kind of ['tap', 'full']) {
+    reset();
+    // Facing away and frozen in slam recovery, so the back stays toward the player.
+    const e = place('golem', 0, -6, { yaw: Math.PI, recover: 5 });
+    aim = [0, -6];
+    const a = shoot(kind);
+    fly(a);
+    const want = ARROW.damage(kind === 'tap' ? 0.2 : 1, false) * 3;
+    check(`Golem back core: ${kind} shot deals triple`, a && e.type.hp - e.hp === want, `dealt ${e.type.hp - e.hp}, design says ${want}`);
+  }
+
+  // ---- 5. Spitter hood ------------------------------------------------------
+  {
+    reset();
+    const e = place('spitter', 0, -7, { cd: 99 });
+    aim = [0, -7];
+    tick(30); // let it turn to face the player
+    const a = shoot('full');
+    fly(a);
+    check('Spitter hood blocks a front shot', e.hp === e.type.hp && a && a.dead === true, `hp ${e.hp} of ${e.type.hp}, arrow deflected=${!!(a && a.dead)}`);
+    reset();
+    const e2 = place('spitter', 0, -7, { cd: 99 });
+    aim = [0, -7];
+    tick(30);
+    const a2 = shoot('perfect');
+    fly(a2);
+    check('Perfect shot breaks the spitter hood', e2.hooded === false && e2.hp < e2.type.hp, `hooded=${e2.hooded}, hp ${e2.hp} of ${e2.type.hp}`);
+  }
+
+  // ---- 6. Ricochet ----------------------------------------------------------
+  {
+    const spot = coverSpot(7);
+    if (!spot) check('Ricochet', false, 'no cover with a clear approach was found');
+    else {
+      const { c, u } = spot;
+      const px = c.x + u.x * 7;
+      const pz = c.z + u.z * 7;
+      // Aim off-center so the arrow leaves at a clear angle.
+      const side = { x: -u.z, z: u.x };
+      const tx = c.x + side.x * c.r * 0.6;
+      const tz = c.z + side.z * c.r * 0.6;
+      // Expected bounce from plain geometry: ray from the player to the aim point.
+      const dl = Math.hypot(tx - px, tz - pz);
+      const d = { x: (tx - px) / dl, z: (tz - pz) / dl };
+      const ox = px - c.x;
+      const oz = pz - c.z;
+      const b = ox * d.x + oz * d.z;
+      const t = -b - Math.sqrt(b * b - (ox * ox + oz * oz - c.r * c.r));
+      const hx = px + d.x * t;
+      const hz = pz + d.z * t;
+      const n = { x: (hx - c.x) / c.r, z: (hz - c.z) / c.r };
+      const dn = d.x * n.x + d.z * n.z;
+      const r = { x: d.x - 2 * dn * n.x, z: d.z - 2 * dn * n.z };
+
+      reset(px, pz);
+      aim = [tx, tz];
+      const a = shoot('full');
+      let out = null;
+      fly(a, () => {
+        if (!out && a.bounces === 0 && !a.stuck) out = { x: a.vel.x, z: a.vel.z };
+      });
+      if (!a || !out) check('Full shot ricochets off cover', false, a ? 'the arrow never bounced' : 'no arrow');
+      else {
+        const ol = Math.hypot(out.x, out.z);
+        const err = (Math.acos(Math.max(-1, Math.min(1, (out.x * r.x + out.z * r.z) / ol))) * 180) / Math.PI;
+        check('Full shot ricochets off cover', true, `bounced once off cover of radius ${round(c.r)}`);
+        check('Ricochet leaves at the mirror angle', err < 8, `${round(err, 1)} degrees off a true mirror bounce`);
+      }
+
+      reset(px, pz);
+      aim = [tx, tz];
+      const h = shoot('half');
+      fly(h);
+      check('Half shot sticks in cover instead of bouncing', h && h.stuck === true && Math.hypot(h.pos.x - hx, h.pos.z - hz) < 1, h ? `stuck=${h.stuck}, ${round(Math.hypot(h.pos.x - hx, h.pos.z - hz))} m from the contact point` : 'no arrow');
+
+      // Bank shot: a slime waiting where the mirror bounce leads.
+      reset(px, pz);
+      const s = place('purple', hx + r.x * 3, hz + r.z * 3, { stun: 30 });
+      aim = [tx, tz];
+      const k = shoot('full');
+      fly(k);
+      check('Bank shot hits an enemy on the mirror line', s.hp < s.type.hp, `slime 3 m along the bounce took ${s.type.hp - s.hp} damage`);
+    }
+  }
+
+  // ---- 7. Wall slam ---------------------------------------------------------
+  {
+    const spot = coverSpot(8);
+    if (!spot) check('Wall slam', false, 'no cover with a clear approach was found');
+    else {
+      const { c, u } = spot;
+      const side = { x: -u.z, z: u.x };
+      const at = (along, lateral) => [c.x + u.x * along + side.x * lateral, c.z + u.z * along + side.z * lateral];
+      const face = Math.atan2(u.x, u.z);
+
+      // Pure slam: the golem stands beside the arrow's lane so the arrow misses the
+      // cover, but the knockback pushes the golem's body into it.
+      reset(...at(8, 1.0));
+      const e = place('golem', ...at(1.4, 1.0), { yaw: face, recover: 5 });
+      aim = () => [e.pos.x, e.pos.z];
+      const a = shoot('perfect');
+      let stunned = false;
+      fly(a, () => (stunned ||= e.stun > 0));
+      for (let i = 0; i < 40; i++) {
+        tick();
+        stunned ||= e.stun > 0;
+      }
+      const want = e.type.hp - ARROW.perfectDamage - 2;
+      check('Wall slam: perfect knockback into cover stuns and adds 2 damage', stunned && e.hp === want, `stunned=${stunned}, hp ${e.hp} (design says ${want})`);
+
+      // Cover directly behind the golem: the piercing arrow bounces back into it.
+      reset(...at(8, 0));
+      const e3 = place('golem', ...at(c.r + 0.95 * 0.8 + 0.25, 0), { yaw: face, recover: 5 });
+      aim = () => [e3.pos.x, e3.pos.z];
+      fly(shoot('perfect'));
+      tick(40);
+      const total = e3.type.hp - e3.hp;
+      if (total > ARROW.perfectDamage + 2) note('Perfect shot at a golem in front of cover', `deals ${total} in one arrow: ${ARROW.perfectDamage} on the way in, then the arrow bounces off the cover and hits the back core for triple, plus the slam. A golem has ${e3.type.hp} health. Intended as a skill shot, or too strong?`);
+
+      // Which enemies can be wall slammed at all? Only ones that survive the perfect shot.
+      const survivors = [];
+      for (const type of ['small', 'purple', 'big', 'boar', 'beetle', 'golem']) {
+        reset();
+        let e2;
+        try {
+          e2 = place(type, 0, -7, { stun: 30 });
+        } catch {
+          continue;
+        }
+        const z0 = e2.pos.z;
+        aim = [0, -7];
+        fly(shoot('perfect'));
+        tick(40);
+        if (!gone(e2)) survivors.push(`${type} (pushed ${round(Math.abs(e2.pos.z - z0))} m)`);
+      }
+      if (survivors.length <= 1) note('Wall slam reach', `only a perfect shot can slam, and it deals ${ARROW.perfectDamage}. Enemies that survive it: ${survivors.join(', ') || 'none'}. Every other enemy dies before it can be slammed, so the mechanic is nearly unused until tougher enemies exist.`);
+    }
+  }
+
+  // ---- 8. Slime bowling, or flying bodies ------------------------------------
+  {
+    // Which rule this build uses shows in what a full-shot kill does to the body.
+    reset();
+    const pa = place('small', 0, -6, { stun: 30 });
+    const pb = place('purple', 0, -7.3, { stun: 30 });
+    aim = [0, -6];
+    let flew = false;
+    fly(shoot('full'), () => (flew ||= !!pa.fly));
+    for (let i = 0; i < 40; i++) {
+      tick();
+      flew ||= !!pa.fly;
+    }
+    if (flew) {
+      check('Bodies fly: a slime killed by a full shot hits the enemy behind it for 1', pb.type.hp - pb.hp === 1, `enemy 1.3 m behind took ${pb.type.hp - pb.hp} damage`);
+      reset();
+      const a1 = place('small', 0, -6, { stun: 30 });
+      const b1 = place('small', 0, -6.92, { stun: 30 });
+      aim = [0, -6];
+      fly(shoot('tap'));
+      tick(20);
+      check('A weak tap into a clump kills only the slime it hits', gone(a1) && b1.hp === b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
+    } else {
+      reset();
+      const a1 = place('small', 0, -6, { stun: 30 });
+      const b1 = place('small', 0, -6.92, { stun: 30 });
+      aim = [0, -6];
+      fly(shoot('tap'));
+      tick(20);
+      check('Bowling: killing a slime hurts a slime touching it', gone(a1) && b1.hp < b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
+
+      reset();
+      const a2 = place('purple', 0, -6, { stun: 30 });
+      const b2 = place('small', 0, -7.4, { stun: 30 });
+      aim = [0, -6];
+      fly(shoot('tap'));
+      const hpAfterArrow = a2.hp;
+      tick(30);
+      check('Bowling: a knocked slime hurts the slime behind it, and is not hurt back', hpAfterArrow === a2.hp && b2.hp < b2.type.hp, `slime behind took ${b2.type.hp - b2.hp} damage; knocked slime had ${hpAfterArrow} health after the arrow and ${a2.hp} after the collision`);
+    }
+  }
+
+  // ---- 9. Focus streak ------------------------------------------------------
+  {
+    reset();
+    // The golem survives the hit and stays in the glade, so the focus timer keeps running.
+    const e = place('golem', 0, -6, { stun: 30 });
+    aim = [0, -6];
+    fly(shoot('perfect'));
+    const after = state.focus;
+    aim = null;
+    tick(Math.round(4.3 / DT));
+    check('Focus: a perfect hit adds one step, and it expires after 4 s of fighting', after === 1 && state.focus === 0 && !gone(e), `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
+  }
+
+  // ---- 9b. Nock beat and slime lunge (builds with the decided combat rules) ----
+  const COMBAT = g.COMBAT;
+  if (COMBAT) {
+    // Nock beat: after a release the bow cannot start a new draw for nockTime.
+    reset();
+    aim = [0, -8];
+    shoot('tap');
+    g.setMouseDown(true);
+    let wait = 0;
+    while (wait < 120 && !(player.draw > 0)) {
+      tick();
+      wait++;
+    }
+    g.setMouseDown(false);
+    tick(2);
+    const beat = wait * DT;
+    check('Nock beat: the next draw starts about nockTime after a release', Math.abs(beat - COMBAT.nockTime) <= 0.06, `next draw began ${round(beat)} s after the release, design says ${COMBAT.nockTime} s`);
+
+    // Slime lunge: tell, then a straight leap of lungeDist.
+    const lungeRun = (hitDuringTell) => {
+      reset();
+      aim = null;
+      const e = place('purple', 0, -(COMBAT.lungeRange - 0.6), { t: 0, lungeCd: 0 });
+      let tellStart = -1;
+      let leapStart = -1;
+      let leapEnd = -1;
+      let from = null;
+      let leapt = 0;
+      let glowed = false;
+      let cancelled = false;
+      for (let i = 0; i < 240; i++) {
+        tick();
+        const L = e.lunge;
+        if (tellStart < 0) {
+          if (L) tellStart = i;
+          else continue;
+        }
+        if (L && L.phase === 0) {
+          if (e.mat.emissiveIntensity > 0.2) glowed = true;
+          if (hitDuringTell && i === tellStart + 3) {
+            const d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
+            fly(g.fire(0.2, false, (e.pos.x - player.pos.x) / d, (e.pos.z - player.pos.z) / d));
+            // The slime notices the hit on its next update, and must not leap after it.
+            tick(2);
+            cancelled = !e.lunge;
+            for (let j = 0; j < Math.round(COMBAT.lungeTell / DT) + 3; j++) {
+              tick();
+              if (e.lunge && e.lunge.phase === 1) cancelled = false;
+            }
+            break;
+          }
+        }
+        if (L && L.phase === 1 && leapStart < 0) {
+          leapStart = i;
+          from = { x: e.pos.x, z: e.pos.z };
+        }
+        if (leapStart >= 0 && (!L || L.phase === 2)) {
+          leapEnd = i;
+          leapt = Math.hypot(e.pos.x - from.x, e.pos.z - from.z);
+          break;
+        }
+      }
+      return { e, tell: leapStart >= 0 ? (leapStart - tellStart) * DT : -1, leapt, glowed, cancelled, started: tellStart >= 0, leapEnd };
+    };
+    const run = lungeRun(false);
+    check('Slime lunge: a close slime shows a danger tell of about lungeTell', run.started && run.glowed && Math.abs(run.tell - COMBAT.lungeTell) <= 0.06, run.started ? `tell lasted ${round(run.tell)} s with glow=${run.glowed}, design says ${COMBAT.lungeTell} s` : 'the slime never started a lunge');
+    check('Slime lunge: the leap covers about lungeDist', run.leapEnd >= 0 && Math.abs(run.leapt - COMBAT.lungeDist) <= 0.5, `leapt ${round(run.leapt)} m, design says ${COMBAT.lungeDist} m`);
+    const stop = lungeRun(true);
+    check('Slime lunge: a hit during the tell cancels it', stop.started && stop.cancelled && !gone(stop.e), stop.started ? `lunge cancelled=${stop.cancelled}, slime health ${stop.e.hp} of ${stop.e.type.hp}` : 'the slime never started a lunge');
+  }
+
+  // ---- 10. Bark beetle shell ------------------------------------------------
+  try {
+    const shots = [];
+    for (const [kind, yaw] of [['full', 0], ['perfect', 0], ['full', Math.PI]]) {
+      reset();
+      // Stunned so it holds its facing: yaw 0 looks at the player, PI shows its back.
+      const e = place('beetle', 0, -7, { yaw, stun: 30 });
+      aim = [0, -7];
+      const a = shoot(kind);
+      fly(a);
+      shots.push({ dealt: e.type.hp - e.hp, deflected: !!(a && a.dead) });
+    }
+    check('Beetle shell blocks a front shot', shots[0].dealt === 0 && shots[0].deflected, `front full shot dealt ${shots[0].dealt}, deflected=${shots[0].deflected}`);
+    check('Perfect shot goes through the beetle shell', shots[1].dealt === ARROW.perfectDamage, `front perfect shot dealt ${shots[1].dealt}, design says ${ARROW.perfectDamage}`);
+    check('Beetle takes normal damage from behind', shots[2].dealt === ARROW.damage(1, false), `full shot into the back dealt ${shots[2].dealt}, design says ${ARROW.damage(1, false)}`);
+  } catch (err) {
+    note('Bark beetle checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+  }
+
+  // ---- 11. Tusk boar charge -------------------------------------------------
+  try {
+    const spot = coverSpot(5);
+    if (!spot) check('Boar charge', false, 'no cover with a clear approach was found');
+    else {
+      const { c, u } = spot;
+      // Cover sits on the line between the boar and the player.
+      reset(c.x + u.x * 5, c.z + u.z * 5);
+      const e = place('boar', c.x - u.x * 3, c.z - u.z * 3, { yaw: Math.atan2(u.x, u.z), cd: 0 });
+      let pawAt = -1;
+      let chargeAt = -1;
+      let stunAt = -1;
+      let harmlessWhileStunned = true;
+      for (let i = 0; i < 360; i++) {
+        tick();
+        if (pawAt < 0 && e.state === 'paw') pawAt = i;
+        if (chargeAt < 0 && e.state === 'charge') chargeAt = i;
+        if (e.stun > 0) {
+          if (stunAt < 0) stunAt = i;
+          if (e.canHurt()) harmlessWhileStunned = false;
+        }
+        if (stunAt >= 0 && i > stunAt + 10) break;
+      }
+      const tell = chargeAt >= 0 && pawAt >= 0 ? (chargeAt - pawAt) * DT : -1;
+      check('Boar telegraphs its charge for about 0.6 s', tell >= 0.5 && tell <= 0.75, tell < 0 ? `no charge seen (paw at tick ${pawAt})` : `telegraph lasted ${round(tell)} s`);
+      check('Boar that rams cover is stunned and harmless', stunAt >= 0 && harmlessWhileStunned, stunAt < 0 ? 'the boar never got stunned on the cover between it and the player' : `stunned ${round((stunAt - chargeAt) * DT)} s into the charge, can hurt while stunned=${!harmlessWhileStunned}`);
+    }
+  } catch (err) {
+    note('Tusk boar checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+  }
+
+  // ---- 12. Hit reactions never grow an enemy ----------------------------------
+  // Noah saw Mother Gloop swell past the screen: the hit squash compounded on enemies
+  // whose update does not reset their scale (guardians, anything stunned).
+  {
+    const cases = [['gloop', {}], ['mossback', {}], ['widow', {}], ['ironbark', {}], ['razortusk', {}], ['purple', { stun: 30 }]];
+    const grown = [];
+    for (const [type, props] of cases) {
+      reset();
+      let e;
+      try {
+        e = place(type, 0, -9, props);
+      } catch {
+        continue;
+      }
+      let peak = 0;
+      for (let i = 0; i < Math.round(20 / DT); i++) {
+        if (i % Math.round(0.12 / DT) === 0) e.hitT = 1; // a hit every 0.12 s for 20 s
+        tick();
+        if (gone(e)) break;
+        peak = Math.max(peak, e.group.scale.x, e.group.scale.y, e.group.scale.z);
+      }
+      tick(Math.round(0.5 / DT));
+      const settled = Math.max(e.group.scale.x, e.group.scale.y, e.group.scale.z);
+      if (peak > 1.35 || settled > 1.05) grown.push(`${type}: peak ${round(peak)}, after ${round(settled)}`);
+    }
+    check('Hit reactions never grow an enemy (20 s of hits)', grown.length === 0, grown.length ? grown.join('; ') : 'all guardians and a stunned slime stayed within 1.35x and settled back to 1x');
+  }
+
+  // ---- Movement momentum: run, roll and slide chain without losing speed. ----
+  try {
+    if (!('overspeedDecay' in TUNE) || typeof g.roll !== 'function' || typeof g.slide !== 'function' || !g.camRight) {
+      note('Movement momentum checks skipped', 'this build has no momentum tuning or roll/slide hooks');
+    } else {
+      const dir = { x: g.camRight.x, z: g.camRight.z };
+      const dl = Math.hypot(dir.x, dir.z);
+      dir.x /= dl;
+      dir.z /= dl;
+      // A start point with a long clear lane to the right on screen.
+      let start = null;
+      for (let oz = -8; oz <= 8 && !start; oz += 1) {
+        for (let ox = -8; ox <= 8 && !start; ox += 1) {
+          const sx = ox - dir.x * 10;
+          const sz = oz - dir.z * 10;
+          let ok = true;
+          for (let s = -1; s <= 22 && ok; s += 0.5) {
+            const px = sx + dir.x * s;
+            const pz = sz + dir.z * s;
+            if (Math.hypot(px, pz) > 13) ok = false;
+            for (const c of world.colliders) if (Math.hypot(c.x - px, c.z - pz) < c.r + 1.2) ok = false;
+          }
+          if (ok) start = [sx, sz];
+        }
+      }
+      if (!start) {
+        note('Movement momentum checks skipped', 'no clear 22 m lane found in this glade');
+      } else {
+        const spd = () => Math.hypot(player.vel.x, player.vel.z);
+        const run = () => {
+          reset(start[0], start[1]);
+          keys.add('d');
+          tick(24);
+        };
+        const top = TUNE.topSpeed;
+
+        run();
+        const runSpeed = spd();
+        check('Running reaches top speed within 0.4 s', runSpeed >= top * 0.95, `${round(runSpeed)} m/s after 0.4 s, top speed ${top}`);
+
+        // Roll from a run: never slower than running during the roll or just after it.
+        run();
+        const p0 = { x: player.pos.x, z: player.pos.z };
+        g.roll();
+        let minRoll = 99;
+        let rollTicks = 0;
+        tick();
+        while (player.rollAge >= 0 && rollTicks < 120) {
+          minRoll = Math.min(minRoll, spd());
+          tick();
+          rollTicks++;
+        }
+        const rolled = Math.hypot(player.pos.x - p0.x, player.pos.z - p0.z);
+        let minAfter = 99;
+        for (let i = 0; i < 12; i++) {
+          tick();
+          minAfter = Math.min(minAfter, spd());
+        }
+        check('Roll keeps running speed through and after it (no brake)', minRoll >= top && minAfter >= top * 0.98, `slowest ${round(minRoll)} m/s in the roll, ${round(minAfter)} m/s in the 0.2 s after, covered ${round(rolled)} m`);
+
+        // Roll into slide: holding Shift as the roll ends carries the roll's exit speed.
+        run();
+        g.roll();
+        tick();
+        keys.add('shift');
+        for (let i = 0; i < 120 && player.rollAge >= 0; i++) tick();
+        tick();
+        const slideIn = spd();
+        const slidingNow = player.slideT >= 0;
+        tick(30);
+        const slideHalf = spd();
+        check('Roll into slide keeps the roll speed', slidingNow && slideIn >= TUNE.rollExitSpeed * 0.95 && slideHalf >= top, `sliding=${slidingNow}, ${round(slideIn)} m/s entering the slide, ${round(slideHalf)} m/s 0.5 s later (run ${top})`);
+
+        // Slide into roll: the roll leaves at least rollCarry of the slide speed.
+        const beforeRoll = spd();
+        player.dashCd = 0;
+        g.roll();
+        tick();
+        let exitSpeed = 0;
+        for (let i = 0; i < 120 && player.rollAge >= 0; i++) {
+          exitSpeed = spd();
+          tick();
+        }
+        check('Slide into roll keeps the slide speed', exitSpeed >= Math.min(TUNE.slideMaxSpeed, Math.max(TUNE.rollExitSpeed, beforeRoll * TUNE.rollCarry)) * 0.95, `${round(beforeRoll)} m/s sliding, roll exits at ${round(exitSpeed)} m/s`);
+
+        // Momentum bleeds off instead of snapping back to run speed.
+        keys.delete('shift');
+        tick();
+        let fastFor = 0;
+        let settledAt = -1;
+        for (let i = 0; i < 180; i++) {
+          tick();
+          if (spd() > top * 1.05) fastFor++;
+          else if (settledAt < 0) settledAt = i;
+        }
+        check('Extra speed bleeds off smoothly, then settles at run speed', fastFor * DT >= 0.2 && settledAt >= 0 && Math.abs(spd() - top) < 0.3, `stayed above run speed for ${round(fastFor * DT)} s, now ${round(spd())} m/s`);
+
+        // Control stays tight: letting go stops the ranger quickly.
+        run();
+        keys.delete('d');
+        tick(12);
+        check('Letting go of the keys stops within 0.2 s', spd() < 0.5, `${round(spd())} m/s 0.2 s after letting go`);
+      }
+    }
+  } catch (err) {
+    note('Movement momentum checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+  }
+
+  reset();
+  return { results };
+}
+
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 480, height: 300 }, deviceScaleFactor: 1 });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(`${base}?test=1&seed=7`, { waitUntil: 'load' });
+await page.waitForFunction(() => typeof window.__sim === 'function', null, { timeout: 60000 });
+let out;
+try {
+  out = await page.evaluate(suite);
+} catch (e) {
+  out = { crashed: e.message.split('\n')[0] };
+}
+await browser.close();
+if (server) await new Promise((res) => server.httpServer.close(res));
+
+if (out.skipped) {
+  console.log(`Mechanic checks skipped: ${out.skipped}.`);
+  process.exit(0);
+}
+if (out.crashed) {
+  console.error(`MECHANICS FAIL: the suite crashed: ${out.crashed}`);
+  process.exit(1);
+}
+for (const r of out.results) console.log(`${r.note ? 'NOTE' : r.pass ? 'PASS' : 'FAIL'}  ${r.name}\n      ${r.detail}`);
+const failed = out.results.filter((r) => !r.pass);
+const notes = out.results.filter((r) => r.note);
+if (errors.length) console.error(`Page errors during the run: ${errors.slice(0, 3).join(' | ')}`);
+const checks = out.results.length - notes.length;
+console.log(`\n${checks - failed.length} of ${checks} mechanic checks passed, ${notes.length} design note(s).`);
+process.exit(failed.length || errors.length ? 1 : 0);

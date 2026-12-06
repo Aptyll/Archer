@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Archer creature viewer (dev only)</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101c18; overflow: hidden; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <!--
+      Dev-only lineup of the trial's creatures under the game's light, camera pitch and
+      ink outline pass. Served by `npm run dev` at /tools/creatures.html; it is not part
+      of the production build.
+
+      ?types=small,purple,big,golem,spitter   which creatures, left to right
+      ?rot=25        yaw of every creature in degrees (0 faces the camera)
+      ?rots=0,90,180 several yaws: one row per creature, one column per yaw
+      ?half=2.2      half height of the view in meters (the game uses 9.5)
+      ?pitch=55      camera elevation in degrees (the game uses 55)
+      ?t=0.4         extra seconds of animation after the spawn pop
+      ?set=wind:0.2  set fields on each creature, then step once (spitter wind-up,
+                     golem slam:0.3, recover:0.5)
+      ?gap=2.2       spacing in meters
+      Sets window.__ready when the frame is drawn.
+    -->
+    <script type="module">
+      import * as THREE from 'three';
+      import { STYLES, matCache } from '../src/styles.js';
+      import { Post } from '../src/post.js';
+      import { createEnemy } from '../src/enemies.js';
+
+      const q = new URLSearchParams(location.search);
+      const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
+      const S = STYLES[q.get('style') || 'toon'];
+      const P = S.palette;
+      const M = matCache(S);
+      const types = (q.get('types') || 'small,purple,big,golem,spitter').split(',');
+      const rots = (q.get('rots') || String(num('rot', 25))).split(',').map(Number);
+      const gap = num('gap', 2.4);
+      const half = num('half', 2.2);
+      const pitch = (num('pitch', 55) * Math.PI) / 180;
+
+      const renderer = new THREE.WebGLRenderer({ antialias: false });
+      renderer.setPixelRatio(1);
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.toneMapping = THREE.NeutralToneMapping;
+      renderer.toneMappingExposure = S.exposure;
+      document.body.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(q.get('bg') ? '#' + q.get('bg') : P.grass);
+      scene.add(new THREE.HemisphereLight(...S.hemi));
+      const sun = new THREE.DirectionalLight(S.sun[0], S.sun[1]);
+      sun.position.set(...S.sunDir).normalize().multiplyScalar(30);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(4096, 4096);
+      const sc = sun.shadow.camera;
+      const span = Math.max(types.length, rots.length) * gap * 0.5 + 3;
+      sc.left = sc.bottom = -span;
+      sc.right = sc.top = span;
+      sc.near = 1;
+      sc.far = 80;
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.02;
+      scene.add(sun, sun.target);
+
+      const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), S.material(P.grass));
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      const grid = rots.length > 1;
+      const cols = grid ? rots.length : types.length;
+      const rows = grid ? types.length : 1;
+      const made = [];
+      const ctxFor = (e, x, z) => ({
+        player: { pos: new THREE.Vector3(x, 0, z + 30) },
+        fx: { burst() {}, ring() {}, spark() {} },
+        P,
+        lungers: false,
+        spawnThorn() {},
+        onSlam() {},
+      });
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const typeId = grid ? types[r] : types[c];
+          const yaw = ((grid ? rots[c] : rots[0]) * Math.PI) / 180;
+          const x = (c - (cols - 1) / 2) * gap;
+          const z = (r - (rows - 1) / 2) * gap * 1.15;
+          const e = createEnemy(S, M, typeId);
+          e.practice = true;
+          const holder = new THREE.Group();
+          holder.position.set(x, 0, z);
+          holder.rotation.y = yaw;
+          holder.add(e.group);
+          scene.add(holder);
+          // Run the real update so the spawn pop finishes, then pin it in place.
+          const ctx = ctxFor(e, 0, 0);
+          const steps = Math.round((1.2 + num('t', 0)) * 60);
+          for (let i = 0; i < steps; i++) {
+            e.update(1 / 60, ctx);
+            e.pos.set(0, 0, 0);
+          }
+          // ?set=wind:0.2 or ?set=slam:0.3 poses a wind-up: set fields, then one more step.
+          if (q.has('set')) {
+            for (const kv of q.get('set').split(',')) {
+              const [k, v] = kv.split(':');
+              if (k in e) e[k] = parseFloat(v);
+            }
+            e.update(1 / 60, ctx);
+            e.pos.set(0, 0, 0);
+          }
+          made.push(e);
+        }
+      }
+      window.__creatures = made;
+
+      const aspect = innerWidth / innerHeight;
+      const camera = new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.1, 200);
+      const lookY = num('y', 0.7);
+      camera.position.set(0, lookY + Math.sin(pitch) * 40, Math.cos(pitch) * 40);
+      camera.lookAt(0, lookY, 0);
+
+      const post = new Post(renderer, S);
+      post.setSize(innerWidth, innerHeight, 1);
+      let n = 0;
+      const draw = () => {
+        post.render(scene, camera);
+        if (++n < 4) requestAnimationFrame(draw);
+        else window.__ready = true;
+      };
+      draw();
+    </script>
+  </body>
+</html>

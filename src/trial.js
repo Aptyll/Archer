@@ -1,0 +1,141 @@
+import { store } from './store.js';
+
+// The trial: a run is ten waves with an ending. Difficulty is a ladder of tiers.
+// Clearing a tier unlocks the next one, and each tier keeps every earlier rule and
+// adds one of its own. Scores are personal bests, kept per tier in the browser.
+//
+// To add a creature or a guardian, edit the wave table below. Nothing else needs to
+// know what a wave holds.
+
+export const WAVE_COUNT = 10;
+
+// Waves 4, 6, 8 and 10 are guardian waves. Until the named guardians exist they are
+// stand-in packs of today's creatures; swap each `pack` for the guardian plus adds.
+export const WAVES = [
+  { pack: { small: 5 }, line: 'The forest tests the exile' },
+  { pack: { small: 5, purple: 2, spitter: 1 }, line: 'Thorns in the undergrowth' },
+  { pack: { small: 5, purple: 3, golem: 1 }, line: 'Stone wakes beneath the moss' },
+  { pack: { gloop: 1, small: 5, purple: 2 }, line: 'Mother Gloop wakes', guardian: true },
+  { pack: { small: 6, purple: 3, spitter: 1, boar: 1 }, line: 'Hooves in the brush' },
+  { pack: { mossback: 1, small: 5, purple: 4, spitter: 1 }, line: 'Old Mossback rises', guardian: true },
+  { pack: { small: 7, purple: 4, spitter: 1, golem: 1, beetle: 2 }, line: 'Bark that bites back' },
+  { pack: { widow: 1, small: 6, purple: 4, golem: 1, beetle: 1 }, line: 'The Briar Widow descends', guardian: true },
+  { pack: { razortusk: 1, small: 7, purple: 5, spitter: 2, beetle: 1 }, line: 'The trees are watching' },
+  { pack: { ironbark: 1, small: 6, purple: 5, golem: 1, boar: 1, beetle: 1 }, line: 'Ironbark judges the exile', guardian: true },
+];
+
+// One new rule per tier. `apply` edits the run's modifiers in place.
+export const TIERS = [
+  { n: 1, numeral: 'I', name: 'The Trial', rule: 'The trial as the forest made it.', apply() {} },
+  {
+    n: 2, numeral: 'II', name: 'Restless', rule: '30% more slimes, and they hop 20% faster.',
+    apply(m) { m.countMul = 1.3; m.slimeHop = 1.2; },
+  },
+  {
+    n: 3, numeral: 'III', name: 'No rest', rule: 'No health is recovered between waves.',
+    apply(m) { m.heal = 0; },
+  },
+  {
+    n: 4, numeral: 'IV', name: 'Frail', rule: 'You have 60 health.',
+    apply(m) { m.maxHp = 60; },
+  },
+];
+export const MAX_TIER = TIERS.length;
+
+// Every rule up to and including this tier.
+export function modsFor(tier) {
+  const m = { countMul: 1, slimeHop: 1, heal: 1, maxHp: 100 };
+  for (const t of TIERS) if (t.n <= tier) t.apply(m);
+  return m;
+}
+
+export const tierLabel = (tier) => {
+  const t = TIERS[tier - 1];
+  return `Trial ${t.numeral}`;
+};
+
+// The spawn list for one wave, interleaved so every creature type is spread through it
+// rather than arriving in blocks. `rand` is a function returning 0..1.
+export function spawnList(wave, mods, rand = Math.random) {
+  const def = WAVES[Math.min(wave, WAVE_COUNT) - 1];
+  const out = [];
+  for (const [type, n] of Object.entries(def.pack)) {
+    // More creatures means more of the swarm, never more of the heavy hitters.
+    const mul = type === 'small' || type === 'purple' ? mods.countMul : 1;
+    const count = Math.round(n * mul);
+    for (let i = 0; i < count; i++) out.push({ type, at: (i + rand()) / count });
+  }
+  out.sort((a, b) => a.at - b.at);
+  // Open on a slime so the first thing a wave shows is something readable.
+  const first = out.findIndex((s) => s.type === 'small');
+  if (first > 0) out.unshift(...out.splice(first, 1));
+  return out.map((s) => s.type);
+}
+
+// Seconds between spawns: later waves and bigger packs arrive faster.
+export const spawnGap = (wave) => Math.max(0.4, 1.25 - wave * 0.08);
+
+// ---------------------------------------------------------------------------
+// Records: personal bests per tier, plus which tiers are unlocked.
+// ---------------------------------------------------------------------------
+const KEY = 'archer-trial';
+
+export class Records {
+  constructor() {
+    let d = null;
+    try {
+      d = JSON.parse(store.get(KEY) || 'null');
+    } catch {
+      d = null;
+    }
+    this.d = d && typeof d === 'object' ? d : {};
+    this.d.unlocked = Math.min(MAX_TIER, Math.max(1, this.d.unlocked | 0));
+    this.d.tier = Math.min(this.d.unlocked, Math.max(1, this.d.tier | 0));
+    this.d.tiers = this.d.tiers || {};
+    // Carry the single best score from before tiers existed into Trial I.
+    const old = +(store.get('archer-best') || 0);
+    if (old && !this.d.tiers[1]) this.d.tiers[1] = { score: old, wave: 0, time: 0, clears: 0, runs: 0 };
+  }
+
+  get unlocked() { return this.d.unlocked; }
+  get tier() { return this.d.tier; }
+
+  of(tier) {
+    return this.d.tiers[tier] || { score: 0, wave: 0, time: 0, clears: 0, runs: 0 };
+  }
+
+  setTier(tier) {
+    this.d.tier = Math.min(this.d.unlocked, Math.max(1, tier));
+    this.save();
+    return this.d.tier;
+  }
+
+  // Record a finished run. Returns what changed, for the end card.
+  // `dry` reports what would change without saving (runs started from a later wave).
+  finish(tier, { score, wave, time, won }, dry = false) {
+    const prev = { ...this.of(tier) };
+    const r = { ...prev, runs: prev.runs + 1 };
+    const out = { prev, newScore: score > prev.score, newTime: false, unlockedTier: 0 };
+    if (out.newScore) r.score = score;
+    r.wave = Math.max(prev.wave, won ? WAVE_COUNT : wave);
+    if (won) {
+      r.clears = prev.clears + 1;
+      if (!prev.time || time < prev.time) {
+        r.time = time;
+        out.newTime = true;
+      }
+      if (tier === this.d.unlocked && tier < MAX_TIER) {
+        if (!dry) this.d.unlocked = tier + 1;
+        out.unlockedTier = tier + 1;
+      }
+    }
+    if (dry) return out;
+    this.d.tiers[tier] = r;
+    this.save();
+    return out;
+  }
+
+  save() {
+    store.set(KEY, JSON.stringify(this.d));
+  }
+}

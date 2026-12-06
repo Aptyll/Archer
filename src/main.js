@@ -4,22 +4,28 @@ import { Post } from './post.js';
 import { buildWorld, PLAY_R } from './world.js';
 import { createArcher } from './archer.js';
 import { createEnemy, makeThornMesh, ENEMY_TYPES } from './enemies.js';
+import { GuardianBar } from './guardians.js';
 import { Hud, fmtTime } from './hud.js';
 import { Sound } from './audio.js';
 const sfx = new Sound();
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
+import { updateWind, WIND_TUNE } from './wind.js';
+import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
+import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
+import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, Records } from './trial.js';
 import { store } from './store.js';
+import { createWardrobe } from './wardrobe.js';
+import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 const params = new URLSearchParams(location.search);
-let styleId = params.get('style') || store.get('archer-style') || 'toon';
 if (params.get('hud') === '0') document.body.classList.add('nohud');
-if (!STYLES[styleId]) styleId = 'toon';
-const S = STYLES[styleId];
+// One art style: toon with ink outlines (Noah, 12/6).
+const S = STYLES.toon;
 const P = S.palette;
 const SHOT = params.get('shot');
 const ZOOM = parseFloat(params.get('zoom') || '1');
@@ -30,14 +36,17 @@ const CAPTURE = params.has('capture');
 // Movement feel values come from the movement-feel spec. All are starting points:
 // press the backquote key (`) in game to open the tuning panel.
 const TUNE = {
-  topSpeed: 6,
-  accelK: 25,
+  topSpeed: 7,
+  accelK: 30,
+  // Momentum: speed above topSpeed (from a roll or slide) bleeds off at this rate per
+  // second while you keep moving the same way, instead of snapping back to run speed.
+  overspeedDecay: 2.2,
   decelK: 30,
   reverseK: 40,
   turnMoveK: 18,
   turnAimK: 30,
-  drawSlow: 0.55,
-  drawSlowFull: 0.4,
+  drawSlow: 0.85,
+  drawSlowFull: 0.75,
   drawSlowIn: 0.15,
   releaseRecover: 0.2,
   releaseNudge: 0.4,
@@ -49,16 +58,19 @@ const TUNE = {
   rollIframeEnd: 0.24,
   rollCooldown: 0.75,
   rollBuffer: 0.15,
-  rollEndLag: 0.06,
+  rollEndLag: 0,
+  rollExitSpeed: 9, // speed the roll hands to running or a slide (no brake at the end)
+  rollCarry: 0.85, // share of entry speed a roll keeps, so slide into roll stays fast
   rollKeepsDraw: false,
   // Slide (hold Shift): keeps momentum, no draw slowdown, no i-frames.
-  slideBoost: 1.15, // entry speed is at least topSpeed * this
-  slideMaxSpeed: 10, // cap, mostly for slides out of a roll (roll speed is 12)
+  slideBoost: 1.25, // entry speed is at least topSpeed * this
+  slideMaxSpeed: 12, // cap for chained roll and slide speed
   slideMinSpeed: 2.5, // need at least this much speed to start
-  slideFriction: 0.9, // exponential decay rate per second
+  slideFriction: 0.45, // exponential decay rate per second, toward the floor below
+  slideFloor: 1, // a slide never drops below topSpeed * this
   slideEndSpeed: 2.4, // slide ends below this speed
-  slideMaxTime: 0.9,
-  slideSteerK: 2.5, // how fast the slide direction bends toward held keys
+  slideMaxTime: 1.4,
+  slideSteerK: 4, // how fast the slide direction bends toward held keys
   slideCooldown: 0.35,
   camFollowK: 8,
   camLook: 0.15,
@@ -67,11 +79,15 @@ const TUNE = {
   camWidenFull: 0.04,
   maxHp: 100,
   invuln: 0.5,
-  sway: 6, // degrees of aim sway when a full draw is held past the perfect window
-  swayRamp: 1,
   playerR: 0.42, // body size for walls and cover
   playerHurtR: 0.3, // smaller, forgiving hurtbox for damage
 };
+
+// Core-fun lab switches (the L panel, or ?lab=all). Each one is an experiment
+// that can be compared against the current build while playing.
+const LAB_BUILD = import.meta.env && import.meta.env.VITE_LAB === '1';
+initLab(params, LAB_BUILD);
+if (LAB_BUILD || params.has('lab')) toggleLabPanel(true);
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, camera
@@ -142,6 +158,8 @@ const M = matCache(S);
 const world = buildWorld(scene, S, M, mulberry32(1337));
 const fx = new Particles(scene, S);
 const indicator = new DrawIndicator(scene, S);
+const bankPreview = new BankPreview(scene, '#fff1c1');
+const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
 
 const archer = createArcher(S, M);
@@ -163,6 +181,8 @@ const player = {
   rollDir: new THREE.Vector3(),
   rollAge: -1,
   rollEase: 0,
+  rollV0: 0,
+  rollV1: 0,
   endLag: 0,
   hurtT: 0,
   deadT: -1,
@@ -207,6 +227,83 @@ const state = {
   shake: 0,
 };
 
+// The trial: ten waves, a ladder of tiers, personal bests per tier (see trial.js).
+// ?tier=N and ?wave=N jump straight to a tier or wave for testing.
+const records = new Records();
+const trial = { tier: 1, next: records.tier, mods: modsFor(1), queue: [], startWave: 0 };
+{
+  const t = parseInt(params.get('tier'), 10);
+  if (t >= 1 && t <= MAX_TIER) trial.next = t;
+  const w = parseInt(params.get('wave'), 10);
+  if (w >= 1 && w <= WAVE_COUNT) trial.startWave = w - 1;
+}
+// Start a run on the chosen tier: every rule up to that tier applies.
+function applyTier() {
+  trial.tier = trial.next;
+  trial.mods = modsFor(trial.tier);
+  trial.queue = [];
+  trial.practice = false;
+  trial.bestCalled = false;
+  hud.newBest(false);
+  TUNE.maxHp = trial.mods.maxHp;
+  state.wave = trial.startWave;
+  state.won = false;
+  hud.best = records.of(trial.tier).score;
+  hud.setTrial(`${tierLabel(trial.tier)} · ${TIERS[trial.tier - 1].name}`, TUNE.maxHp, WAVE_COUNT);
+  renderTierPick();
+}
+// The tier picker shown on the end card and the pause menu. Q and E step through
+// unlocked tiers; the choice applies to the next run.
+function renderTierPick() {
+  const t = TIERS[trial.next - 1];
+  const locked = records.unlocked < MAX_TIER ? TIERS[records.unlocked] : null;
+  const html = `
+    <div class="row"><span class="lbl">Next run</span>${records.unlocked > 1 || devOn() ? '<span class="keys"><kbd>Q</kbd><kbd>E</kbd></span>' : ''}</div>
+    <div class="pick"><b>${tierLabel(trial.next)}</b><span>${t.name}</span>${trial.next > records.unlocked ? '<i>locked, developer pick</i>' : records.unlocked > 1 ? `<i>${trial.next} of ${records.unlocked} unlocked</i>` : ''}</div>
+    <div class="rule">${t.rule}</div>
+    ${locked ? `<div class="lock">Clear ${tierLabel(records.unlocked)} to unlock ${tierLabel(locked.n)}: ${locked.name}</div>` : ''}`;
+  for (const id of ['go-tier', 'pause-tier']) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+  }
+  renderRecords();
+}
+const devOn = () => document.body.classList.contains('dev');
+// The records page beside the pause menu: one row per tier, so the ladder reads as
+// the player's own history.
+function renderRecords() {
+  const el = document.getElementById('records');
+  if (!el) return;
+  const head = '<tr><th>Trial</th><th>Best score</th><th>Best time</th><th>Furthest</th><th>Clears</th></tr>';
+  const rows = TIERS.map((t) => {
+    const r = records.of(t.n);
+    if (t.n > records.unlocked) return `<tr class="locked"><td><b>${t.numeral}</b> ${t.name}</td><td colspan="4">Clear Trial ${TIERS[t.n - 2].numeral} to unlock</td></tr>`;
+    const cur = t.n === trial.tier ? ' class="cur"' : '';
+    return `<tr${cur}><td><b>${t.numeral}</b> ${t.name}</td><td>${r.score ? r.score.toLocaleString() : '-'}</td><td>${r.time ? fmtTime(r.time) : '-'}</td><td>${r.clears ? 'Cleared' : r.wave ? `Wave ${r.wave}` : '-'}</td><td>${r.clears || '-'}</td></tr>`;
+  });
+  el.innerHTML = head + rows.join('');
+}
+function stepTier(d) {
+  // With the developer overlay on (F3), every tier can be picked for testing.
+  const cap = devOn() ? MAX_TIER : records.unlocked;
+  const n = Math.min(cap, Math.max(1, trial.next + d));
+  if (n === trial.next) return;
+  trial.next = n <= records.unlocked ? records.setTier(n) : n;
+  renderTierPick();
+}
+// Developer overlay only: ] clears the current wave. The run stops counting for records.
+function devSkipWave() {
+  if (!devOn() || state.over || state.paused || state.phase !== 'fight') return;
+  trial.practice = true;
+  state.toSpawn = 0;
+  for (const e of enemies) if (!(e.dying >= 0) && !e.dead) killEnemy(e);
+}
+// Counts how often each mechanic actually happens in a run (read by tools/bots.mjs).
+const tally = (k, n = 1) => {
+  const t = (state.tally ||= {});
+  t[k] = (t[k] || 0) + n;
+};
+
 // ---------------------------------------------------------------------------
 // Input
 // ---------------------------------------------------------------------------
@@ -230,16 +327,18 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
   }
   if (k === '`') toggleGui();
+  if (k === 'l') toggleLabPanel();
   if (k === 'h') debug.hitboxes = !debug.hitboxes;
   if (k === 'm') hud.banner(sfx.toggleMute() ? 'Sound off<small>M to turn it back on</small>' : 'Sound on', 1);
   if (k === 'r' && (state.over || state.paused)) restart();
   if (k === 'enter') flow.skip();
+  if ((k === 'q' || k === 'e') && (state.over || state.paused)) stepTier(k === 'e' ? 1 : -1);
+  if (k === ']') devSkipWave();
   if (k === 'f3') {
     e.preventDefault();
     setDev(!document.body.classList.contains('dev'));
   }
   if (k === 'escape' && !state.over) setPaused(!state.paused);
-  if (['1', '2', '3'].includes(k)) setStyle(['lowpoly', 'toon', 'pastel'][+k - 1]);
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => {
@@ -261,13 +360,6 @@ addEventListener('pointerup', (e) => {
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 
-function setStyle(id) {
-  if (id === styleId) return;
-  store.set('archer-style', id);
-  const u = new URL(location.href);
-  u.searchParams.set('style', id);
-  location.href = u.toString();
-}
 document.getElementById('restart').addEventListener('click', () => restart());
 function setPaused(p) {
   state.paused = p;
@@ -286,6 +378,7 @@ function setPaused(p) {
 // F3 toggles it and the choice is remembered; ?dev=1 forces it on.
 function setDev(on) {
   document.body.classList.toggle('dev', on);
+  renderTierPick();
   store.set('archer-dev', on ? '1' : '0');
 }
 if (params.get('dev') === '1' || store.get('archer-dev') === '1') document.body.classList.add('dev');
@@ -295,6 +388,7 @@ function restart() {
   state.runId++;
   for (const e of enemies) {
     e.bar.dispose(scene);
+    e.dispose?.();
     scene.remove(e.group);
   }
   enemies.length = 0;
@@ -311,12 +405,13 @@ function restart() {
   waves.length = 0;
   while (arrows.list.length) arrows.remove(0);
   hud.reset();
+  applyTier();
 
   player.pos.set(0, 0, 0);
   player.vel.set(0, 0, 0);
   Object.assign(player, {
     hp: TUNE.maxHp, drawing: false, draw: 0, fullFlash: false, invuln: 0, stepT: 0, dashCd: 0,
-    rollAge: -1, rollEase: 0, endLag: 0, hurtT: 0, deadT: -1, releaseQueued: false, recoverT: 1, drawAge: 0, speedMul: 1,
+    rollAge: -1, rollEase: 0, rollV0: 0, rollV1: 0, endLag: 0, hurtT: 0, deadT: -1, releaseQueued: false, recoverT: 1, drawAge: 0, speedMul: 1,
     fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false, slideT: -1, slideCd: 0,
   });
   player.bar.set(1);
@@ -327,11 +422,13 @@ function restart() {
   slideBufferT = 0;
 
   Object.assign(state, {
-    score: 0, wave: 0, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
-    focus: 0, focusT: 0, perfects: 0, waveHit: false,
+    score: 0, wave: trial.startWave, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
+    focus: 0, focusT: 0, perfects: 0, waveHit: false, bestSkewer: 0, skewers: 0,
     phase: 'intermission', phaseT: 1.2, waveT: 0, killedBy: '', toSpawn: 0, spawnT: 0,
     over: false, paused: false, hitStop: 0, shake: 0,
   });
+  player.nockT = 0;
+  state.tally = {};
   flow.reset();
   document.getElementById('gameover').classList.add('hidden');
   camTarget.copy(player.pos);
@@ -393,11 +490,19 @@ async function toggleGui() {
     for (const [k, min, max, step] of keysList) folder.add(TUNE, k, min, max, step);
     return folder;
   };
-  f('Locomotion', [['topSpeed', 2, 12, 0.1], ['accelK', 1, 60, 1], ['decelK', 1, 60, 1], ['reverseK', 1, 80, 1], ['turnMoveK', 1, 60, 1], ['turnAimK', 1, 60, 1]]);
+  f('Locomotion', [['topSpeed', 2, 12, 0.1], ['accelK', 1, 60, 1], ['overspeedDecay', 0, 20, 0.1], ['decelK', 1, 60, 1], ['reverseK', 1, 80, 1], ['turnMoveK', 1, 60, 1], ['turnAimK', 1, 60, 1]]);
   f('Bow', [['drawTime', 0.2, 2, 0.05], ['drawSlow', 0.1, 1, 0.01], ['drawSlowFull', 0.1, 1, 0.01], ['drawSlowIn', 0, 0.5, 0.01], ['releaseRecover', 0, 0.6, 0.01], ['releaseNudge', 0, 2, 0.05]]);
-  f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01]]).add(TUNE, 'rollKeepsDraw');
-  f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
+  f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01], ['rollExitSpeed', 0, 14, 0.1], ['rollCarry', 0, 1, 0.01]]).add(TUNE, 'rollKeepsDraw');
+  f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
+  {
+    const c = gui.addFolder('Combat rules');
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['snapRange', 3, 14, 0.5], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
+  }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
+  const fol = { density: world.foliage.level };
+  gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
+  const wf = gui.addFolder('Wind');
+  for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
 }
 
@@ -405,6 +510,7 @@ async function toggleGui() {
 // HUD
 // ---------------------------------------------------------------------------
 const hud = new Hud(S);
+const guardianBar = new GuardianBar(document.getElementById('hud'));
 const banner = (html, t) => hud.banner(html, t);
 const flow = new Flow(
   {
@@ -425,10 +531,6 @@ const flow = new Flow(
 );
 document.getElementById('restart2').addEventListener('click', () => restart());
 document.getElementById('resume').addEventListener('click', () => setPaused(false));
-document.querySelectorAll('#styles button').forEach((b) => {
-  b.classList.toggle('active', b.dataset.style === styleId);
-  b.addEventListener('click', () => setStyle(b.dataset.style));
-});
 
 // ---------------------------------------------------------------------------
 // Gameplay helpers
@@ -464,21 +566,14 @@ function collideCircle(pos, r) {
 function spawnEnemy(typeId, x, z) {
   const e = typeof typeId === 'string' ? createEnemy(S, M, typeId) : typeId;
   typeId = e.typeId;
+  if (trial.mods.slimeHop !== 1 && e.type.hop) e.type.hop /= trial.mods.slimeHop;
   e.pos.set(x, 0, z);
   e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
   scene.add(e.group);
   enemies.push(e);
+  if (e.guardian) hud.banner(`${e.guardian.name}<small>${e.guardian.title}</small>`, 2.4);
   fx.burst(tmp.set(x, 0.2, z), typeId === 'spitter' ? P.leaf : P.dust, 10 + e.r * 8, { speed: 2.5, up: 2.5, size: 0.14, life: 0.6 });
   return e;
-}
-
-function pickType(wave) {
-  const r = Math.random();
-  const spitters = enemies.filter((e) => e.typeId === 'spitter').length;
-  if (wave >= 3 && r < 0.1 + wave * 0.012) return 'golem';
-  if (wave >= 2 && spitters < Math.min(3, 1 + Math.floor(wave / 3)) && r < 0.32) return 'spitter';
-  if (wave >= 2 && r < 0.55) return 'purple';
-  return 'small';
 }
 
 function spawnPoint(typeId) {
@@ -499,7 +594,8 @@ function spawnPoint(typeId) {
   return [Math.cos(a) * (PLAY_R - 0.5), Math.sin(a) * (PLAY_R - 0.5)];
 }
 
-function killEnemy(e) {
+const SLIMES = new Set(['small', 'purple', 'big']);
+function killEnemy(e, arrow, launch) {
   // Score now; the body inflates for a beat and then pops (see updateEnemies).
   e.dying = 0;
   const pts = Math.round(e.type.score * FOCUS_MULT[state.focus]);
@@ -507,6 +603,27 @@ function killEnemy(e) {
   if (!e.practice) state.kills++;
   if (pts) hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), `+${pts}`, 'heal');
   state.hitStop = 0.05;
+  if (e.lunge) e.mat.emissive.set(0xffffff);
+  if (arrow && !e.practice && SLIMES.has(e.typeId)) {
+    // Bodies fly: strong arrows launch what they kill; a body knocked loose by
+    // another body keeps most of that body's speed.
+    if (launch) launchBody(e, launch.x, launch.z, launch.speed, arrow);
+    else if (arrow.power >= 1) launchBody(e, arrow.vel.x, arrow.vel.z, arrow.perfect ? COMBAT.bodySpeedPerfect : COMBAT.bodySpeed, arrow);
+  }
+  if (arrow && !e.practice) {
+    arrow.kills = (arrow.kills || 0) + 1;
+    const n = arrow.kills;
+    state.bestSkewer = Math.max(state.bestSkewer || 0, n);
+    if (n === 2) state.skewers = (state.skewers || 0) + 1;
+    if (LAB.skewer && n >= 2) {
+      // One arrow, several kills: the signature moment gets louder with each body.
+      state.score += skewerBonus(n) - skewerBonus(n - 1);
+      hud.floater(new THREE.Vector3(e.pos.x, e.barHeight() + 0.7, e.pos.z), `${skewerName(n)}  +${skewerBonus(n)}`, 'crit skewer');
+      state.hitStop = Math.min(0.16, 0.05 + 0.03 * n);
+      state.shake = Math.max(state.shake, Math.min(0.5, 0.16 + 0.07 * n));
+      fx.burst(tmp.set(e.pos.x, 1, e.pos.z), '#fff1c1', 8 + n * 4, { speed: 4 + n, up: 3, size: 0.1, life: 0.5, gravity: 0 });
+    }
+  }
 }
 
 function popEnemy(e) {
@@ -529,13 +646,43 @@ function hitSide(e, arrow) {
   return d.dot(f);
 }
 
+// Lab (guard and opening): a tough creature that is not open only takes chip damage.
+// Its opening is the moment its tell or its weak side gives you: a boar stunned on
+// cover or skidding, a golem after its slam or from behind, a beetle from behind,
+// a spitter mid-spit or with its hood broken.
+const GUARDED = new Set(['boar', 'beetle', 'golem', 'spitter']);
+function isOpen(e, side) {
+  if (e.stun > 0) return true;
+  if (e.typeId === 'boar') return e.state === 'skid' || !!e.weakNow?.();
+  if (e.typeId === 'golem') return e.recover > 0 || side > 0.45;
+  if (e.typeId === 'beetle') return side >= -0.3;
+  if (e.typeId === 'spitter') return !e.hooded || e.hoodOpen();
+  return true;
+}
+// The ring shows what an arrow from where the archer stands would meet.
+function updateOpenCue(dt) {
+  const list = [];
+  if (LAB.guard) {
+    for (const e of enemies) {
+      if (!GUARDED.has(e.typeId) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
+      const dx = e.pos.x - player.pos.x;
+      const dz = e.pos.z - player.pos.z;
+      const d = Math.hypot(dx, dz) || 1;
+      list.push({ e, open: isOpen(e, (dx * Math.sin(e.yaw || 0) + dz * Math.cos(e.yaw || 0)) / d) });
+    }
+  }
+  openCue.update(dt, list);
+}
+
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
+  const guarded = LAB.guard && GUARDED.has(e.typeId) && !isOpen(e, side);
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
   // Spitter hood: front hits glance off unless it is winding up. A perfect shot breaks it.
   if (e.hooded && side < -0.3 && !e.hoodOpen()) {
     if (arrow.perfect) {
       e.breakHood();
+      tally('hoodBreak');
       hud.floater(at, 'Hood broken', 'crit');
       fx.burst(arrow.pos, P.leaf, 12, { speed: 3.5, up: 3, size: 0.1, life: 0.6 });
     } else {
@@ -543,24 +690,37 @@ function hitEnemy(e, arrow) {
       hud.floater(at, 'Blocked', 'block');
       fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
       sfx.hit('block');
+      tally('hoodBlock');
       return 'deflect';
     }
   }
   if (e.shelled && side < -0.3 && !arrow.perfect) {
     e.blockT = 1;
+    sfx.hit('block');
     hud.floater(at, 'Blocked', 'block');
     fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
     return 'deflect';
   }
   let dmg = arrow.dmg;
   let tag = arrow.perfect ? 'perfect' : dmg >= 3 ? 'crit' : '';
+  if (guarded) {
+    dmg = arrow.perfect ? COMBAT.guardChipPerfect : COMBAT.guardChip;
+    tag = 'block';
+    tally('guardHit');
+  } else if (LAB.guard && GUARDED.has(e.typeId)) tally('openHit');
+  if (e.weakNow?.() && !guarded) {
+    dmg *= 2;
+    tag = 'weak';
+  }
   if (e.weakBack && side > 0.45) {
     dmg *= 3;
     tag = 'weak';
+    tally('weakHit');
   }
   e.hp -= dmg;
   e.flash = 1;
   e.hitT = 1;
+  if (arrow.bounced) tally('bankHit');
   if (!arrow.counted) {
     arrow.counted = true;
     state.hits++;
@@ -572,15 +732,14 @@ function hitEnemy(e, arrow) {
   }
   e.bar.set(Math.max(0, e.hp) / e.type.hp);
   tmp.copy(arrow.vel).setY(0).normalize();
-  const kb = arrow.perfect ? 22 : 4 + arrow.power * 8;
+  const kb = arrow.snap ? 0 : arrow.perfect ? 22 : 4 + arrow.power * 8;
   e.kb.addScaledVector(tmp, kb / e.r / (e.type.kbResist || 1));
   if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
-  if (e.typeId === 'small' || e.typeId === 'purple') e.bowling = 0.4;
   hud.floater(at, tag === 'weak' ? `${dmg}!` : String(dmg), tag);
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow);
-  if (e.hp <= 0) killEnemy(e);
+  if (e.hp <= 0) killEnemy(e, arrow);
   return 'hit';
 }
 
@@ -616,14 +775,26 @@ function updateThorns(dt) {
   }
 }
 
+// Ground slam at p: shockwave ring, dust, and damage to the archer inside the radius.
+function slamAt(p, radius, damage, by) {
+  sfx.slam();
+  fx.burst(p, P.dust, 26, { speed: 7, up: 2.5, size: 0.2, life: 0.6 });
+  shockwave(p, radius);
+  world.foliage.impulse(p.x, p.z, radius * 1.3);
+  state.shake = Math.max(state.shake, 0.4);
+  if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(damage, p, by);
+}
+
 function golemSlam(e, radius) {
   sfx.slam();
   const p = new THREE.Vector3(e.pos.x + Math.sin(e.yaw) * 0.9, 0.1, e.pos.z + Math.cos(e.yaw) * 0.9);
   fx.burst(p, P.dust, 22, { speed: 7, up: 2.5, size: 0.18, life: 0.6 });
   fx.burst(p, P.rock, 10, { speed: 5, up: 5, size: 0.14, life: 0.7 });
   shockwave(p, radius);
+  world.foliage.impulse(p.x, p.z, radius * 1.3);
   state.shake = Math.max(state.shake, 0.3);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
+  if (LAB.guard) e.recover = COMBAT.golemOpen;
 }
 
 const waves = [];
@@ -681,21 +852,78 @@ function gameOver() {
   player.deadT = 0;
   player.rollAge = -1;
   archer.root.visible = true;
-  const prev = hud.best;
-  const best = hud.saveBest(state.score);
+  showEnd(false);
+}
+
+// Wave 10 is cleared: the trial is won.
+function winRun() {
+  state.over = true;
+  state.won = true;
+  player.drawing = false;
+  player.invuln = 0;
+  archer.root.visible = true;
+  const bonus = 1000 * trial.tier + Math.round(player.hp) * 10;
+  state.score += bonus;
+  banner(`${tierLabel(trial.tier)} cleared<small>The forest lets you pass</small>`, 2.6);
+  showEnd(true, bonus);
+}
+
+// The end card, for a death and for a clear. It records the run against the personal
+// bests of its tier and offers the tier for the next run.
+function showEnd(won, bonus = 0) {
+  const tier = trial.tier;
+  // A run started from a later wave (?wave=N) is practice: it never sets a record,
+  // except under ?test=1 where the scripted checks need the unlock.
+  const practice = (trial.startWave > 0 || trial.practice) && !params.has('test');
+  const res = records.finish(tier, { score: state.score, wave: state.wave, time: state.runTime, won }, practice);
+  const prev = res.prev;
+  hud.best = records.of(tier).score;
   const acc = state.shots ? Math.round((state.hits / state.shots) * 100) : 0;
-  const gap = prev - state.score;
-  const rows = [
-    ['Wave reached', state.wave],
-    ['Time survived', fmtTime(state.runTime)],
-    ['Creatures felled', state.kills],
-    ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
-    ['Score', state.score.toLocaleString(), true],
-    ['Best', best ? (prev ? `New best, up ${(state.score - prev).toLocaleString()}` : 'New best') : prev ? `${prev.toLocaleString()} (${gap.toLocaleString()} short)` : 'None yet'],
-  ];
-  document.getElementById('go-by').textContent = state.killedBy ? `Felled by ${state.killedBy} on wave ${state.wave}` : `Felled on wave ${state.wave}`;
-  const t = document.getElementById('go-stats');
-  t.replaceChildren(
+  const bestLine = res.newScore
+    ? prev.score ? `New best, up ${(state.score - prev.score).toLocaleString()}` : 'New best'
+    : `${prev.score.toLocaleString()} (${(prev.score - state.score).toLocaleString()} short)`;
+  let rows;
+  let by;
+  if (won) {
+    rows = [
+      ['Time', fmtTime(state.runTime), true],
+      ['Best time', res.newTime ? (prev.time ? `New best, ${fmtTime(prev.time)} before` : 'New best') : fmtTime(prev.time)],
+      ['Creatures felled', state.kills],
+      ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
+      ['Damage taken', Math.round(state.damageTaken)],
+      ['Clear bonus', `+${bonus.toLocaleString()}`],
+      ['Score', state.score.toLocaleString(), true],
+      ['Best', bestLine],
+    ];
+    const u = res.unlockedTier ? TIERS[res.unlockedTier - 1] : null;
+    by = u ? `${tierLabel(u.n)} unlocked: ${u.name}. ${u.rule}` : 'You have earned your way home.';
+    if (u && !practice) trial.next = records.setTier(u.n);
+  } else {
+    rows = [
+      ['Wave reached', `${state.wave} of ${WAVE_COUNT}`],
+      ['Time survived', fmtTime(state.runTime)],
+      ['Creatures felled', state.kills],
+      ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
+      ['Score', state.score.toLocaleString(), true],
+      ['Best', bestLine],
+    ];
+    by = state.killedBy ? `Felled by ${state.killedBy} on wave ${state.wave}` : `Felled on wave ${state.wave}`;
+  }
+  const $ = (id) => document.getElementById(id);
+  $('gameover').classList.toggle('won', won);
+  $('go-eyebrow').textContent = won ? `${tierLabel(tier)} cleared` : `${tierLabel(tier)} · ${TIERS[tier - 1].name}`;
+  $('go-title').textContent = won ? 'The forest lets you pass' : 'The glade falls quiet';
+  $('go-by').textContent = by;
+  // Ten pips: waves cleared, the wave the run ended on, and what was left.
+  const cleared = won ? WAVE_COUNT : Math.max(0, state.wave - 1);
+  $('go-pips').replaceChildren(
+    ...WAVES.map((w, i) => {
+      const p = document.createElement('i');
+      p.className = (i < cleared ? 'done' : !won && i === cleared ? 'fell' : '') + (w.guardian ? ' guardian' : '');
+      return p;
+    })
+  );
+  $('go-stats').replaceChildren(
     ...rows.map(([k, v, hl]) => {
       const tr = document.createElement('tr');
       if (hl) tr.className = 'hl';
@@ -707,10 +935,12 @@ function gameOver() {
       return tr;
     })
   );
+  $('restart').firstChild.textContent = won ? 'Enter the trial again ' : 'Try again ';
+  renderTierPick();
   const run = state.runId;
   setTimeout(() => {
-    if (run === state.runId && state.over) document.getElementById('gameover').classList.remove('hidden');
-  }, 450);
+    if (run === state.runId && state.over) $('gameover').classList.remove('hidden');
+  }, won ? 1800 : 450);
 }
 
 // ---------------------------------------------------------------------------
@@ -731,27 +961,26 @@ const axis = (pos, neg) => {
 };
 
 const FOCUS_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
+// How far an arrow released at this draw will reach: snap shots stop short.
+const shotRange = (draw) => (draw < 0.5 ? COMBAT.snapRange : ARROW.range(draw));
 const isPerfect = () => player.draw >= 1 && player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow;
-const swayAmount = () =>
-  player.draw >= 1 && player.fullAge > ARROW.perfectWindow
-    ? THREE.MathUtils.degToRad(TUNE.sway) * Math.min(1, (player.fullAge - ARROW.perfectWindow) / TUNE.swayRamp)
-    : 0;
-const swayDir = new THREE.Vector3();
-function swayedAim() {
-  // Holding a full draw too long makes the aim drift.
-  const amp = swayAmount();
-  const a = (Math.sin(state.time * 6.3) + Math.sin(state.time * 10.7 + 1.3) * 0.45) / 1.45;
-  return swayDir.copy(aimDir).applyAxisAngle(UP, a * amp);
-}
 const UP = new THREE.Vector3(0, 1, 0);
 
 function fireArrow() {
   const perfect = isPerfect();
-  const dir = swayedAim().clone();
+  const dir = aimDir.clone();
   // Spawn on the aim line itself (player center + muzzle), not at the bow mesh,
   // so the arrow travels exactly along the drawn indicator.
   const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
-  arrows.fire(origin, dir, player.draw, perfect);
+  const a = arrows.fire(origin, dir, player.draw, perfect);
+  tally(perfect ? 'shotPerfect' : player.draw >= 1 ? 'shotFull' : player.draw >= 0.5 ? 'shotHalf' : 'shotTap');
+  // Nock beat: a short re-nock after every arrow. Under half draw is a snap shot:
+  // short and soft, enough to interrupt a lunge, not enough to farm with.
+  player.nockT = COMBAT.nockTime;
+  if (player.draw < 0.5) {
+    a.snap = true;
+    a.range = COMBAT.snapRange;
+  }
   sfx.release(player.draw, perfect);
   state.shots++;
   flow.onShot();
@@ -763,6 +992,7 @@ function fireArrow() {
   // Small recoil nudge opposite the shot, then speed recovers.
   player.vel.addScaledVector(dir, -TUNE.releaseNudge);
   player.recoverT = 0;
+  return a;
 }
 
 const rolling = () => player.rollAge >= 0;
@@ -783,7 +1013,6 @@ function endSlide() {
   player.recoverT = 1;
 }
 const rollIframes = () => rolling() && player.rollAge >= TUNE.rollIframeStart && player.rollAge <= TUNE.rollIframeEnd;
-const easeOutQuad = (x) => 1 - (1 - x) * (1 - x);
 
 function updatePlayer(dt) {
   // Aim at the mouse projected onto the arrow-height plane.
@@ -809,6 +1038,11 @@ function updatePlayer(dt) {
   player.endLag = Math.max(0, player.endLag - dt);
   if (dashBufferT > 0 && player.dashCd <= 0 && !rolling() && !state.over) {
     dashBufferT = 0;
+    // Linear speed profile from v0 to v1 that covers rollDist (more if entered fast),
+    // ending at a speed running or a slide can take over without a brake.
+    const entry = Math.hypot(player.vel.x, player.vel.z);
+    player.rollV1 = Math.min(TUNE.slideMaxSpeed, Math.max(TUNE.rollExitSpeed, entry * TUNE.rollCarry));
+    player.rollV0 = Math.max((2 * TUNE.rollDist) / TUNE.rollTime - player.rollV1, player.rollV1);
     player.rollAge = 0;
     player.rollEase = 0;
     player.dashCd = TUNE.rollCooldown;
@@ -824,6 +1058,7 @@ function updatePlayer(dt) {
     }
     fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 9, { speed: 2.6, up: 1.4, size: 0.13, life: 0.45 });
     sfx.roll();
+    world.foliage.kick(player.pos.x, player.pos.z, player.rollDir.x, player.rollDir.z);
   }
 
   // ---- Slide: buffered press, needs some speed, held to keep going. ----
@@ -837,7 +1072,9 @@ function updatePlayer(dt) {
 
   if (sliding()) {
     player.slideT += dt;
-    const v = Math.hypot(player.vel.x, player.vel.z) * Math.exp(-TUNE.slideFriction * dt);
+    const floor = TUNE.topSpeed * TUNE.slideFloor;
+    const v0 = Math.hypot(player.vel.x, player.vel.z);
+    const v = v0 > floor ? floor + (v0 - floor) * Math.exp(-TUNE.slideFriction * dt) : v0 * Math.exp(-TUNE.slideFriction * dt);
     const dir = tmp.set(player.vel.x, 0, player.vel.z).normalize();
     if (move.lengthSq() > 0) dir.lerp(move, expK(TUNE.slideSteerK, dt)).normalize();
     player.vel.copy(dir).multiplyScalar(v);
@@ -849,12 +1086,13 @@ function updatePlayer(dt) {
     }
     if (!keys.has('shift') || v < TUNE.slideEndSpeed || player.slideT >= TUNE.slideMaxTime || state.over) endSlide();
   } else if (rolling()) {
+    const t0 = player.rollAge;
     player.rollAge = Math.min(TUNE.rollTime, player.rollAge + dt);
     const k = player.rollAge / TUNE.rollTime;
-    const e = easeOutQuad(k);
-    player.pos.addScaledVector(player.rollDir, (e - player.rollEase) * TUNE.rollDist);
-    player.rollEase = e;
-    player.vel.copy(player.rollDir).multiplyScalar(TUNE.rollDist / TUNE.rollTime);
+    const vMid = THREE.MathUtils.lerp(player.rollV0, player.rollV1, (t0 + player.rollAge) / 2 / TUNE.rollTime);
+    player.pos.addScaledVector(player.rollDir, vMid * (player.rollAge - t0));
+    player.rollEase = k;
+    player.vel.copy(player.rollDir).multiplyScalar(THREE.MathUtils.lerp(player.rollV0, player.rollV1, k));
     player.stepT -= dt;
     if (player.stepT <= 0) {
       player.stepT = 0.06;
@@ -867,9 +1105,12 @@ function updatePlayer(dt) {
         // Roll into slide: carry the roll's speed instead of braking.
         slideBufferT = 0;
         player.endLag = 0;
-        startSlide(player.rollDir, TUNE.rollDist / TUNE.rollTime);
+        startSlide(move.lengthSq() > 0 ? move : player.rollDir, player.rollV1);
+      } else if (move.lengthSq() > 0) {
+        // Hand the roll's exit speed to running in the held direction.
+        player.vel.copy(move).multiplyScalar(player.rollV1);
       } else {
-        player.vel.copy(move).multiplyScalar(TUNE.topSpeed * 0.8);
+        player.vel.copy(player.rollDir).multiplyScalar(player.rollV1);
       }
       fx.burst(tmp.set(player.pos.x, 0.1, player.pos.z), P.dust, 6, { speed: 2, up: 1.2, size: 0.12, life: 0.4 });
       if (player.releaseQueued) {
@@ -892,14 +1133,30 @@ function updatePlayer(dt) {
     }
     if (player.endLag > 0 || player.deadT >= 0) mul = 0;
     player.speedMul = mul;
-    const target = move.clone().multiplyScalar(TUNE.topSpeed * mul);
-    let k = TUNE.accelK;
     const vlen = Math.hypot(player.vel.x, player.vel.z);
+    let cap = TUNE.topSpeed * mul;
+    // Momentum: keep speed above run speed while moving the same way, bleeding it off
+    // at overspeedDecay per second; the direction still follows the keys at accelK.
+    let over = false;
+    if (!player.drawing && mul >= 0.999 && vlen > cap && move.lengthSq() > 0) {
+      const align = (move.x * player.vel.x + move.z * player.vel.z) / vlen;
+      if (align > 0.5) {
+        over = true;
+        cap += (vlen - cap) * Math.exp(-TUNE.overspeedDecay * dt);
+      }
+    }
+    const target = move.clone().multiplyScalar(cap);
+    let k = TUNE.accelK;
     if (move.lengthSq() === 0) k = TUNE.decelK;
     else if (vlen > 0.5 && move.dot(tmp.set(player.vel.x, 0, player.vel.z).divideScalar(vlen)) < Math.cos(THREE.MathUtils.degToRad(110))) k = TUNE.reverseK;
     const a = expK(k, dt);
-    player.vel.x += (target.x - player.vel.x) * a;
-    player.vel.z += (target.z - player.vel.z) * a;
+    if (over) {
+      const d = tmp.set(player.vel.x, 0, player.vel.z).divideScalar(vlen).lerp(move, a).normalize();
+      player.vel.set(d.x * cap, player.vel.y, d.z * cap);
+    } else {
+      player.vel.x += (target.x - player.vel.x) * a;
+      player.vel.z += (target.z - player.vel.z) * a;
+    }
     player.pos.addScaledVector(player.vel, dt);
   }
   if (collideCircle(player.pos, TUNE.playerR) && sliding()) {
@@ -931,7 +1188,8 @@ function updatePlayer(dt) {
 
   // ---- Bow draw ----
   // A draw pressed in the last 0.1 s of a roll is buffered and starts as the roll ends.
-  const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw);
+  player.nockT = Math.max(0, (player.nockT || 0) - dt);
+  const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw) && !(player.nockT > 0);
   if (mouseDown && canDraw) {
     if (!player.drawing) {
       player.drawing = true;
@@ -1006,17 +1264,74 @@ function updatePlayer(dt) {
   player.bar.setSub(1 - player.dashCd / TUNE.rollCooldown);
   player.bar.update(dt, player.pos, 2.35, camera);
 
-  indicator.update(dt, state.time, player.pos, player.yaw, player.drawing ? swayedAim() : aimDir, player.draw, ARROW.range(Math.max(player.draw, TUNE.minDraw)), player.drawing);
+  {
+    // Bounce preview: only full and perfect arrows ricochet, so it shows near full
+    // draw, and the aim line then stops at the cover it will bounce off.
+    const lead = ARROW.muzzle + ARROW.tip;
+    const o = tmp.set(player.pos.x + aimDir.x * lead, 0, player.pos.z + aimDir.z * lead);
+    const hitT = bankPreview.update(dt, player.drawing && player.draw >= 0.85, o, aimDir, ARROW.range(1), world.colliders);
+    const reach = shotRange(Math.max(player.draw, TUNE.minDraw));
+    indicator.update(dt, state.time, player.pos, player.yaw, aimDir, player.draw, hitT >= 0 ? Math.min(reach, hitT + lead) : reach, player.drawing);
+  }
 }
 
-const enemyCtx = { player, fx, P, spawnThorn, onSlam: golemSlam };
+// A flying body bumps a living enemy: 1 damage and a shove, once per body.
+function bodyBump(b, f, speed) {
+  tally('bodyHit');
+  b.hp -= 1;
+  b.flash = 1;
+  b.hitT = 1;
+  b.bar.set(Math.max(0, b.hp) / b.type.hp);
+  const l = Math.hypot(f.vx, f.vz) || 1;
+  b.kb.x += ((f.vx / l) * 7) / b.r / (b.type.kbResist || 1);
+  b.kb.z += ((f.vz / l) * 7) / b.r / (b.type.kbResist || 1);
+  hud.floater(new THREE.Vector3(b.pos.x, b.barHeight(), b.pos.z), '1', '');
+  sfx.hit('');
+  if (b.hp <= 0) killEnemy(b, f.arrow, { x: f.vx, z: f.vz, speed: speed * COMBAT.bodyChain });
+}
+
+const enemyCtx = {
+  player, fx, P, spawnThorn, onSlam: golemSlam, colliders: world.colliders, playR: PLAY_R,
+  lungers: { n: 0, max: 2 },
+  lead: 0,
+  slamAt,
+  hurtPlayer: (amount, from, by) => damagePlayer(amount, from, by),
+  banner: (html, t) => hud.banner(html, t),
+  onSweep: () => sfx.slam(),
+  spawnAdd: (typeId, x, z) => spawnEnemy(typeId, x, z),
+  onBoarCharge: () => sfx.roll(),
+  onBoarRam: (e) => {
+    sfx.slam();
+    state.shake = Math.max(state.shake, 0.25);
+    hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), 'Stunned', 'weak');
+    fx.burst(tmp.set(e.pos.x, 0.6, e.pos.z), P.dust, 14, { speed: 4, up: 2.5, size: 0.15, life: 0.55 });
+  },
+};
 function updateEnemies(dt) {
+  enemyCtx.lungers.n = 0;
+  enemyCtx.lead = LAB.lead ? COMBAT.lead : 0;
+  for (const e of enemies) if (e.lunge && e.lunge.phase < 2 && !(e.dying >= 0)) enemyCtx.lungers.n++;
+  enemyCtx.lungers.max = 2 + Math.floor(state.wave / 4);
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     if (e.dead) {
       e.bar.dispose(scene);
+      e.dispose?.();
       scene.remove(e.group);
       enemies.splice(i, 1);
+      continue;
+    }
+    if (e.dying >= 0 && e.fly) {
+      const end = flyStep(e, dt, enemies, collideCircle, bodyBump);
+      if (end) {
+        if (end === 'splat') {
+          tally('splat');
+          fx.burst(tmp.set(e.pos.x, 0.6, e.pos.z), P[e.type.color], 16, { speed: 6, up: 4, size: 0.16, life: 0.6 });
+          state.shake = Math.max(state.shake, 0.22);
+        }
+        e.group.rotation.z = 0;
+        popEnemy(e);
+      }
       continue;
     }
     if (e.dying >= 0) {
@@ -1026,6 +1341,14 @@ function updateEnemies(dt) {
       for (const m of e.mats) m.emissiveIntensity = 1;
       if (k >= 1) popEnemy(e);
       continue;
+    }
+    // Undo last frame's hit squash first, so it can never compound (a stunned
+    // enemy or a guardian whose update does not reset its scale grew without end).
+    if (e.sq) {
+      e.group.scale.x /= e.sq[0];
+      e.group.scale.y /= e.sq[1];
+      e.group.scale.z /= e.sq[0];
+      e.sq = null;
     }
     if (e.stun > 0) {
       // Stunned: wobble in place.
@@ -1041,9 +1364,10 @@ function updateEnemies(dt) {
     if (e.hitT > 0) {
       e.hitT = Math.max(0, e.hitT - dt * 7);
       const h = Math.sin(e.hitT * Math.PI) * e.hitT;
-      e.group.scale.x *= 1 + h * 0.22;
-      e.group.scale.z *= 1 + h * 0.22;
-      e.group.scale.y *= 1 - h * 0.2;
+      e.sq = [1 + h * 0.22, 1 - h * 0.2];
+      e.group.scale.x *= e.sq[0];
+      e.group.scale.z *= e.sq[0];
+      e.group.scale.y *= e.sq[1];
     }
   }
   // Separation and world collision.
@@ -1071,6 +1395,7 @@ function updateEnemies(dt) {
         // Wall slam: a perfect knockback into cover.
         a.slamWatch = 0;
         a.stun = 0.6;
+        tally('wallSlam');
         a.kb.set(0, 0, 0);
         a.hp -= 2;
         a.flash = 1;
@@ -1080,30 +1405,6 @@ function updateEnemies(dt) {
         state.shake = Math.max(state.shake, 0.2);
         if (a.hp <= 0) killEnemy(a);
       }
-    }
-    // Bowling: a slime knocked fast enough bumps the slimes it runs into.
-    if (a.bowling > 0) {
-      a.bowling -= dt;
-      const sp = Math.hypot(a.kb.x, a.kb.z);
-      if (sp > 4) {
-        for (const b of enemies) {
-          if (b === a || b.dying >= 0 || b.dead || (b.typeId !== 'small' && b.typeId !== 'purple')) continue;
-          if (a.bowled?.has(b)) continue;
-          const d = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
-          if (d < (a.r + b.r) * 1.05) {
-            (a.bowled ||= new Set()).add(b);
-            b.kb.addScaledVector(a.kb, 0.7);
-            b.hp -= 1;
-            b.flash = 1;
-            b.hitT = 1;
-            b.bowling = 0.3;
-            b.bar.set(Math.max(0, b.hp) / b.type.hp);
-            hud.floater(new THREE.Vector3(b.pos.x, b.barHeight(), b.pos.z), '1', '');
-            if (b.hp <= 0) killEnemy(b);
-          }
-        }
-      }
-      if (a.bowling <= 0) a.bowled = null;
     }
     a.bar.update(dt, a.pos, a.barHeight(), camera);
     const dx = player.pos.x - a.pos.x;
@@ -1121,32 +1422,40 @@ function updateWaves(dt) {
     if (state.phaseT <= 0) {
       state.wave++;
       state.phase = 'fight';
-      state.toSpawn = 3 + state.wave * 2;
+      trial.queue = spawnList(state.wave, trial.mods);
+      state.toSpawn = trial.queue.length;
       state.waveTotal = state.toSpawn;
       state.waveHit = false;
       state.spawnT = 0.3;
       state.waveT = 0;
-      const lines = ['The forest tests the exile', 'The glade stirs', 'Roots shift beneath you', 'The trees are watching', 'Earn your way home'];
-      banner(`Wave ${state.wave}<small>${lines[(state.wave - 1) % lines.length]}</small>`);
+      banner(`Wave ${state.wave}<small>${WAVES[state.wave - 1].line}</small>`);
     }
   } else {
     state.waveT += dt;
     state.spawnT -= dt;
     if (state.toSpawn > 0 && state.spawnT <= 0) {
-      state.toSpawn--;
-      state.spawnT = Math.max(0.35, 1.3 - state.wave * 0.08);
-      const type = pickType(state.wave);
-      const [x, z] = spawnPoint(type);
-      spawnEnemy(type, x, z);
+      // A pack of 3 to 5 arrives together, slimes side by side from one edge of the
+      // glade. Then a breath, then the next pack from another side.
+      const n = Math.min(state.toSpawn, 3 + Math.floor(Math.random() * 3));
+      const spots = packPlan(n, PLAY_R);
+      for (let i = 0; i < n; i++) {
+        const type = trial.queue[trial.queue.length - state.toSpawn + i];
+        const [x, z] = SLIMES.has(type) ? spots[i] : spawnPoint(type);
+        spawnEnemy(type, x, z);
+      }
+      state.toSpawn -= n;
+      state.spawnT = n * spawnGap(state.wave) * 0.85;
     }
-    if (state.toSpawn === 0 && enemies.length === 0) {
+    if (state.toSpawn === 0 && enemies.length === 0 && state.wave >= WAVE_COUNT) {
+      winRun();
+    } else if (state.toSpawn === 0 && enemies.length === 0) {
       state.phase = 'intermission';
       state.phaseT = 3;
-      const heal = state.waveHit ? 10 : 25;
+      const heal = (state.waveHit ? 10 : 25) * trial.mods.heal;
       player.hp = Math.min(TUNE.maxHp, player.hp + heal);
       player.bar.set(player.hp / TUNE.maxHp);
-      hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${heal}`, 'heal');
-      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}+${heal} health</small>`, 2.2);
+      if (heal) hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${heal}`, 'heal');
+      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, 2.2);
     }
   }
 }
@@ -1180,7 +1489,7 @@ function updateCamera(dt) {
 // Screenshot staging for the concept art page (?shot=1)
 // ---------------------------------------------------------------------------
 function stageShot() {
-  player.pos.set(0.6, 0, 0.8);
+  player.pos.set(parseFloat(params.get('px') || '0.6'), 0, parseFloat(params.get('pz') || '0.8'));
   mouse.set(-0.3, 0.32);
   player.drawing = true;
   player.draw = 0.9;
@@ -1217,11 +1526,37 @@ function stageShot() {
 }
 
 // ---------------------------------------------------------------------------
+// Foliage: everything that should push grass and bushes aside this frame.
+// ---------------------------------------------------------------------------
+function feedFoliage(dt, t = state.time) {
+  const fol = world.foliage;
+  updateWind(dt, t);
+  fol.beginFrame();
+  const fast = rolling() || sliding();
+  fol.addMover(player.pos.x, player.pos.z, fast ? 1.3 : 0.95, fast ? 1.4 : 1);
+  for (const e of enemies) if (!e.dead) fol.addMover(e.pos.x, e.pos.z, e.r + 0.55, e.typeId === 'golem' ? 1.3 : 1);
+  for (const a of arrows.list) {
+    if (a.stuck) continue;
+    fol.addMover(a.pos.x, a.pos.z, a.pierce ? 1.0 : 0.6, a.pierce ? 0.85 : 0.7, a.pierce ? a : null); // under 0.9: no canopy cutaway
+  }
+  for (const th of thorns) fol.addMover(th.pos.x, th.pos.z, 0.55, 0.7);
+  fol.update(dt, t, camera);
+}
+
+// ---------------------------------------------------------------------------
 // Loop
 // ---------------------------------------------------------------------------
+// Character customization (C). Cosmetic only: the new look applies to the live ranger.
+const wardrobe = createWardrobe({ renderer, post, S, onOpen: () => !state.over && setPaused(true) });
+onLoadoutChange(() => archer.setLoadout(resolveLoadout()));
+if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
+window.__wardrobe = wardrobe;
+
 const timer = new THREE.Timer();
 const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => ARROW.damage(d), perfect: () => isPerfect() };
 let frames = 0;
+applyTier();
+player.hp = TUNE.maxHp;
 if (SHOT) stageShot();
 camTarget.copy(player.pos);
 
@@ -1230,20 +1565,23 @@ function frame() {
   if (CAPTURE) return;
   timer.update();
   const realDt = timer.getDelta();
+  // The wardrobe takes over the renderer while it is open; the run waits.
+  if (wardrobe.active) return wardrobe.frame(realDt);
+  noteWave(state.wave);
   hud.frame(realDt);
   let dt = Math.min(realDt, 1 / 30);
   if (state.paused) dt = 0;
   if (SHOT) dt = frames < 40 ? 1 / 60 : 0;
   frames++;
 
-  if (state.hitStop > 0) {
-    state.hitStop -= dt;
-    dt *= 0.08;
-  }
+  // No hit stop: Noah found the freeze on charged-arrow kills read as lag (12/6).
+  // Kills keep their flash, pop, shake and sound instead.
+  state.hitStop = 0;
   state.time += dt;
 
   if (SHOT && frames > 3) {
     // Freeze gameplay but keep the scene alive for a few frames.
+    feedFoliage(1 / 60, state.time + 4);
     world.update(state.time + 4);
     archer.setDraw(player.draw, true);
     archer.animate(1 / 60, { speed: 0, drawing: true, roll: -1, hurt: 0, dead: -1, t: state.time });
@@ -1269,28 +1607,92 @@ function frame() {
 }
 
 function step(dt) {
-  if (state.focusT > 0) {
+  feedFoliage(dt);
+  // The Focus timer only runs while something is alive, so a streak carries across the wave break.
+  if (state.focusT > 0 && enemies.length > 0) {
     state.focusT -= dt;
-    if (state.focusT <= 0) state.focus = 0;
+    if (state.focusT <= 0) {
+      tally(enemies.length ? 'focusLostInFight' : 'focusLostBetweenWaves');
+      state.focus = 0;
+    }
   }
   if (!state.over && state.wave > 0) state.runTime += dt;
   world.update(state.time);
   updatePlayer(dt);
   updateEnemies(dt);
+  updateOpenCue(dt);
   updateWaves(dt);
   flow.update(dt);
   state.warmup = flow.holding;
+  if (!trial.bestCalled && hud.best > 0 && state.score > hud.best && !state.over) {
+    trial.bestCalled = true;
+    hud.newBest(true);
+    hud.floater(new THREE.Vector3(player.pos.x, 2.6, player.pos.z), 'New best', 'crit');
+  }
   updateThorns(dt);
   updateShockwaves(dt);
-  arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P });
+  arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P, onBounce: () => tally('bounce') });
   fx.update(dt);
   updateCamera(dt);
   hud.update(dt, hudCtx);
+  guardianBar.update(dt, enemies);
   drawHitboxes();
 }
 
 // Test hook: advance the simulation without rendering (used by tools/playtest.mjs).
+if (params.has('test') || params.has('perf')) {
+  window.__foliage = world.foliage;
+  window.__renderer = renderer;
+}
 if (params.has('test')) {
+  window.__spawn = (typeId, x = 0, z = 6) => spawnEnemy(typeId, x, z).typeId;
+  window.__killAll = () => enemies.forEach((e) => !(e.dying >= 0) && !e.dead && killEnemy(e));
+  // Bot harness (tools/bots.mjs): direct access to inputs and state, optional fixed seed.
+  // ?wave is handled by the trial (trial.startWave).
+  if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
+  window.__g = {
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES,
+    setMouseDown: (v) => (mouseDown = v),
+    roll: () => (dashBufferT = TUNE.rollBuffer),
+    slide: () => (slideBufferT = TUNE.rollBuffer),
+    // Scenario helpers for per-mechanic checks (tools/mechanics.mjs).
+    // spawn: an enemy at (x, z), already past its spawn animation.
+    spawn(typeId, x, z) {
+      const e = spawnEnemy(typeId, x, z);
+      e.spawn = 1;
+      return e;
+    },
+    // fire: one arrow at the given draw power, perfect or not, along the current
+    // aim or along (dx, dz) when given. Returns the arrow.
+    fire(power = 1, perfect = false, dx, dz) {
+      if (dx !== undefined) aimDir.set(dx, 0, dz).normalize();
+      player.draw = power;
+      player.fullAge = power >= 1 ? (perfect ? 0 : ARROW.perfectWindow + 1e-3) : -1;
+      const a = fireArrow();
+      player.draw = 0;
+      player.drawing = false;
+      player.fullAge = -1;
+      return a;
+    },
+    // clear: an empty glade with wave spawning held until restart.
+    clear() {
+      for (const e of enemies) {
+        e.bar.dispose(scene);
+        scene.remove(e.group);
+      }
+      enemies.length = 0;
+      for (const t of thorns) {
+        scene.remove(t.mesh);
+        thornPool.push(t.mesh);
+      }
+      thorns.length = 0;
+      while (arrows.list.length) arrows.remove(0);
+      if (flow.holding) flow.skip();
+      state.toSpawn = 0;
+      state.phase = 'intermission';
+      state.phaseT = 1e9;
+    },
+  };
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
@@ -1308,7 +1710,7 @@ if (params.has('test')) {
       aim = [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight, nd];
     }
     const tg = enemies.find((e) => e.practice);
-    return { pos: [player.pos.x, player.pos.z], speed: Math.hypot(player.vel.x, player.vel.z), sliding: sliding(), warmup: flow.holding ? flow.step : -1, target: tg ? tg.hp : null, aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
+    return { tier: trial.tier, won: !!state.won, unlocked: records.unlocked, pos: [player.pos.x, player.pos.z], speed: Math.hypot(player.vel.x, player.vel.z), sliding: sliding(), warmup: flow.holding ? flow.step : -1, target: tg ? tg.hp : null, aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
   };
 }
 

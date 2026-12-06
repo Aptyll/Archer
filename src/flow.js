@@ -125,12 +125,14 @@ export class Flow {
       <div class="row"><span class="lbl">Before the trial</span><span class="pips">${STEPS.map(() => '<i></i>').join('')}</span></div>
       <div class="step" id="warmup-step"></div>
       <div class="skip"><kbd>Enter</kbd>Skip, I know how to hunt</div>`;
-    hud.appendChild(this.el);
+    // Sit below the pause menu and the end card, never on top of them.
+    const pause = document.getElementById('pause');
+    hud.insertBefore(this.el, pause);
     this.stepEl = this.el.querySelector('#warmup-step');
     this.pips = [...this.el.querySelectorAll('.pips i')];
     this.chip = document.createElement('div');
     this.chip.id = 'hint';
-    hud.appendChild(this.chip);
+    hud.insertBefore(this.chip, pause);
     if (this.active) this.show();
   }
 
@@ -260,7 +262,7 @@ export class Flow {
       if (this.hintT <= 0) this.dismiss(this.hintId);
     } else if (!state.over && state.phase === 'fight') {
       if (!this.did.shot && state.waveT > 4) this.hint('draw');
-      else if (!this.did.roll && player.hp <= 70) this.hint('roll');
+      else if (!this.did.roll && state.damageTaken >= 30) this.hint('roll');
       else if (!this.did.full && state.kills >= 4) this.hint('full');
     }
     if (this.hintId) {
