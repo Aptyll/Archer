@@ -22,10 +22,9 @@ import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
 // Config
 // ---------------------------------------------------------------------------
 const params = new URLSearchParams(location.search);
-let styleId = params.get('style') || store.get('archer-style') || 'toon';
 if (params.get('hud') === '0') document.body.classList.add('nohud');
-if (!STYLES[styleId]) styleId = 'toon';
-const S = STYLES[styleId];
+// One art style: toon with ink outlines (Noah, 12/6).
+const S = STYLES.toon;
 const P = S.palette;
 const SHOT = params.get('shot');
 const ZOOM = parseFloat(params.get('zoom') || '1');
@@ -328,7 +327,6 @@ addEventListener('keydown', (e) => {
     setDev(!document.body.classList.contains('dev'));
   }
   if (k === 'escape' && !state.over) setPaused(!state.paused);
-  if (['1', '2', '3'].includes(k)) setStyle(['lowpoly', 'toon', 'pastel'][+k - 1]);
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => {
@@ -350,13 +348,6 @@ addEventListener('pointerup', (e) => {
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 
-function setStyle(id) {
-  if (id === styleId) return;
-  store.set('archer-style', id);
-  const u = new URL(location.href);
-  u.searchParams.set('style', id);
-  location.href = u.toString();
-}
 document.getElementById('restart').addEventListener('click', () => restart());
 function setPaused(p) {
   state.paused = p;
@@ -522,10 +513,6 @@ const flow = new Flow(
 );
 document.getElementById('restart2').addEventListener('click', () => restart());
 document.getElementById('resume').addEventListener('click', () => setPaused(false));
-document.querySelectorAll('#styles button').forEach((b) => {
-  b.classList.toggle('active', b.dataset.style === styleId);
-  b.addEventListener('click', () => setStyle(b.dataset.style));
-});
 
 // ---------------------------------------------------------------------------
 // Gameplay helpers
@@ -1493,10 +1480,9 @@ function frame() {
   if (SHOT) dt = frames < 40 ? 1 / 60 : 0;
   frames++;
 
-  if (state.hitStop > 0) {
-    state.hitStop -= dt;
-    dt *= 0.08;
-  }
+  // No hit stop: Noah found the freeze on charged-arrow kills read as lag (12/6).
+  // Kills keep their flash, pop, shake and sound instead.
+  state.hitStop = 0;
   state.time += dt;
 
   if (SHOT && frames > 3) {
