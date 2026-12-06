@@ -33,10 +33,12 @@ export function createWardrobe({ renderer, post, S, onOpen = () => {}, onClose =
   el.id = 'wardrobe';
   el.className = 'hidden';
   el.innerHTML = `
-    <aside class="wd-panel wd-left">
+    <aside class="wd-panel wd-left plaque">
       <header>
-        <div class="wd-eyebrow">The Exile</div>
-        <h1>Wardrobe</h1>
+        <div>
+          <div class="wd-eyebrow">The Exile</div>
+          <h1>Wardrobe</h1>
+        </div>
       </header>
       <nav id="wd-cats"></nav>
       <footer>
@@ -51,7 +53,7 @@ export function createWardrobe({ renderer, post, S, onOpen = () => {}, onClose =
       </footer>
     </aside>
 
-    <aside class="wd-panel wd-right">
+    <aside class="wd-panel wd-right plaque">
       <header>
         <div>
           <div class="wd-eyebrow" id="wd-group"></div>
@@ -555,8 +557,6 @@ export function createWardrobe({ renderer, post, S, onOpen = () => {}, onClose =
   const pauseMenu = document.querySelector('#pause .menu');
   addEntry(pauseMenu, pauseMenu && pauseMenu.querySelector('.binds'), 'Wardrobe');
   addEntry(document.querySelector('#gameover .card'), null, 'Wardrobe');
-  const help = document.getElementById('help');
-  if (help) help.insertAdjacentHTML('beforeend', ' <kbd>C</kbd>Wardrobe');
 
   // ---- Frame -----------------------------------------------------------------
   const DRAW_TIME = 0.85;

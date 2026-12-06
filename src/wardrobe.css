@@ -1,33 +1,35 @@
-/* Wardrobe. Same language as the HUD: dark glass panels, thin edges, small caps
-   labels, cyan for "yours", gold for headings. Built for mouse and keyboard. */
+/* Wardrobe. Uses the theme tokens at the top of style.css (the exile's kit): dark
+   wood plaques with a brass hairline and corner marks, Cinzel headings, parchment
+   text. Brass marks the screen's own controls; cyan marks what the player wears.
+   Built for mouse and keyboard. */
 #wardrobe { position: fixed; inset: 0; z-index: 20; color: var(--text); font-family: var(--font); pointer-events: none; opacity: 1; transition: opacity 0.18s; }
 #wardrobe.hidden { opacity: 0; visibility: hidden; }
-#wardrobe::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 60% 70% at 49% 52%, transparent 40%, rgba(4, 8, 7, 0.72)); }
+#wardrobe::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 60% 70% at 49% 52%, transparent 40%, rgba(4, 6, 4, 0.74)); }
 #wardrobe.arena::before { display: none; }
 body.wardrobe-open #hud, body.wardrobe-open #gameover { display: none; }
 body.wardrobe-open #app canvas { cursor: grab; }
 body.wardrobe-open #app canvas:active { cursor: grabbing; }
 
-#wardrobe button { font: 600 13px var(--font); letter-spacing: 0.03em; color: var(--text); background: rgba(255, 255, 255, 0.04); border: 1px solid var(--edge); border-radius: 3px; cursor: pointer; }
-#wardrobe button:hover { border-color: var(--edge-hi); background: rgba(255, 255, 255, 0.08); }
+#wardrobe button { font: 600 13px var(--font); letter-spacing: 0.04em; color: var(--text); background: rgba(241, 234, 217, 0.05); border: 1px solid var(--edge); border-radius: 6px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+#wardrobe button:hover { border-color: var(--edge-hi); background: rgba(241, 234, 217, 0.1); }
 #wardrobe button:focus-visible { outline: 2px solid var(--player); outline-offset: 1px; }
 #wardrobe kbd { margin: 0 0 0 8px; }
 
 .wd-panel {
   position: absolute; top: 16px; bottom: 16px; display: flex; flex-direction: column; pointer-events: auto;
-  background: linear-gradient(180deg, rgba(14, 18, 22, 0.9), rgba(10, 13, 17, 0.86));
-  border: 1px solid var(--edge); border-radius: 5px;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 12px 40px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(8px);
+  background: var(--panel);
+  border: 1px solid var(--edge); border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(241, 234, 217, 0.06), 0 6px 22px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
 }
 .wd-left { left: 16px; width: 284px; }
 .wd-right { right: 16px; width: 340px; }
-.wd-panel > header { padding: 16px 18px 12px; border-bottom: 1px solid var(--edge); display: flex; align-items: flex-end; justify-content: space-between; }
-.wd-panel > footer { margin-top: auto; padding: 12px 14px 14px; border-top: 1px solid var(--edge); display: flex; flex-direction: column; gap: 10px; }
-.wd-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
-#wardrobe h1, #wardrobe h2 { margin: 2px 0 0; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; line-height: 1; }
-#wardrobe h1 { font-size: 30px; }
-#wardrobe h2 { font-size: 22px; }
+.wd-panel > header { padding: 16px 18px 12px; border-bottom: 1px solid var(--rule); display: flex; align-items: flex-end; justify-content: space-between; }
+.wd-panel > footer { margin-top: auto; padding: 12px 14px 14px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 10px; }
+.wd-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
+#wardrobe h1, #wardrobe h2 { margin: 3px 0 0; font-family: var(--display); font-weight: 700; letter-spacing: 0.03em; line-height: 1.1; }
+#wardrobe h1 { font-size: 26px; }
+#wardrobe h2 { font-size: 21px; }
 .wd-count { font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .wd-lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .wd-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -35,25 +37,25 @@ body.wardrobe-open #app canvas:active { cursor: grabbing; }
 /* ---- Left: loadout slots ---- */
 #wd-cats { padding: 6px 8px; overflow-y: auto; }
 .wd-grouphead { margin: 10px 10px 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
-.wd-grouphead::after { content: ''; flex: 1; height: 1px; background: var(--edge); }
+.wd-grouphead::after { content: ''; flex: 1; height: 1px; background: var(--rule); }
 #wardrobe .wd-cat {
   position: relative; display: grid; grid-template-columns: 92px 1fr 16px; align-items: center; gap: 8px;
   width: 100%; height: 38px; padding: 0 10px 0 12px; margin: 2px 0; text-align: left;
   background: transparent; border-color: transparent;
 }
-#wardrobe .wd-cat:hover { background: rgba(255, 255, 255, 0.05); border-color: transparent; }
-#wardrobe .wd-cat.active { background: rgba(191, 248, 255, 0.09); border-color: rgba(191, 248, 255, 0.35); }
-.wd-cat.active::before { content: ''; position: absolute; left: -1px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--player); }
+#wardrobe .wd-cat:hover { background: rgba(241, 234, 217, 0.06); border-color: transparent; }
+#wardrobe .wd-cat.active { background: linear-gradient(90deg, rgba(216, 180, 106, 0.2), rgba(216, 180, 106, 0.05)); border-color: var(--edge-hi); }
+.wd-cat.active::before { content: ''; position: absolute; left: -1px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--gold); }
 .wd-catname { font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
-.wd-cat.active .wd-catname { color: var(--player); }
+.wd-cat.active .wd-catname { color: var(--gold-hi); }
 .wd-catval { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wd-chip { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.75); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.wd-chip { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid rgba(241, 234, 217, 0.8); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
 .wd-chip.none { visibility: hidden; }
 
 .wd-slots { display: flex; gap: 4px; }
 #wardrobe .wd-slots button { min-width: 50px; height: 30px; padding: 0 8px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 #wardrobe .wd-slots button kbd { margin-left: 6px; opacity: 0.6; }
-#wardrobe .wd-slots button.active { border-color: var(--player); color: var(--player); background: rgba(191, 248, 255, 0.1); }
+#wardrobe .wd-slots button.active { border-color: var(--edge-hi); color: #fff; background: linear-gradient(180deg, rgba(216, 180, 106, 0.22), rgba(216, 180, 106, 0.08)); }
 .wd-actions button { flex: 1; height: 32px; display: flex; align-items: center; justify-content: center; }
 
 /* ---- Right: pieces ---- */
@@ -62,15 +64,15 @@ body.wardrobe-open #app canvas:active { cursor: grabbing; }
 .wd-grid.models { grid-template-columns: repeat(3, 1fr); }
 #wardrobe .wd-tile {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px 7px;
-  background: rgba(255, 255, 255, 0.03); border: 1px solid var(--edge); border-radius: 4px;
+  background: rgba(241, 234, 217, 0.04); border: 1px solid var(--edge); border-radius: 6px;
   transition: transform 0.08s, border-color 0.08s, background 0.08s;
 }
-#wardrobe .wd-tile:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, 0.4); background: rgba(255, 255, 255, 0.07); }
+#wardrobe .wd-tile:hover { transform: translateY(-1px); border-color: var(--edge-hi); background: rgba(241, 234, 217, 0.09); }
 #wardrobe .wd-tile.active { border-color: var(--player); background: rgba(191, 248, 255, 0.1); box-shadow: 0 0 0 1px var(--player) inset, 0 0 14px rgba(191, 248, 255, 0.18); }
 .wd-swatch {
   width: 46px; height: 46px; border-radius: 50%;
   background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.5), transparent 42%), radial-gradient(circle at 60% 70%, transparent 48%, rgba(0, 0, 0, 0.28)), var(--c);
-  box-shadow: 0 0 0 2px #0b0d12, 0 0 0 3px rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 3px rgba(216, 180, 106, 0.35);
 }
 .wd-thumb { width: 84px; height: 84px; display: block; }
 .wd-grid.models .wd-tile { padding-top: 6px; }
@@ -78,42 +80,47 @@ body.wardrobe-open #app canvas:active { cursor: grabbing; }
 .wd-tile.active .wd-tilename, .wd-tile:hover .wd-tilename { color: var(--text); }
 .wd-badge { position: absolute; top: 4px; right: 4px; width: 16px; height: 16px; display: none; place-items: center; border-radius: 50%; }
 .wd-badge svg { width: 11px; height: 11px; }
-.wd-tile.active .wd-badge { display: grid; background: var(--player); color: #0b0d12; }
+.wd-tile.active .wd-badge { display: grid; background: var(--player); color: var(--ink); }
 .wd-tile.locked .wd-badge { display: grid; background: rgba(0, 0, 0, 0.7); color: var(--gold); width: 20px; height: 20px; }
 .wd-tile.locked .wd-swatch, .wd-tile.locked .wd-thumb { filter: saturate(0.55) brightness(0.72); }
-.wd-tile.locked .wd-tilename { color: #7d8590; }
+.wd-tile.locked .wd-tilename { color: rgba(168, 162, 141, 0.7); }
 .wd-tile.deny { animation: wd-deny 0.28s; }
 @keyframes wd-deny { 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
 
-.wd-detail { margin: 6px 14px 14px; padding: 12px 14px; min-height: 104px; background: rgba(0, 0, 0, 0.28); border: 1px solid var(--edge); border-radius: 4px; }
-.wd-name { font-size: 19px; font-weight: 700; letter-spacing: 0.03em; }
-.wd-lore { margin-top: 3px; font-size: 13px; font-weight: 500; line-height: 1.35; color: #b9c0c8; font-style: italic; min-height: 18px; }
+.wd-detail { margin: 6px 14px 14px; padding: 12px 14px; min-height: 104px; background: rgba(241, 234, 217, 0.04); border: 1px solid var(--edge); border-radius: 6px; }
+.wd-name { font: 700 19px/1.15 var(--display); letter-spacing: 0.03em; }
+.wd-lore { margin-top: 3px; font-size: 13px; font-weight: 500; line-height: 1.35; color: var(--muted); font-style: italic; min-height: 18px; }
 .wd-source { margin-top: 9px; display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .wd-source svg { width: 13px; height: 13px; }
 .wd-source.on { color: var(--player); }
 .wd-source.locked { color: var(--gold); flex-wrap: wrap; }
 .wd-source em { flex-basis: 100%; font-style: normal; font-weight: 600; letter-spacing: 0.04em; text-transform: none; color: var(--muted); padding-left: 19px; }
-#wardrobe #wd-done { height: 38px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; }
-#wardrobe button.primary { border-color: rgba(191, 248, 255, 0.5); background: rgba(191, 248, 255, 0.08); }
-#wardrobe button.primary:hover { background: rgba(191, 248, 255, 0.16); border-color: var(--player); }
+#wardrobe #wd-done { height: 40px; font-size: 14px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; }
+#wardrobe button.primary { border-color: var(--edge-hi); background: linear-gradient(180deg, rgba(216, 180, 106, 0.22), rgba(216, 180, 106, 0.08)); color: #fff; }
+#wardrobe button.primary:hover { background: linear-gradient(180deg, rgba(216, 180, 106, 0.32), rgba(216, 180, 106, 0.14)); }
 
 /* ---- Center: stage controls ---- */
 .wd-stage { position: absolute; left: 316px; right: 372px; bottom: 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
 .wd-stage > * { pointer-events: auto; }
-.wd-poses { display: flex; background: var(--panel); border: 1px solid var(--edge); border-radius: 4px; padding: 3px; gap: 2px; backdrop-filter: blur(6px); }
+.wd-poses { display: flex; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 3px; gap: 2px; backdrop-filter: blur(6px); }
 #wardrobe .wd-poses button { border: 0; background: transparent; height: 30px; min-width: 74px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; font-size: 12px; }
-#wardrobe .wd-poses button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
-#wardrobe .wd-poses button.active { color: #0b0d12; background: var(--player); }
+#wardrobe .wd-poses button:hover { color: var(--text); background: rgba(241, 234, 217, 0.07); }
+#wardrobe .wd-poses button.active { color: var(--ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold)); }
 #wardrobe #wd-arena { position: absolute; right: 16px; bottom: 0; height: 36px; padding: 0 12px; background: var(--panel); backdrop-filter: blur(6px); }
-#wardrobe #wd-arena.active { border-color: var(--gold); color: var(--gold); }
+#wardrobe #wd-arena.active { border-color: var(--gold); color: var(--gold-hi); }
 .wd-hint { font-size: 12px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 4px; text-shadow: 0 1px 2px #000; pointer-events: none; }
 .wd-hint span { width: 3px; height: 3px; border-radius: 50%; background: currentColor; margin: 0 8px; opacity: 0.6; }
 #wardrobe .wd-hint kbd { margin: 0 3px 0 0; }
 
-/* Entry buttons added to the pause menu and the end of run card. */
-.menu .wd-entry { display: flex; justify-content: space-between; width: 100%; margin-bottom: 6px; font: 600 14px var(--font); letter-spacing: 0.03em; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 3px; padding: 9px 12px; cursor: pointer; }
-#gameover .wd-entry { display: flex; justify-content: space-between; width: 100%; margin-top: 6px; font: 600 14px var(--font); letter-spacing: 0.03em; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 3px; padding: 9px 12px; cursor: pointer; }
-.wd-entry:hover { border-color: var(--edge-hi); background: rgba(30, 36, 44, 0.85); }
+/* Entry buttons. In the pause menu the theme's own .menu button rule styles it;
+   on the end of run card it borrows the same look. */
+#gameover .wd-entry {
+  display: flex; justify-content: space-between; align-items: center; width: 100%; margin-top: 7px;
+  font: 600 14px var(--font); letter-spacing: 0.04em; color: var(--text);
+  background: rgba(241, 234, 217, 0.05); border: 1px solid var(--edge); border-radius: 6px; padding: 10px 14px; cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+#gameover .wd-entry:hover { border-color: var(--edge-hi); background: rgba(241, 234, 217, 0.1); }
 .wd-entry kbd { margin: 0 0 0 8px; }
 
 @media (max-width: 1100px) {
