@@ -221,6 +221,7 @@ function applyTier() {
   trial.tier = trial.next;
   trial.mods = modsFor(trial.tier);
   trial.queue = [];
+  trial.practice = false;
   TUNE.maxHp = trial.mods.maxHp;
   state.wave = trial.startWave;
   state.won = false;
@@ -234,20 +235,45 @@ function renderTierPick() {
   const t = TIERS[trial.next - 1];
   const locked = records.unlocked < MAX_TIER ? TIERS[records.unlocked] : null;
   const html = `
-    <div class="row"><span class="lbl">Next run</span>${records.unlocked > 1 ? '<span class="keys"><kbd>Q</kbd><kbd>E</kbd></span>' : ''}</div>
-    <div class="pick"><b>${tierLabel(trial.next)}</b><span>${t.name}</span>${records.unlocked > 1 ? `<i>${trial.next} of ${records.unlocked} unlocked</i>` : ''}</div>
+    <div class="row"><span class="lbl">Next run</span>${records.unlocked > 1 || devOn() ? '<span class="keys"><kbd>Q</kbd><kbd>E</kbd></span>' : ''}</div>
+    <div class="pick"><b>${tierLabel(trial.next)}</b><span>${t.name}</span>${trial.next > records.unlocked ? '<i>locked, developer pick</i>' : records.unlocked > 1 ? `<i>${trial.next} of ${records.unlocked} unlocked</i>` : ''}</div>
     <div class="rule">${t.rule}</div>
     ${locked ? `<div class="lock">Clear ${tierLabel(records.unlocked)} to unlock ${tierLabel(locked.n)}: ${locked.name}</div>` : ''}`;
   for (const id of ['go-tier', 'pause-tier']) {
     const el = document.getElementById(id);
     if (el) el.innerHTML = html;
   }
+  renderRecords();
+}
+const devOn = () => document.body.classList.contains('dev');
+// The records page beside the pause menu: one row per tier, so the ladder reads as
+// the player's own history.
+function renderRecords() {
+  const el = document.getElementById('records');
+  if (!el) return;
+  const head = '<tr><th>Trial</th><th>Best score</th><th>Best time</th><th>Furthest</th><th>Clears</th></tr>';
+  const rows = TIERS.map((t) => {
+    const r = records.of(t.n);
+    if (t.n > records.unlocked) return `<tr class="locked"><td><b>${t.numeral}</b> ${t.name}</td><td colspan="4">Clear Trial ${TIERS[t.n - 2].numeral} to unlock</td></tr>`;
+    const cur = t.n === trial.tier ? ' class="cur"' : '';
+    return `<tr${cur}><td><b>${t.numeral}</b> ${t.name}</td><td>${r.score ? r.score.toLocaleString() : '-'}</td><td>${r.time ? fmtTime(r.time) : '-'}</td><td>${r.clears ? 'Cleared' : r.wave ? `Wave ${r.wave}` : '-'}</td><td>${r.clears || '-'}</td></tr>`;
+  });
+  el.innerHTML = head + rows.join('');
 }
 function stepTier(d) {
-  const n = Math.min(records.unlocked, Math.max(1, trial.next + d));
+  // With the developer overlay on (F3), every tier can be picked for testing.
+  const cap = devOn() ? MAX_TIER : records.unlocked;
+  const n = Math.min(cap, Math.max(1, trial.next + d));
   if (n === trial.next) return;
-  trial.next = records.setTier(n);
+  trial.next = n <= records.unlocked ? records.setTier(n) : n;
   renderTierPick();
+}
+// Developer overlay only: ] clears the current wave. The run stops counting for records.
+function devSkipWave() {
+  if (!devOn() || state.over || state.paused || state.phase !== 'fight') return;
+  trial.practice = true;
+  state.toSpawn = 0;
+  for (const e of enemies) if (!(e.dying >= 0) && !e.dead) killEnemy(e);
 }
 
 // ---------------------------------------------------------------------------
@@ -278,6 +304,7 @@ addEventListener('keydown', (e) => {
   if (k === 'r' && (state.over || state.paused)) restart();
   if (k === 'enter') flow.skip();
   if ((k === 'q' || k === 'e') && (state.over || state.paused)) stepTier(k === 'e' ? 1 : -1);
+  if (k === ']') devSkipWave();
   if (k === 'f3') {
     e.preventDefault();
     setDev(!document.body.classList.contains('dev'));
@@ -330,6 +357,7 @@ function setPaused(p) {
 // F3 toggles it and the choice is remembered; ?dev=1 forces it on.
 function setDev(on) {
   document.body.classList.toggle('dev', on);
+  renderTierPick();
   store.set('archer-dev', on ? '1' : '0');
 }
 if (params.get('dev') === '1' || store.get('archer-dev') === '1') document.body.classList.add('dev');
@@ -741,7 +769,7 @@ function showEnd(won, bonus = 0) {
   const tier = trial.tier;
   // A run started from a later wave (?wave=N) is practice: it never sets a record,
   // except under ?test=1 where the scripted checks need the unlock.
-  const practice = trial.startWave > 0 && !params.has('test');
+  const practice = (trial.startWave > 0 || trial.practice) && !params.has('test');
   const res = records.finish(tier, { score: state.score, wave: state.wave, time: state.runTime, won }, practice);
   const prev = res.prev;
   hud.best = records.of(tier).score;
