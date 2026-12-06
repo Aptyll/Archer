@@ -237,7 +237,7 @@ kbd {
 .tier .lock { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--edge); }
 
 /* ---- Developer chrome: hidden for players, F3 toggles it ---- */
-body:not(.dev) .fps, body:not(.dev) #styles { display: none; }
+body:not(.dev) .fps, body:not(.dev) #styles, body:not(.dev) .devonly { display: none; }
 
 /* ---- First-run warm-up and contextual hints ---- */
 #warmup {
