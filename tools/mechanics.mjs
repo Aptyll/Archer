@@ -326,24 +326,23 @@ function suite() {
     }
   }
 
-  // ---- 8. Slime bowling -----------------------------------------------------
+  // ---- 8. Bodies fly (replaced slime bowling, decided 12/6) ----------------
   {
     reset();
     const a1 = place('small', 0, -6, { stun: 30 });
-    const b1 = place('small', 0, -6.92, { stun: 30 });
+    const b1 = place('purple', 0, -8.2, { stun: 30 });
     aim = [0, -6];
-    fly(shoot('tap'));
-    tick(20);
-    check('Bowling: killing a slime hurts a slime touching it', gone(a1) && b1.hp < b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
+    fly(shoot('full'));
+    tick(40);
+    check('Bodies fly: a slime killed by a full draw is launched and bumps the slime behind it', gone(a1) && b1.hp === b1.type.hp - 1, `front slime killed=${gone(a1)}, slime 2.2 m behind took ${b1.type.hp - b1.hp} damage (expected 1)`);
 
     reset();
-    const a2 = place('purple', 0, -6, { stun: 30 });
-    const b2 = place('small', 0, -7.4, { stun: 30 });
+    const a2 = place('small', 0, -6, { stun: 30 });
+    const b2 = place('purple', 0, -6.95, { stun: 30 });
     aim = [0, -6];
     fly(shoot('tap'));
-    const hpAfterArrow = a2.hp;
     tick(30);
-    check('Bowling: a knocked slime hurts the slime behind it, and is not hurt back', hpAfterArrow === a2.hp && b2.hp < b2.type.hp, `slime behind took ${b2.type.hp - b2.hp} damage; knocked slime had ${hpAfterArrow} health after the arrow and ${a2.hp} after the collision`);
+    check('Bodies fly: a snap-shot kill does not launch the body', gone(a2) && b2.hp === b2.type.hp, `front slime killed=${gone(a2)}, touching slime took ${b2.type.hp - b2.hp} damage (expected 0)`);
   }
 
   // ---- 9. Focus streak ------------------------------------------------------
@@ -355,8 +354,10 @@ function suite() {
     const after = state.focus;
     e.dead = true;
     aim = null;
+    // The focus timer pauses while nothing is alive (decided 12/6), so keep one creature around.
+    place('golem', 9, 9, { stun: 30 });
     tick(Math.round(4.3 / DT));
-    check('Focus: a perfect hit adds one step, and it expires after 4 s', after === 1 && state.focus === 0, `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
+    check('Focus: a perfect hit adds one step, and it expires after 4 s of fighting', after === 1 && state.focus === 0, `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
   }
 
   reset();
