@@ -21,8 +21,10 @@ gates the deploy. Run it before every push. It cannot judge feel or frame rate.
 
 `npm run perf` reports render cost that is the same on every machine. On 6 December
 the empty glade cost 538 draw calls and 438,000 triangles per frame before the foliage
-pass, and 561 draw calls and 1,273,000 triangles after it, with about 15 more draw
-calls per enemy. The scene is rendered three times
+pass, 714 draw calls and 1,300,000 triangles after foliage, canopy cutaway and the new
+ranger rig, and 377 draw calls once the static mushrooms, stumps and rocks were merged
+into one mesh per material (`bakeStatic` in `src/world.js`). The ranger is 78 meshes
+(about 230 draw calls), and each enemy adds about 15 draw calls. The scene is rendered three times
 per frame (4096 px shadow map, color pass, normal pass for the ink outlines), so every
 new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for anything
 repeated, and run `npm run perf` before and after adding world detail.
