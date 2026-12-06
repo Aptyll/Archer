@@ -81,6 +81,7 @@ measures that.
 | `src/main.js` | Game loop, input, player, bow draw, waves, damage, camera, test hooks |
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping |
+| `src/atmosphere.js` | The glade's light: one warm low sun with soft shadows, cool sky fill, split-tone grade. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
 | `src/archer.js` | Ranger model and animation |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
