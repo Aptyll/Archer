@@ -1,7 +1,7 @@
 // Full-run check: the whole trial can be played from the first wave to the win card.
 // The finish line for the first version is "Trial I, polished", so the complete run
-// must never break silently: every wave starts and spawns, guardians arrive where the
-// wave table says, the tenth wave ends the run as a win, the win card shows, and the
+// must never break silently: every wave starts and spawns, a guardian arrives on
+// waves 4, 6, 8 and 10, the tenth wave ends the run as a win, the win card shows, and the
 // clear is saved to the records.
 //
 //   npm run build && node tools/trial.mjs [baseUrl]
@@ -124,7 +124,6 @@ if (out.crashed) {
 
 const results = [];
 const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail });
-const note = (name, detail) => results.push({ name, pass: true, note: true, detail });
 
 const numbers = out.waves.map((w) => w.wave);
 check(
@@ -143,16 +142,16 @@ check('The win card shows', card && card.shown && card.won, card ? `shown ${card
 const rec = out.saved && out.saved.tiers && out.saved.tiers[1];
 check('The clear is saved to the records', rec && rec.clears >= 1 && rec.wave === 10, rec ? `Trial I record: clears ${rec.clears}, best wave ${rec.wave}, unlocked tier ${out.saved.unlocked}` : 'no Trial I record in storage');
 
-// The finish line names four guardians, on waves 4, 6, 8 and 10. Reported, not failed,
-// while a guardian slot still holds a stand-in pack.
-const guardians = [4, 6, 8, 10].map((n) => {
-  const w = out.waves.find((x) => x.wave === n);
-  return `wave ${n}: ${w && w.guardian ? w.guardian : 'no guardian yet'}`;
-});
-note('Guardian waves', guardians.join('; '));
+// The finish line names four guardians, on waves 4, 6, 8 and 10.
+const guardianWaves = [4, 6, 8, 10].map((n) => out.waves.find((x) => x.wave === n));
+check(
+  'A guardian arrives on waves 4, 6, 8 and 10',
+  guardianWaves.every((w) => w && w.guardian),
+  out.waves.filter((w) => w.guardian || [4, 6, 8, 10].includes(w.wave)).map((w) => `wave ${w.wave}: ${w.guardian || 'no guardian'}`).join('; ')
+);
 
-for (const r of results) console.log(`${r.note ? 'NOTE' : r.pass ? 'PASS' : 'FAIL'}  ${r.name}\n      ${r.detail}`);
+for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.name}\n      ${r.detail}`);
 const failed = results.filter((r) => !r.pass);
 if (errors.length) console.error(`Page errors during the run: ${errors.slice(0, 3).join(' | ')}`);
-console.log(`\n${results.length - 1 - failed.length} of ${results.length - 1} full-run checks passed.`);
+console.log(`\n${results.length - failed.length} of ${results.length} full-run checks passed.`);
 process.exit(failed.length || errors.length ? 1 : 0);

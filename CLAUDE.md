@@ -41,8 +41,8 @@ change.
 
 `npm run trial` plays the whole run in about ten seconds: the player is kept unharmed
 and each wave is cleared with `window.__killAll`, so it proves that ten waves start in
-order, every pack spawns, wave ten wins the run, the win card shows and the clear is
-saved. It also lists which guardian arrived on waves 4, 6, 8 and 10. It runs on every
+order, every pack spawns, a guardian arrives on waves 4, 6, 8 and 10, wave ten wins the
+run, the win card shows and the clear is saved. It runs on every
 pull request and gates the deploy. It says nothing about difficulty; `tools/bots.mjs`
 measures that.
 
