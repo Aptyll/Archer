@@ -14,15 +14,15 @@ Survive the forest's trial and earn your way home.</p>
 <table>
   <tr>
     <td width="50%"><img src="docs/media/roll.gif" alt="Dodge roll through a pack of slimes"></td>
-    <td width="50%"><img src="docs/media/charged.gif" alt="A fully drawn arrow pierces a line of slimes"></td>
+    <td width="50%"><img src="docs/media/charged.gif" alt="A perfect shot knocks a line of slimes into each other"></td>
   </tr>
   <tr>
     <td align="center"><b>Roll</b> through the swarm. Invulnerable mid-roll.</td>
-    <td align="center"><b>Hold to draw.</b> A full draw pierces everything in line.</td>
+    <td align="center"><b>Release on the glint.</b> A perfect shot pierces and sends slimes bowling.</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/media/golem.gif" alt="Dodging a mossy golem's ground slam, then bringing it down"></td>
-    <td width="50%"><img src="docs/media/shot-fight.png" alt="Mid-fight with the desktop HUD"></td>
+    <td width="50%"><img src="docs/media/shot-fight.jpg" alt="Mid-fight with the desktop HUD"></td>
   </tr>
   <tr>
     <td align="center"><b>Read the telegraph.</b> Get out before the golem slams.</td>
@@ -30,7 +30,7 @@ Survive the forest's trial and earn your way home.</p>
   </tr>
 </table>
 
-<p align="center"><img src="docs/media/shot-glade.png" alt="The forest glade arena at wave 6"></p>
+<p align="center"><img src="docs/media/shot-glade.jpg" alt="The forest glade arena at wave 6"></p>
 
 <p align="center">
   <kbd>WASD</kbd> move &nbsp;·&nbsp; <kbd>Mouse</kbd> aim &nbsp;·&nbsp; <kbd>Hold LMB</kbd> draw &nbsp;·&nbsp; <kbd>Space</kbd> roll &nbsp;·&nbsp; <kbd>Shift</kbd> slide &nbsp;·&nbsp; <kbd>Esc</kbd> pause
@@ -128,7 +128,7 @@ Pushing to `main` deploys to GitHub Pages through `.github/workflows/pages.yml`.
 
 **Tools** (need Playwright with Chromium):
 
-- `node tools/capture.mjs <url> docs/media [scene,...]` re-renders every GIF and screenshot in this README, frame by frame and seeded, through the `?capture=1` hook. GIFs need `ffmpeg`; `gifsicle` shrinks them if installed.
+- `node tools/capture.mjs <url> docs/media [scene,...]` re-renders every GIF and screenshot in this README (about 10 minutes), frame by frame and seeded, through the `?capture=1` hook. GIFs need `ffmpeg`; `gifsicle` shrinks them if installed.
 - `npm run smoke`, `npm run mechanics`, `npm run trial`, `npm run perf`: the automated checks (see `CLAUDE.md`).
 - `node tools/playtest.mjs <url> <out.png>` plays the game with a scripted bot through the `?test=1` hook.
 

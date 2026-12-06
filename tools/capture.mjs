@@ -63,7 +63,7 @@ function bot(t, info, mem) {
 
 const scenes = {
   hero: {
-    kind: 'gif', w: 1280, h: 720, query: 'zoom=1.45', seconds: 6, fps: 20, width: 800,
+    kind: 'gif', w: 1280, h: 720, query: 'zoom=1.45', seconds: 6, fps: 16, width: 720, lossy: 110,
     setup() {
       Object.assign(__cap.state, { phase: 'fight', wave: 4, toSpawn: 0, waveTotal: 13, score: 1180 });
       __cap.player.pos.set(2.5, 0, -2.5);
@@ -74,7 +74,7 @@ const scenes = {
     bot: true,
   },
   roll: {
-    kind: 'gif', w: 1100, h: 620, query: 'zoom=2.1&hud=0', seconds: 3.6, width: 600,
+    kind: 'gif', w: 1100, h: 620, query: 'zoom=2.1&hud=0', seconds: 3.6, width: 560, lossy: 100,
     setup() {
       __cap.state.phase = 'intermission';
       __cap.state.phaseT = 1e9;
@@ -92,7 +92,7 @@ const scenes = {
     dashes: [0.3, 1.2, 2.1, 2.95],
   },
   charged: {
-    kind: 'gif', w: 1100, h: 620, query: 'zoom=2.0&hud=0', seconds: 2.4, width: 600,
+    kind: 'gif', w: 1100, h: 620, query: 'zoom=2.0&hud=0', seconds: 2.4, width: 560, lossy: 100,
     setup() {
       __cap.state.phase = 'intermission';
       __cap.state.phaseT = 1e9;
@@ -107,12 +107,12 @@ const scenes = {
       __cap.snapCamera();
     },
     script(t) {
-      return { keys: t < 0.4 ? ['d'] : [], aim: [-1.66, 1.14], draw: t > 0.1 && t < 1.25 };
+      return { keys: t < 0.4 ? ['d'] : [], aim: [-1.66, 1.14], draw: t > 0.1 && t < 1.02 };
     },
     dashes: [],
   },
   golem: {
-    kind: 'gif', w: 1100, h: 620, query: 'zoom=2.0&hud=0', seconds: 4.7, width: 600,
+    kind: 'gif', w: 1100, h: 620, query: 'zoom=2.0&hud=0', seconds: 4.7, width: 560, lossy: 100,
     setup() {
       __cap.state.phase = 'intermission';
       __cap.state.phaseT = 1e9;
@@ -262,7 +262,7 @@ async function run(name, sc) {
 
   if (sc.kind === 'png') {
     await page.evaluate(() => __cap.render());
-    await page.screenshot({ path: path.join(out, `${name}.png`) });
+    await page.screenshot({ path: path.join(out, `${name}.jpg`), type: 'jpeg', quality: 88 });
   } else {
     const palette = path.join(dir, 'palette.png');
     const vf = `fps=${FPS},scale=${sc.width}:-1:flags=lanczos`;
@@ -276,7 +276,7 @@ async function run(name, sc) {
   }
   fs.rmSync(dir, { recursive: true, force: true });
   await page.close();
-  const file = path.join(out, `${name}.${sc.kind}`);
+  const file = path.join(out, `${name}.${sc.kind === 'png' ? 'jpg' : 'gif'}`);
   console.log(name, (fs.statSync(file).size / 1e6).toFixed(2), 'MB');
 }
 
