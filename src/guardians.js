@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { segFor } from './styles.js';
 import { createSlime } from './slime.js';
 import { createBeast, BOAR } from './beasts.js';
+import { creatureMaterial, mossbackLook, widowLook, ironbarkLook } from './creature-parts.js';
 
 // Named guardians: hand-made mini-bosses that anchor the guardian waves.
 // Same enemy shape as enemies.js, plus { guardian: { name, title } } and weakNow().
@@ -31,7 +32,7 @@ export const BRIAR = {
 };
 
 // Razortusk: the boar's charge, chained three times, faster and harder.
-export const RAZORTUSK = { ...BOAR, sight: 14, paw: 0.6, chainPaw: 0.4, chain: 3, speed: 17, maxDist: 15, damage: 30, stun: 2.2, recover: 0.35, cooldown: 2.0 };
+export const RAZORTUSK = { ...BOAR, look: 'razortusk', sight: 14, paw: 0.6, chainPaw: 0.4, chain: 3, speed: 17, maxDist: 15, damage: 30, stun: 2.2, recover: 0.35, cooldown: 2.0 };
 const RAZOR_SCALE = 1.65;
 
 export const IRONBARK = {
@@ -246,54 +247,26 @@ function makeMossback(S, M) {
   const P = S.palette;
   const seg = segFor(S);
   const type = { ...GUARDIAN_TYPES.mossback };
-  const rock = S.material(P.rock);
-  rock.emissive = new THREE.Color(0xffffff);
-  rock.emissiveIntensity = 0;
-  const moss = S.material(P.moss);
-  moss.emissive = new THREE.Color(0xffffff);
-  moss.emissiveIntensity = 0;
+  // Looks come from creature-parts.js: one painted mesh per moving piece.
+  const look = mossbackLook(S);
+  const rock = creatureMaterial(S);
+  const moss = rock;
+  const eyeMat = S.material(P.danger);
+  eyeMat.emissive = new THREE.Color(P.danger);
+  eyeMat.emissiveIntensity = 1.6;
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
 
-  const shell = new THREE.Mesh(new THREE.SphereGeometry(1.45, seg(20), seg(12), 0, Math.PI * 2, 0, Math.PI * 0.5), rock);
-  shell.scale.set(1, 0.72, 1.15);
-  shell.position.y = 0.45;
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.42, 0.3, seg(20)), rock);
-  rim.scale.z = 1.15;
-  rim.position.y = 0.45;
-  const mossCap = new THREE.Mesh(new THREE.SphereGeometry(1.2, seg(16), seg(10), 0, Math.PI * 2, 0, Math.PI * 0.35), moss);
-  mossCap.scale.set(1, 0.7, 1.12);
-  mossCap.position.y = 0.62;
-  body.add(shell, rim, mossCap);
-  // Stone plates on the shell.
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.3;
-    const plate = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), rock);
-    plate.position.set(Math.cos(a) * 0.95, 0.95, Math.sin(a) * 1.05);
-    plate.scale.set(1, 0.45, 1);
-    body.add(plate);
-  }
+  body.add(new THREE.Mesh(look.body, rock));
   const head = new THREE.Group();
   head.position.set(0, 0.7, 1.55);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.48, seg(14), seg(10)), rock);
-  skull.scale.set(1, 0.85, 1.1);
-  const beard = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.6, seg(8)), moss);
-  beard.position.set(0, -0.4, 0.2);
-  beard.rotation.x = Math.PI;
-  head.add(skull, beard);
-  for (const sx of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, seg(8), seg(6)), M(P.firefly));
-    eye.position.set(sx * 0.24, 0.12, 0.42);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.07, 0.12), moss);
-    brow.position.set(sx * 0.24, 0.24, 0.42);
-    brow.rotation.z = sx * -0.3;
-    head.add(eye, brow);
-  }
+  const eyes = new THREE.Mesh(look.eyes, eyeMat);
+  head.add(new THREE.Mesh(look.head, rock), eyes);
   body.add(head);
   const legs = [];
   for (const [lx, lz] of [[-1, 0.8], [1, 0.8], [-1, -0.8], [1, -0.8]]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.6, seg(8)), rock);
+    const leg = new THREE.Mesh(look.leg, rock);
     leg.position.set(lx * 1.05, 0.3, lz);
     body.add(leg);
     legs.push(leg);
@@ -306,6 +279,7 @@ function makeMossback(S, M) {
   core.position.set(0, 0.95, -1.45);
   body.add(core);
   shadow(group);
+  eyes.castShadow = false;
 
   // World-space hazards (telegraphs, roots, boulder) live in the scene.
   const hazards = new THREE.Group();
@@ -324,7 +298,7 @@ function makeMossback(S, M) {
   spikeGeo.translate(0, 0.55, 0);
   const spikeMat = S.material(P.wood);
   const spikePool = [];
-  const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), rock);
+  const boulder = new THREE.Mesh(look.boulder, rock);
   boulder.castShadow = true;
   boulder.visible = false;
   const ringMat = dangerMat.clone();
@@ -532,12 +506,13 @@ function makeWidow(S, M) {
   const P = S.palette;
   const seg = segFor(S);
   const type = { ...GUARDIAN_TYPES.widow };
-  const shellMat = S.material(P.spitterLip);
-  shellMat.emissive = new THREE.Color(0xffffff);
-  shellMat.emissiveIntensity = 0;
-  const thornMat = S.material(P.leaf);
-  thornMat.emissive = new THREE.Color(0xffffff);
-  thornMat.emissiveIntensity = 0;
+  // Looks come from creature-parts.js: one painted mesh per moving piece.
+  const look = widowLook(S);
+  const shellMat = creatureMaterial(S);
+  const thornMat = shellMat;
+  const eyeMat = S.material(P.danger);
+  eyeMat.emissive = new THREE.Color(P.danger);
+  eyeMat.emissiveIntensity = 1.6;
   const sacMat = S.material(P.danger);
   sacMat.emissive = new THREE.Color(P.danger);
   sacMat.emissiveIntensity = 0.3;
@@ -545,46 +520,28 @@ function makeWidow(S, M) {
   const body = new THREE.Group();
   group.add(body);
 
-  const thorax = new THREE.Mesh(new THREE.SphereGeometry(0.5, seg(14), seg(10)), shellMat);
-  thorax.scale.set(1, 0.7, 1.1);
-  thorax.position.set(0, 0.85, 0.35);
   const abdomen = new THREE.Group();
   abdomen.position.set(0, 1.0, -0.45);
-  const abd = new THREE.Mesh(new THREE.SphereGeometry(0.72, seg(16), seg(12)), shellMat);
-  abd.scale.set(1, 0.85, 1.15);
-  abd.position.z = -0.35;
-  // The sac: underside glow that faces the archer when she rears to fire.
-  const sac = new THREE.Mesh(new THREE.SphereGeometry(0.36, seg(12), seg(8)), sacMat);
-  sac.position.set(0, -0.35, -0.25);
-  sac.scale.set(1, 0.6, 1.2);
-  abdomen.add(abd, sac);
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2;
-    const th = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.38, seg(5)), thornMat);
-    th.position.set(Math.cos(a) * 0.5, 0.35 + Math.sin(a * 2) * 0.1, -0.35 + Math.sin(a) * 0.55);
-    th.lookAt(th.position.clone().multiplyScalar(2).add(new THREE.Vector3(0, 0.5, -0.35)));
-    th.rotateX(Math.PI / 2);
-    abdomen.add(th);
-  }
+  // The sac: a glowing bulb on the tip of the abdomen. It lifts into view and
+  // brightens when she rears to fire. (It used to sit inside the abdomen, unseen.)
+  const sac = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), sacMat);
+  sac.position.set(0, -0.12, -1.13);
+  sac.scale.set(1, 0.85, 0.8);
+  abdomen.add(new THREE.Mesh(look.abdomen, shellMat), sac);
   const head = new THREE.Group();
   head.position.set(0, 0.8, 0.85);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.28, seg(12), seg(8)), shellMat);
-  head.add(skull);
-  for (let i = 0; i < 4; i++) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, seg(6), seg(5)), M(P.danger));
-    eye.position.set((i % 2 ? 1 : -1) * (0.08 + (i > 1 ? 0.1 : 0)), 0.1 + (i > 1 ? -0.04 : 0.04), 0.24);
-    head.add(eye);
-  }
+  const eyes = new THREE.Mesh(look.eyes, eyeMat);
+  head.add(new THREE.Mesh(look.skull, shellMat), eyes);
   const fangs = [];
   for (const sx of [-1, 1]) {
-    const f = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.25, seg(5)), M(P.mushStem));
-    f.position.set(sx * 0.1, -0.18, 0.2);
+    const f = new THREE.Mesh(look.fang, M(P.mushStem));
+    f.position.set(sx * 0.11, -0.2, 0.2);
     f.rotation.x = Math.PI;
     head.add(f);
     fangs.push(f);
   }
-  body.add(thorax, abdomen, head);
-  // Eight jointed legs.
+  body.add(new THREE.Mesh(look.front, shellMat), abdomen, head);
+  // Eight fat legs, one shared shape.
   const legs = [];
   for (let i = 0; i < 8; i++) {
     const sx = i < 4 ? -1 : 1;
@@ -592,17 +549,13 @@ function makeWidow(S, M) {
     const hip = new THREE.Group();
     hip.position.set(sx * 0.35, 0.85, 0.6 - k * 0.32);
     hip.rotation.y = sx * (Math.PI / 2) + sx * (k - 1.5) * -0.35;
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.8, seg(5)), shellMat);
-    upper.rotation.x = Math.PI / 2 - 0.7;
-    upper.position.set(0, 0.25, 0.3);
-    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.02, 1.1, seg(5)), shellMat);
-    lower.rotation.x = -0.45;
-    lower.position.set(0, 0.05, 0.85);
-    hip.add(upper, lower);
+    hip.add(new THREE.Mesh(look.leg, shellMat));
     body.add(hip);
     legs.push(hip);
   }
   shadow(group);
+  eyes.castShadow = false;
+  sac.castShadow = false;
 
   const biteMat = new THREE.MeshBasicMaterial({ color: P.danger, transparent: true, opacity: 0, depthWrite: false, fog: false });
   const biteDecal = new THREE.Mesh(new THREE.PlaneGeometry(1.4, BRIAR.biteDist + 0.8), biteMat);
@@ -729,56 +682,39 @@ function makeWidow(S, M) {
 // ---------------------------------------------------------------------------
 function makeIronbark(S, M) {
   const P = S.palette;
-  const seg = segFor(S);
   const type = { ...GUARDIAN_TYPES.ironbark };
-  const bark = S.material(P.wood);
-  bark.emissive = new THREE.Color(0xffffff);
-  bark.emissiveIntensity = 0;
-  const armorMat = S.material(P.rock);
-  armorMat.emissive = new THREE.Color(0xffffff);
-  armorMat.emissiveIntensity = 0;
-  const leaf = S.material(P.leaf);
-  leaf.emissive = new THREE.Color(0xffffff);
-  leaf.emissiveIntensity = 0;
+  // Looks come from creature-parts.js: one painted mesh per moving piece. The
+  // bark shield keeps its own material: it flashes alone when it deflects a shot.
+  const look = ironbarkLook(S);
+  const bark = creatureMaterial(S);
+  const leaf = bark;
+  const armorMat = creatureMaterial(S);
+  const eyeMat = S.material(P.danger);
+  eyeMat.emissive = new THREE.Color(P.danger);
+  eyeMat.emissiveIntensity = 1.6;
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
 
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.0, 2.4, seg(10)), bark);
-  trunk.position.y = 1.6;
+  const trunk = new THREE.Mesh(look.trunk, bark);
   const crown = new THREE.Group();
   crown.position.y = 3.0;
-  for (const [x, y, z, r] of [[0, 0.4, 0, 1.0], [-0.7, 0.1, 0.2, 0.7], [0.7, 0.15, -0.1, 0.75], [0, 0.2, -0.6, 0.7]]) {
-    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, S.detail > 1 ? 1 : 0), leaf);
-    b.position.set(x, y, z);
-    crown.add(b);
-  }
-  // Iron-grey bark plates on the front: the armor.
+  crown.add(new THREE.Mesh(look.crown, leaf));
+  // Iron-grey bark shield on the front: the armor.
   const armor = new THREE.Group();
-  for (let i = 0; i < 5; i++) {
-    const a = -0.9 + i * 0.45;
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.9, 0.18), armorMat);
-    plate.position.set(Math.sin(a) * 0.92, 1.2 + (i % 2) * 0.55, Math.cos(a) * 0.92);
-    plate.rotation.y = a;
-    armor.add(plate);
-  }
+  armor.add(new THREE.Mesh(look.armor, armorMat));
   // Heartwood: glowing core in the back.
   const coreMat = S.material('#ffd36b');
   coreMat.emissive = new THREE.Color('#ffd36b');
   coreMat.emissiveIntensity = 1.2;
   const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, S.detail > 1 ? 1 : 0), coreMat);
   core.position.set(0, 1.7, -0.85);
-  // Arms: two heavy branches.
+  // Arms: two heavy branches with round fists.
   const arms = [];
   for (const sx of [-1, 1]) {
     const pivot = new THREE.Group();
     pivot.position.set(sx * 0.85, 2.3, 0);
-    const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 2.0, seg(7)), bark);
-    limb.position.y = -0.9;
-    const claw = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, seg(6)), bark);
-    claw.position.y = -2.0;
-    claw.rotation.x = Math.PI;
-    pivot.add(limb, claw);
+    pivot.add(new THREE.Mesh(look.arm, bark));
     pivot.rotation.z = sx * 0.35;
     body.add(pivot);
     arms.push(pivot);
@@ -786,18 +722,15 @@ function makeIronbark(S, M) {
   // Root feet.
   const feet = [];
   for (const sx of [-1, 1]) {
-    const f = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 0.5, seg(7)), bark);
+    const f = new THREE.Mesh(look.foot, bark);
     f.position.set(sx * 0.5, 0.25, 0);
     body.add(f);
     feet.push(f);
   }
-  for (const sx of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, seg(8), seg(6)), M(P.danger));
-    eye.position.set(sx * 0.25, 2.45, 0.66);
-    body.add(eye);
-  }
-  body.add(trunk, crown, armor, core);
+  const eyes = new THREE.Mesh(look.eyes, eyeMat);
+  body.add(trunk, crown, armor, core, eyes);
   shadow(group);
+  eyes.castShadow = false;
 
   const dMat = new THREE.MeshBasicMaterial({ color: P.danger, transparent: true, opacity: 0, depthWrite: false, fog: false });
   const cone = new THREE.Mesh(new THREE.CircleGeometry(IRONBARK.sweepR, 40, Math.PI / 2 - IRONBARK.sweepArc / 2, IRONBARK.sweepArc), dMat);
