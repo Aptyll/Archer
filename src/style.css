@@ -309,3 +309,18 @@ body.nohud #hud { display: none; }
 #lab button { flex: 1; font: inherit; font-size: 12px; padding: 5px 6px; color: inherit; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 5px; cursor: pointer; }
 #lab kbd { float: right; opacity: 0.7; }
 .floater.skewer { font-size: 26px; letter-spacing: 0.04em; text-transform: uppercase; }
+
+/* Guardian bar: top center, only while a named guardian lives. */
+.guardian-bar {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  width: min(520px, 46vw); padding: 8px 12px 10px; text-align: center;
+  background: var(--panel); border: 1px solid var(--edge); border-radius: 6px;
+  transition: opacity 0.25s, transform 0.25s;
+}
+.guardian-bar.hidden { opacity: 0; transform: translate(-50%, -8px); }
+.guardian-bar .gb-name { font-weight: 700; font-size: 18px; letter-spacing: 0.06em; text-transform: uppercase; }
+.guardian-bar .gb-title { font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); margin: 2px 0 6px; }
+.guardian-bar .gb-track { position: relative; height: 10px; background: rgba(0, 0, 0, 0.5); border: 1px solid var(--edge-hi); border-radius: 2px; overflow: hidden; }
+.guardian-bar .gb-lag, .guardian-bar .gb-fill { position: absolute; left: 0; top: 0; bottom: 0; }
+.guardian-bar .gb-lag { background: var(--gold); opacity: 0.7; }
+.guardian-bar .gb-fill { background: linear-gradient(#f2f0ea, #cfc8ba); }

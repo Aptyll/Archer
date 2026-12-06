@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { segFor } from './styles.js';
 import { createSlime, updateSlime, SLIME_TYPES } from './slime.js';
 import { createBeast, BEAST_TYPES } from './beasts.js';
+import { createGuardian, GUARDIAN_TYPES } from './guardians.js';
 import { lungeStep } from './lab.js';
 
 // The forest's trial creatures. Every enemy shares one shape:
@@ -10,6 +11,7 @@ import { lungeStep } from './lab.js';
 export const ENEMY_TYPES = {
   ...SLIME_TYPES,
   ...BEAST_TYPES,
+  ...GUARDIAN_TYPES,
   golem: { r: 0.95, hp: 10, speed: 1.55, color: 'rock', score: 80, kbResist: 4, contact: 20, label: 'Mossy golem' },
   spitter: { r: 0.6, hp: 3, speed: 0, color: 'spitter', score: 40, kbResist: 999, contact: 10, label: 'Thorn spitter' },
 };
@@ -346,6 +348,7 @@ export function createEnemy(S, M, typeId) {
   if (typeId === 'golem') return makeGolem(S, M);
   if (typeId === 'spitter') return makeSpitter(S, M);
   if (BEAST_TYPES[typeId]) return createBeast(S, M, typeId);
+  if (GUARDIAN_TYPES[typeId]) return createGuardian(S, M, typeId);
   return makeSlime(S, M, typeId);
 }
 
