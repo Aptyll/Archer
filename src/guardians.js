@@ -8,7 +8,23 @@ import { createSlime } from './slime.js';
 
 export const GUARDIAN_TYPES = {
   gloop: { r: 1.55, hp: 40, speed: 0, color: 'slime', score: 400, kbResist: 25, contact: 20, label: 'Mother Gloop' },
+  widow: { r: 1.1, hp: 45, speed: 3.4, color: 'spitter', score: 600, kbResist: 8, contact: 15, label: 'Briar Widow' },
   mossback: { r: 1.5, hp: 55, speed: 1.1, color: 'rock', score: 500, kbResist: 40, contact: 20, label: 'Old Mossback' },
+};
+
+export const BRIAR = {
+  keep: 7.5, // preferred distance from the archer
+  volleyWind: 0.55, // rears up, sac exposed (double damage)
+  volleyShots: 5,
+  volleySpread: 0.22, // radians between thorns
+  volleys: 2, // volleys per rear-up
+  volleyGap: 0.28,
+  biteRange: 3.2,
+  biteWind: 0.4,
+  biteDist: 4.2,
+  biteTime: 0.2,
+  biteDamage: 25,
+  cooldown: 1.5,
 };
 
 export const MOSSBACK = {
@@ -481,6 +497,202 @@ function makeMossback(S, M) {
   return e;
 }
 
+// ---------------------------------------------------------------------------
+// Briar Widow: a thorned spider that keeps its distance, strafing. It rears up
+// to fire thorn fans (its glowing sac is exposed: double damage) and bites
+// anyone who gets close. Pressure from range, punish window on the rear-up.
+// ---------------------------------------------------------------------------
+function makeWidow(S, M) {
+  const P = S.palette;
+  const seg = segFor(S);
+  const type = { ...GUARDIAN_TYPES.widow };
+  const shellMat = S.material(P.spitterLip);
+  shellMat.emissive = new THREE.Color(0xffffff);
+  shellMat.emissiveIntensity = 0;
+  const thornMat = S.material(P.leaf);
+  thornMat.emissive = new THREE.Color(0xffffff);
+  thornMat.emissiveIntensity = 0;
+  const sacMat = S.material(P.danger);
+  sacMat.emissive = new THREE.Color(P.danger);
+  sacMat.emissiveIntensity = 0.3;
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+
+  const thorax = new THREE.Mesh(new THREE.SphereGeometry(0.5, seg(14), seg(10)), shellMat);
+  thorax.scale.set(1, 0.7, 1.1);
+  thorax.position.set(0, 0.85, 0.35);
+  const abdomen = new THREE.Group();
+  abdomen.position.set(0, 1.0, -0.45);
+  const abd = new THREE.Mesh(new THREE.SphereGeometry(0.72, seg(16), seg(12)), shellMat);
+  abd.scale.set(1, 0.85, 1.15);
+  abd.position.z = -0.35;
+  // The sac: underside glow that faces the archer when she rears to fire.
+  const sac = new THREE.Mesh(new THREE.SphereGeometry(0.36, seg(12), seg(8)), sacMat);
+  sac.position.set(0, -0.35, -0.25);
+  sac.scale.set(1, 0.6, 1.2);
+  abdomen.add(abd, sac);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    const th = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.38, seg(5)), thornMat);
+    th.position.set(Math.cos(a) * 0.5, 0.35 + Math.sin(a * 2) * 0.1, -0.35 + Math.sin(a) * 0.55);
+    th.lookAt(th.position.clone().multiplyScalar(2).add(new THREE.Vector3(0, 0.5, -0.35)));
+    th.rotateX(Math.PI / 2);
+    abdomen.add(th);
+  }
+  const head = new THREE.Group();
+  head.position.set(0, 0.8, 0.85);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.28, seg(12), seg(8)), shellMat);
+  head.add(skull);
+  for (let i = 0; i < 4; i++) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, seg(6), seg(5)), M(P.danger));
+    eye.position.set((i % 2 ? 1 : -1) * (0.08 + (i > 1 ? 0.1 : 0)), 0.1 + (i > 1 ? -0.04 : 0.04), 0.24);
+    head.add(eye);
+  }
+  const fangs = [];
+  for (const sx of [-1, 1]) {
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.25, seg(5)), M(P.mushStem));
+    f.position.set(sx * 0.1, -0.18, 0.2);
+    f.rotation.x = Math.PI;
+    head.add(f);
+    fangs.push(f);
+  }
+  body.add(thorax, abdomen, head);
+  // Eight jointed legs.
+  const legs = [];
+  for (let i = 0; i < 8; i++) {
+    const sx = i < 4 ? -1 : 1;
+    const k = i % 4;
+    const hip = new THREE.Group();
+    hip.position.set(sx * 0.35, 0.85, 0.6 - k * 0.32);
+    hip.rotation.y = sx * (Math.PI / 2) + sx * (k - 1.5) * -0.35;
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.8, seg(5)), shellMat);
+    upper.rotation.x = Math.PI / 2 - 0.7;
+    upper.position.set(0, 0.25, 0.3);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.02, 1.1, seg(5)), shellMat);
+    lower.rotation.x = -0.45;
+    lower.position.set(0, 0.05, 0.85);
+    hip.add(upper, lower);
+    body.add(hip);
+    legs.push(hip);
+  }
+  shadow(group);
+
+  const biteMat = new THREE.MeshBasicMaterial({ color: P.danger, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const biteDecal = new THREE.Mesh(new THREE.PlaneGeometry(1.4, BRIAR.biteDist + 0.8), biteMat);
+  biteDecal.rotation.x = -Math.PI / 2;
+  biteDecal.position.set(0, 0.05, 0.6 + (BRIAR.biteDist + 0.8) / 2);
+  biteDecal.layers.set(1);
+  biteDecal.renderOrder = 4;
+  group.add(biteDecal);
+
+  const e = {
+    group, body, mats: [shellMat, thornMat], type, typeId: 'widow', r: type.r, hp: type.hp,
+    pos: group.position, kb: new THREE.Vector3(), flash: 0, spawn: 0, dead: false, yaw: 0,
+    state: 'skitter', t: 0, cd: 1.2, strafe: Math.random() < 0.5 ? 1 : -1, walk: 0, shots: 0,
+    guardian: { name: 'Briar Widow', title: 'She weaves the thorns' },
+  };
+  e.weakNow = () => e.state === 'rear';
+  e.barHeight = () => 2.1;
+  e.canHurt = () => e.spawn >= 1;
+  e.hurtbox = () => ({ r: 1.0, y0: 0, y1: 1.6 });
+
+  e.update = (dt, ctx) => {
+    e.spawn = Math.min(1, e.spawn + dt * 1.4);
+    e.t += dt;
+    const pl = ctx.player.pos;
+    const dx = pl.x - e.pos.x;
+    const dz = pl.z - e.pos.z;
+    const dist = Math.hypot(dx, dz) || 1e-6;
+    const want = Math.atan2(dx, dz);
+    let gait = 0;
+    let rearK = 0;
+    type.contact = 15;
+    if (e.spawn >= 1) e.cd -= dt;
+
+    if (e.state === 'skitter') {
+      // Hold range and circle: push in or out toward the keep distance, plus strafe.
+      const radial = THREE.MathUtils.clamp((dist - BRIAR.keep) / 3, -1, 1);
+      let mx = (dx / dist) * radial + (-dz / dist) * e.strafe * 0.85;
+      let mz = (dz / dist) * radial + (dx / dist) * e.strafe * 0.85;
+      const ml = Math.hypot(mx, mz) || 1;
+      mx /= ml;
+      mz /= ml;
+      const sp = e.spawn >= 1 ? type.speed : 0;
+      e.pos.x += mx * sp * dt;
+      e.pos.z += mz * sp * dt;
+      if (Math.hypot(e.pos.x, e.pos.z) > ctx.playR - type.r - 0.5) e.strafe *= -1;
+      gait = sp > 0 ? 1 : 0;
+      e.yaw += Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw)) * Math.min(1, dt * 8);
+      if (e.cd <= 0) {
+        e.state = dist < BRIAR.biteRange ? 'bite-wind' : 'rear';
+        e.t = 0;
+        e.shots = 0;
+        if (Math.random() < 0.4) e.strafe *= -1;
+      }
+    } else if (e.state === 'rear') {
+      rearK = Math.min(1, e.t / BRIAR.volleyWind);
+      e.yaw += Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw)) * Math.min(1, dt * 6);
+      sacMat.emissiveIntensity = 0.5 + rearK * 1.8;
+      const fireAt = BRIAR.volleyWind + e.shots * BRIAR.volleyGap;
+      if (e.t >= fireAt && e.shots < BRIAR.volleys) {
+        e.shots++;
+        const from = new THREE.Vector3(e.pos.x, 1.0, e.pos.z).addScaledVector(new THREE.Vector3(Math.sin(e.yaw), 0, Math.cos(e.yaw)), 0.9);
+        // Second volley is offset by half a gap so standing still between thorns fails.
+        const off = e.shots % 2 ? 0 : BRIAR.volleySpread / 2;
+        for (let i = 0; i < BRIAR.volleyShots; i++) {
+          const a = want + off + (i - (BRIAR.volleyShots - 1) / 2) * BRIAR.volleySpread;
+          ctx.spawnThorn(from.clone(), new THREE.Vector3(Math.sin(a), 0, Math.cos(a)));
+        }
+        ctx.onVolley?.(e);
+      }
+      if (e.shots >= BRIAR.volleys && e.t >= fireAt + 0.35) {
+        e.state = 'skitter';
+        e.cd = BRIAR.cooldown;
+      }
+    } else if (e.state === 'bite-wind') {
+      const k = Math.min(1, e.t / BRIAR.biteWind);
+      biteMat.opacity = 0.15 + k * 0.35;
+      for (const [i, f] of fangs.entries()) f.rotation.z = (i ? 1 : -1) * k * 0.6;
+      if (e.t < BRIAR.biteWind * 0.6) e.yaw += Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw)) * Math.min(1, dt * 10);
+      if (e.t >= BRIAR.biteWind) {
+        e.state = 'bite';
+        e.t = 0;
+      }
+    } else if (e.state === 'bite') {
+      type.contact = BRIAR.biteDamage;
+      const sp = BRIAR.biteDist / BRIAR.biteTime;
+      e.pos.x += Math.sin(e.yaw) * sp * dt;
+      e.pos.z += Math.cos(e.yaw) * sp * dt;
+      gait = 2;
+      if (e.t >= BRIAR.biteTime) {
+        biteMat.opacity = 0;
+        for (const f of fangs) f.rotation.z = 0;
+        e.state = 'skitter';
+        e.cd = BRIAR.cooldown * 0.8;
+      }
+    }
+    if (e.state !== 'rear') sacMat.emissiveIntensity = Math.max(0.3, sacMat.emissiveIntensity - dt * 4);
+
+    e.pos.addScaledVector(e.kb, dt);
+    e.kb.multiplyScalar(Math.pow(0.002, dt));
+    group.rotation.y = e.yaw;
+    e.walk += dt * 16 * gait;
+    for (const [i, l] of legs.entries()) {
+      l.rotation.x = Math.sin(e.walk + (i % 2) * Math.PI + (i < 4 ? 0 : Math.PI / 2)) * 0.25 * Math.min(1, gait) - rearK * (i % 4 < 2 ? 0.5 : 0);
+    }
+    // Rear up: front lifts, abdomen swings under to aim the sac.
+    body.rotation.x = -rearK * 0.5;
+    body.position.y = rearK * 0.3 + Math.abs(Math.sin(e.walk)) * 0.03;
+    abdomen.rotation.x = rearK * 0.9;
+    body.scale.setScalar(1 - Math.pow(1 - e.spawn, 3));
+    e.flash = Math.max(0, e.flash - dt * 6);
+    shellMat.emissiveIntensity = e.flash * 0.9;
+    thornMat.emissiveIntensity = e.flash * 0.9;
+  };
+  return e;
+}
+
 function distToSeg(px, pz, ax, az, bx, bz) {
   const dx = bx - ax;
   const dz = bz - az;
@@ -501,6 +713,7 @@ function shadow(g) {
 export function createGuardian(S, M, typeId) {
   if (typeId === 'gloop') return makeGloop(S, M);
   if (typeId === 'mossback') return makeMossback(S, M);
+  if (typeId === 'widow') return makeWidow(S, M);
   return null;
 }
 
