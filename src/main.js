@@ -1246,6 +1246,7 @@ const enemyCtx = {
   player, fx, P, spawnThorn, onSlam: golemSlam, colliders: world.colliders, playR: PLAY_R,
   lungers: { n: 0, max: 2 },
   slamAt,
+  hurtPlayer: (amount, from, by) => damagePlayer(amount, from, by),
   spawnAdd: (typeId, x, z) => spawnEnemy(typeId, x, z),
   onBoarCharge: () => sfx.roll(),
   onBoarRam: (e) => {

@@ -25,6 +25,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # Gate: a build that fails the smoke check is not deployed, so the last good
+      # build stays live.
+      - name: Install the browser for the smoke check
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps --only-shell chromium
+      - name: Smoke check
+        run: node tools/smoke.mjs
+      - name: Mechanic checks
+        run: node tools/mechanics.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
