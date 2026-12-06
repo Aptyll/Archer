@@ -50,6 +50,15 @@ const TUNE = {
   rollBuffer: 0.15,
   rollEndLag: 0.06,
   rollKeepsDraw: false,
+  // Slide (hold Shift): keeps momentum, no draw slowdown, no i-frames.
+  slideBoost: 1.15, // entry speed is at least topSpeed * this
+  slideMaxSpeed: 10, // cap, mostly for slides out of a roll (roll speed is 12)
+  slideMinSpeed: 2.5, // need at least this much speed to start
+  slideFriction: 0.9, // exponential decay rate per second
+  slideEndSpeed: 2.4, // slide ends below this speed
+  slideMaxTime: 0.9,
+  slideSteerK: 2.5, // how fast the slide direction bends toward held keys
+  slideCooldown: 0.35,
   camFollowK: 8,
   camLook: 0.15,
   camLookFull: 0.25,
@@ -168,7 +177,8 @@ const player = {
   drawAge: 0,
   speedMul: 1,
   ghostT: 0,
-  nockT: 0,
+  slideT: -1,
+  slideCd: 0,
   bar: new HpBar(scene, { width: 1.15, height: 0.11, color: '#7be36b', sub: '#bff8ff' }),
 };
 
@@ -208,14 +218,19 @@ const keys = new Set();
 const mouse = new THREE.Vector2(0, -0.3);
 let mouseDown = false;
 let dashBufferT = 0;
+let slideBufferT = 0;
 const lastPress = {};
 let pressCounter = 0;
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (!keys.has(k)) lastPress[k] = ++pressCounter;
   keys.add(k);
-  if (k === ' ' || k === 'shift') {
+  if (k === ' ') {
     if (!e.repeat) dashBufferT = TUNE.rollBuffer;
+    e.preventDefault();
+  }
+  if (k === 'shift') {
+    if (!e.repeat) slideBufferT = TUNE.rollBuffer;
     e.preventDefault();
   }
   if (k === '`') toggleGui();
@@ -307,13 +322,14 @@ function restart() {
   Object.assign(player, {
     hp: TUNE.maxHp, drawing: false, draw: 0, fullFlash: false, invuln: 0, stepT: 0, dashCd: 0,
     rollAge: -1, rollEase: 0, endLag: 0, hurtT: 0, deadT: -1, releaseQueued: false, recoverT: 1, drawAge: 0, speedMul: 1,
-    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false, nockT: 0,
+    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false, slideT: -1, slideCd: 0,
   });
   player.bar.set(1);
   archer.root.visible = true;
   archer.setDraw(0, false);
   mouseDown = false;
   dashBufferT = 0;
+  slideBufferT = 0;
 
   Object.assign(state, {
     score: 0, wave: 0, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
@@ -321,6 +337,7 @@ function restart() {
     phase: 'intermission', phaseT: 1.2, waveT: 0, killedBy: '', toSpawn: 0, spawnT: 0,
     over: false, paused: false, hitStop: 0, shake: 0,
   });
+  player.nockT = 0;
   flow.reset();
   document.getElementById('gameover').classList.add('hidden');
   camTarget.copy(player.pos);
@@ -385,6 +402,7 @@ async function toggleGui() {
   f('Locomotion', [['topSpeed', 2, 12, 0.1], ['accelK', 1, 60, 1], ['decelK', 1, 60, 1], ['reverseK', 1, 80, 1], ['turnMoveK', 1, 60, 1], ['turnAimK', 1, 60, 1]]);
   f('Bow', [['drawTime', 0.2, 2, 0.05], ['drawSlow', 0.1, 1, 0.01], ['drawSlowFull', 0.1, 1, 0.01], ['drawSlowIn', 0, 0.5, 0.01], ['releaseRecover', 0, 0.6, 0.01], ['releaseNudge', 0, 2, 0.05]]);
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01]]).add(TUNE, 'rollKeepsDraw');
+  f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
 }
@@ -426,6 +444,7 @@ const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -ARROW.height);
 const aimPoint = new THREE.Vector3();
 const aimDir = new THREE.Vector3(0, 0, 1);
 const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector3();
 
 function collideCircle(pos, r) {
   let hitCover = false;
@@ -776,6 +795,22 @@ function fireArrow() {
 }
 
 const rolling = () => player.rollAge >= 0;
+const sliding = () => player.slideT >= 0;
+function startSlide(dir, speed) {
+  player.slideT = 0;
+  const v = Math.min(TUNE.slideMaxSpeed, Math.max(speed, TUNE.topSpeed * TUNE.slideBoost));
+  player.vel.copy(dir).setY(0).normalize().multiplyScalar(v);
+  fx.burst(tmp.set(player.pos.x, 0.12, player.pos.z), P.dust, 8, { speed: 2.4, up: 1.2, size: 0.13, life: 0.45 });
+  sfx.slide();
+  flow.onSlide?.();
+}
+function endSlide() {
+  player.slideT = -1;
+  player.slideCd = TUNE.slideCooldown;
+  // Hand off to normal movement without the draw slowdown snapping in.
+  player.speedMul = 1;
+  player.recoverT = 1;
+}
 const rollIframes = () => rolling() && player.rollAge >= TUNE.rollIframeStart && player.rollAge <= TUNE.rollIframeEnd;
 const easeOutQuad = (x) => 1 - (1 - x) * (1 - x);
 
@@ -807,6 +842,7 @@ function updatePlayer(dt) {
     player.rollEase = 0;
     player.dashCd = TUNE.rollCooldown;
     flow.onRoll();
+    player.slideT = -1;
     // No movement key held: roll toward the cursor.
     player.rollDir.copy(move.lengthSq() > 0 ? move : aimDir);
     player.drawBuffered = mouseDown;
@@ -819,7 +855,29 @@ function updatePlayer(dt) {
     sfx.roll();
   }
 
-  if (rolling()) {
+  // ---- Slide: buffered press, needs some speed, held to keep going. ----
+  player.slideCd = Math.max(0, player.slideCd - dt);
+  slideBufferT = Math.max(0, slideBufferT - dt);
+  const hspd = Math.hypot(player.vel.x, player.vel.z);
+  if (slideBufferT > 0 && !rolling() && !sliding() && player.slideCd <= 0 && player.deadT < 0 && !state.over && hspd >= TUNE.slideMinSpeed) {
+    slideBufferT = 0;
+    startSlide(tmp.set(player.vel.x, 0, player.vel.z).divideScalar(hspd), hspd);
+  }
+
+  if (sliding()) {
+    player.slideT += dt;
+    const v = Math.hypot(player.vel.x, player.vel.z) * Math.exp(-TUNE.slideFriction * dt);
+    const dir = tmp.set(player.vel.x, 0, player.vel.z).normalize();
+    if (move.lengthSq() > 0) dir.lerp(move, expK(TUNE.slideSteerK, dt)).normalize();
+    player.vel.copy(dir).multiplyScalar(v);
+    player.pos.addScaledVector(player.vel, dt);
+    player.stepT -= dt;
+    if (player.stepT <= 0) {
+      player.stepT = 0.05;
+      fx.burst(tmp.set(player.pos.x, 0.06, player.pos.z), P.dust, 2, { speed: 1.2, up: 0.7, size: 0.11, life: 0.45 });
+    }
+    if (!keys.has('shift') || v < TUNE.slideEndSpeed || player.slideT >= TUNE.slideMaxTime || state.over) endSlide();
+  } else if (rolling()) {
     player.rollAge = Math.min(TUNE.rollTime, player.rollAge + dt);
     const k = player.rollAge / TUNE.rollTime;
     const e = easeOutQuad(k);
@@ -834,7 +892,14 @@ function updatePlayer(dt) {
     if (k >= 1) {
       player.rollAge = -1;
       player.endLag = TUNE.rollEndLag;
-      player.vel.copy(move).multiplyScalar(TUNE.topSpeed * 0.8);
+      if ((slideBufferT > 0 || keys.has('shift')) && player.slideCd <= 0) {
+        // Roll into slide: carry the roll's speed instead of braking.
+        slideBufferT = 0;
+        player.endLag = 0;
+        startSlide(player.rollDir, TUNE.rollDist / TUNE.rollTime);
+      } else {
+        player.vel.copy(move).multiplyScalar(TUNE.topSpeed * 0.8);
+      }
       fx.burst(tmp.set(player.pos.x, 0.1, player.pos.z), P.dust, 6, { speed: 2, up: 1.2, size: 0.12, life: 0.4 });
       if (player.releaseQueued) {
         player.releaseQueued = false;
@@ -866,7 +931,10 @@ function updatePlayer(dt) {
     player.vel.z += (target.z - player.vel.z) * a;
     player.pos.addScaledVector(player.vel, dt);
   }
-  collideCircle(player.pos, TUNE.playerR);
+  if (collideCircle(player.pos, TUNE.playerR) && sliding()) {
+    player.vel.multiplyScalar(0.5);
+    endSlide();
+  }
 
   // ---- Facing: toward movement normally, toward the cursor while drawing. ----
   let wantDir = null;
@@ -877,6 +945,9 @@ function updatePlayer(dt) {
   } else if (player.drawing) {
     wantDir = aimDir;
     turnK = TUNE.turnAimK;
+  } else if (sliding()) {
+    wantDir = tmp2.set(player.vel.x, 0, player.vel.z);
+    turnK = 20;
   } else if (move.lengthSq() > 0 && player.deadT < 0) {
     wantDir = move;
   }
@@ -889,7 +960,7 @@ function updatePlayer(dt) {
 
   // ---- Bow draw ----
   // A draw pressed in the last 0.1 s of a roll is buffered and starts as the roll ends.
-  player.nockT = Math.max(0, player.nockT - dt);
+  player.nockT = Math.max(0, (player.nockT || 0) - dt);
   const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw) && !(LAB.nock && player.nockT > 0);
   if (mouseDown && canDraw) {
     if (!player.drawing) {
@@ -946,12 +1017,13 @@ function updatePlayer(dt) {
     vel: player.vel,
     drawing: player.drawing,
     roll: rolling() ? player.rollAge / TUNE.rollTime : -1,
+    slide: sliding(),
     hurt: player.hurtT,
     dead: player.deadT,
     t: state.time,
   });
-  if (stepped) sfx.footstep(Math.min(1, spd / TUNE.topSpeed), player.drawing);
-  if (spd > 1 && !rolling()) {
+  if (stepped && !sliding()) sfx.footstep(Math.min(1, spd / TUNE.topSpeed), player.drawing);
+  if (spd > 1 && !rolling() && !sliding()) {
     player.stepT -= dt;
     if (player.stepT <= 0) {
       player.stepT = 0.28;
@@ -1287,7 +1359,7 @@ if (params.has('test')) {
       aim = [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight, nd];
     }
     const tg = enemies.find((e) => e.practice);
-    return { warmup: flow.holding ? flow.step : -1, target: tg ? tg.hp : null, aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
+    return { pos: [player.pos.x, player.pos.z], speed: Math.hypot(player.vel.x, player.vel.z), sliding: sliding(), warmup: flow.holding ? flow.step : -1, target: tg ? tg.hp : null, aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
   };
 }
 

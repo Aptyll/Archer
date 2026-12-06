@@ -8,7 +8,8 @@ You are an exiled hunter facing the forest's trial in a round glade: survive the
 - **WASD**: move (screen-relative)
 - **Mouse**: aim
 - **Hold left click**: draw the bow. Longer draw means more speed, range and damage. A full draw pierces.
-- **Space** (or Shift): dodge roll. One charge, short cooldown, invulnerable for most of the roll. Rolling cancels a bow draw.
+- **Space**: dodge roll. One charge, short cooldown, invulnerable for most of the roll. Rolling cancels a bow draw.
+- **Shift** (hold): slide. Keeps your momentum, including the speed out of a roll, and lets you draw and shoot at full speed. No invulnerability. Space rolls out of a slide.
 - **Esc**: pause (shows all keybinds)
 - **H**: show hitboxes
 - **1 / 2 / 3**: switch art style (low-poly, toon with outlines, soft pastel)
