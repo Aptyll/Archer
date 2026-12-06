@@ -1,0 +1,66 @@
+# Archer: working notes for every thread
+
+Singleplayer arena-survival archer in three.js and Vite. An exiled hunter survives the
+forest's trial in a round glade. Live at https://aptyll.github.io/Archer/ (deploys on
+every push to `main`).
+
+## Commands
+
+```sh
+npm install
+npm run dev      # local dev server
+npm run build    # production build in dist/
+npm run smoke    # build, boot in a headless browser, bot plays 60 simulated seconds
+```
+
+`npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
+console error, simulation stuck, nothing killable). It runs on every pull request and
+gates the deploy. Run it before every push. It cannot judge feel or frame rate.
+
+## Landing work
+
+- Run `npm run smoke` before you push. A red check on `main` blocks the deploy.
+- Keep changes small and rebase on the latest `main` right before you push. Several
+  threads work in this repository at the same time.
+- `src/main.js` is the shared hot file (loop, input, player, waves, damage, camera).
+  Keep edits there as small as you can. A new system goes in its own module and is
+  wired in with a few lines.
+- Never skip or weaken the smoke check to get green. Fix the game.
+- If you change the `?test=1` hook (`window.__sim`), keep its return fields
+  (`aim, wave, score, hp, enemies, over, kinds`): the smoke check reads them.
+
+## Decisions that bind all work
+
+- Art style is toon with ink outlines. Competitive desktop game: precise mouse and
+  keyboard, tight timings, dense but clean HUD. Not mobile-style.
+- Orange-red is reserved for danger (enemy shots, telegraphs, enemy eyes and cores).
+  Player effects are cool white, cyan and white-gold. Foliage stays in muted cool greens.
+- No em dashes in any text: UI, comments, docs, commit messages.
+- Feel is tuned by Noah in the tuning panel (backquote key). Add new feel values to
+  `TUNE` and the panel instead of hard-coding them.
+
+## Map of the code
+
+| File | What it holds |
+| --- | --- |
+| `src/main.js` | Game loop, input, player, bow draw, waves, damage, camera, test hooks |
+| `src/styles.js` | Art styles: palettes, materials, lighting, post settings |
+| `src/post.js` | Ink outlines, grade, vignette, tone mapping |
+| `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
+| `src/archer.js` | Ranger model and animation |
+| `src/enemies.js`, `src/slime.js` | Slimes, mossy golem, thorn spitter |
+| `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
+| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary |
+| `tools/smoke.mjs` | The smoke check |
+| `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
+
+URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
+`?hud=0` hides the HUD, `?style=toon|lowpoly|pastel` picks the art style.
+
+## Cloud workspace notes
+
+- Playwright and Chromium are preinstalled in Claude cloud sessions. Do not add
+  Playwright to `package.json`; the workflows install it themselves.
+- Asset sites (kenney.nl, opengameart.org, freesound.org) and CDNs are not reachable
+  from the cloud workspace. GitHub and npm are.
+- Headless runs use software rendering, so frame rate measured there means nothing.

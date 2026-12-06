@@ -1,0 +1,33 @@
+name: Check
+
+# Runs the smoke check on every pull request: build the game, boot it in a headless
+# browser, let a bot play 60 simulated seconds, fail on any error.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the browser for the smoke check
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps --only-shell chromium
+      - name: Smoke check
+        run: npm run smoke
