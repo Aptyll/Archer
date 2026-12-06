@@ -9,6 +9,7 @@ import { Sound } from './audio.js';
 const sfx = new Sound();
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
+import { LAB, LAB_TUNE, initLab, toggleLabPanel, packPlan, skewerName, skewerBonus } from './lab.js';
 import { Flow, makeTarget } from './flow.js';
 import { store } from './store.js';
 
@@ -61,6 +62,11 @@ const TUNE = {
   playerR: 0.42, // body size for walls and cover
   playerHurtR: 0.3, // smaller, forgiving hurtbox for damage
 };
+
+// Core-fun lab switches (the L panel, or ?lab=nock,lunge,packs,skewer). Each one
+// is an experiment that can be compared against the current build while playing.
+const LAB_BUILD = import.meta.env && import.meta.env.VITE_LAB === '1';
+initLab(params, LAB_BUILD);
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, camera
@@ -162,6 +168,7 @@ const player = {
   drawAge: 0,
   speedMul: 1,
   ghostT: 0,
+  nockT: 0,
   bar: new HpBar(scene, { width: 1.15, height: 0.11, color: '#7be36b', sub: '#bff8ff' }),
 };
 
@@ -212,6 +219,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
   }
   if (k === '`') toggleGui();
+  if (k === 'l') toggleLabPanel();
   if (k === 'h') debug.hitboxes = !debug.hitboxes;
   if (k === 'm') hud.banner(sfx.toggleMute() ? 'Sound off<small>M to turn it back on</small>' : 'Sound on', 1);
   if (k === 'r' && (state.over || state.paused)) restart();
@@ -299,7 +307,7 @@ function restart() {
   Object.assign(player, {
     hp: TUNE.maxHp, drawing: false, draw: 0, fullFlash: false, invuln: 0, stepT: 0, dashCd: 0,
     rollAge: -1, rollEase: 0, endLag: 0, hurtT: 0, deadT: -1, releaseQueued: false, recoverT: 1, drawAge: 0, speedMul: 1,
-    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false,
+    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false, nockT: 0,
   });
   player.bar.set(1);
   archer.root.visible = true;
@@ -309,7 +317,7 @@ function restart() {
 
   Object.assign(state, {
     score: 0, wave: 0, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
-    focus: 0, focusT: 0, perfects: 0, waveHit: false,
+    focus: 0, focusT: 0, perfects: 0, waveHit: false, bestSkewer: 0, skewers: 0,
     phase: 'intermission', phaseT: 1.2, waveT: 0, killedBy: '', toSpawn: 0, spawnT: 0,
     over: false, paused: false, hitStop: 0, shake: 0,
   });
@@ -478,7 +486,7 @@ function spawnPoint(typeId) {
   return [Math.cos(a) * (PLAY_R - 0.5), Math.sin(a) * (PLAY_R - 0.5)];
 }
 
-function killEnemy(e) {
+function killEnemy(e, arrow) {
   // Score now; the body inflates for a beat and then pops (see updateEnemies).
   e.dying = 0;
   const pts = Math.round(e.type.score * FOCUS_MULT[state.focus]);
@@ -486,6 +494,21 @@ function killEnemy(e) {
   if (!e.practice) state.kills++;
   if (pts) hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), `+${pts}`, 'heal');
   state.hitStop = 0.05;
+  if (e.lunge) e.mat.emissive.set(0xffffff);
+  if (arrow && !e.practice) {
+    arrow.kills = (arrow.kills || 0) + 1;
+    const n = arrow.kills;
+    state.bestSkewer = Math.max(state.bestSkewer || 0, n);
+    if (n === 2) state.skewers = (state.skewers || 0) + 1;
+    if (LAB.skewer && n >= 2) {
+      // One arrow, several kills: the signature moment gets louder with each body.
+      state.score += skewerBonus(n) - skewerBonus(n - 1);
+      hud.floater(new THREE.Vector3(e.pos.x, e.barHeight() + 0.7, e.pos.z), `${skewerName(n)}  +${skewerBonus(n)}`, 'crit skewer');
+      state.hitStop = Math.min(0.16, 0.05 + 0.03 * n);
+      state.shake = Math.max(state.shake, Math.min(0.5, 0.16 + 0.07 * n));
+      fx.burst(tmp.set(e.pos.x, 1, e.pos.z), '#fff1c1', 8 + n * 4, { speed: 4 + n, up: 3, size: 0.1, life: 0.5, gravity: 0 });
+    }
+  }
 }
 
 function popEnemy(e) {
@@ -551,7 +574,7 @@ function hitEnemy(e, arrow) {
   }
   e.bar.set(Math.max(0, e.hp) / e.type.hp);
   tmp.copy(arrow.vel).setY(0).normalize();
-  const kb = arrow.perfect ? 22 : 4 + arrow.power * 8;
+  const kb = arrow.snap ? 0 : arrow.perfect ? 22 : 4 + arrow.power * 8;
   e.kb.addScaledVector(tmp, kb / e.r / (e.type.kbResist || 1));
   if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
   if (e.typeId === 'small' || e.typeId === 'purple') e.bowling = 0.4;
@@ -559,7 +582,7 @@ function hitEnemy(e, arrow) {
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow);
-  if (e.hp <= 0) killEnemy(e);
+  if (e.hp <= 0) killEnemy(e, arrow);
   return 'hit';
 }
 
@@ -730,7 +753,15 @@ function fireArrow() {
   // Spawn on the aim line itself (player center + muzzle), not at the bow mesh,
   // so the arrow travels exactly along the drawn indicator.
   const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
-  arrows.fire(origin, dir, player.draw, perfect);
+  const a = arrows.fire(origin, dir, player.draw, perfect);
+  if (LAB.nock) {
+    player.nockT = LAB_TUNE.nockTime;
+    if (player.draw < 0.5) {
+      // Snap shot: short and soft. Enough to interrupt a lunge, not enough to farm with.
+      a.snap = true;
+      a.range = THREE.MathUtils.lerp(LAB_TUNE.snapRange, LAB_TUNE.snapRangeMax, player.draw / 0.5);
+    }
+  }
   sfx.release(player.draw, perfect);
   state.shots++;
   flow.onShot();
@@ -858,7 +889,8 @@ function updatePlayer(dt) {
 
   // ---- Bow draw ----
   // A draw pressed in the last 0.1 s of a roll is buffered and starts as the roll ends.
-  const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw);
+  player.nockT = Math.max(0, player.nockT - dt);
+  const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw) && !(LAB.nock && player.nockT > 0);
   if (mouseDown && canDraw) {
     if (!player.drawing) {
       player.drawing = true;
@@ -935,8 +967,11 @@ function updatePlayer(dt) {
   indicator.update(dt, state.time, player.pos, player.yaw, player.drawing ? swayedAim() : aimDir, player.draw, ARROW.range(Math.max(player.draw, TUNE.minDraw)), player.drawing);
 }
 
-const enemyCtx = { player, fx, P, spawnThorn, onSlam: golemSlam };
+const enemyCtx = { player, fx, P, spawnThorn, onSlam: golemSlam, lab: LAB, lungers: { n: 0, max: 2 } };
 function updateEnemies(dt) {
+  enemyCtx.lungers.n = 0;
+  for (const e of enemies) if (e.lunge && e.lunge.phase < 2 && !(e.dying >= 0)) enemyCtx.lungers.n++;
+  enemyCtx.lungers.max = 2 + Math.floor(state.wave / 4);
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     if (e.dead) {
@@ -1058,7 +1093,18 @@ function updateWaves(dt) {
   } else {
     state.waveT += dt;
     state.spawnT -= dt;
-    if (state.toSpawn > 0 && state.spawnT <= 0) {
+    if (state.toSpawn > 0 && state.spawnT <= 0 && LAB.packs) {
+      // A pack from one side, then a breath, then another side.
+      const n = Math.min(state.toSpawn, 3 + Math.floor(Math.random() * 3));
+      const spots = packPlan(n, PLAY_R);
+      for (let i = 0; i < n; i++) {
+        const type = pickType(state.wave);
+        const [x, z] = type === 'spitter' ? spawnPoint(type) : spots[i];
+        spawnEnemy(type, x, z);
+      }
+      state.toSpawn -= n;
+      state.spawnT = n * Math.max(0.35, 1.3 - state.wave * 0.08) * 0.85;
+    } else if (state.toSpawn > 0 && state.spawnT <= 0) {
       state.toSpawn--;
       state.spawnT = Math.max(0.35, 1.3 - state.wave * 0.08);
       const type = pickType(state.wave);
@@ -1216,6 +1262,14 @@ function step(dt) {
 
 // Test hook: advance the simulation without rendering (used by tools/playtest.mjs).
 if (params.has('test')) {
+  // Bot harness (tools/bots.mjs): direct access to inputs and state, optional fixed seed.
+  if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
+  if (params.has('wave')) state.wave = +params.get('wave') - 1;
+  window.__g = {
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB,
+    setMouseDown: (v) => (mouseDown = v),
+    roll: () => (dashBufferT = TUNE.rollBuffer),
+  };
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
