@@ -296,3 +296,15 @@ body:not(.dev) .fps, body:not(.dev) #styles, body:not(.dev) .devonly { display: 
 body.shot #warmup, body.shot #hint { display: none; }
 body.shot #styles, body.shot #help, body.shot #gameover, body.shot #reticle, body.shot .fps { display: none; }
 body.nohud #hud { display: none; }
+
+/* Core-fun lab panel (L) */
+#lab { position: fixed; left: 14px; top: 50%; transform: translateY(-50%); z-index: 50; width: 270px; padding: 10px 12px; background: rgba(18, 22, 20, 0.88); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; color: #e9efe6; font: 500 13px/1.25 'Barlow Semi Condensed', system-ui, sans-serif; cursor: default; pointer-events: auto; }
+#lab.hidden { display: none; }
+#lab .lab-h { font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; font-size: 12px; margin-bottom: 6px; color: #bff8ff; }
+#lab label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; cursor: pointer; }
+#lab label b { display: block; font-weight: 600; }
+#lab label small { display: block; opacity: 0.65; font-size: 11.5px; }
+#lab .lab-row { display: flex; gap: 6px; margin-top: 6px; }
+#lab button { flex: 1; font: inherit; font-size: 12px; padding: 5px 6px; color: inherit; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 5px; cursor: pointer; }
+#lab kbd { float: right; opacity: 0.7; }
+.floater.skewer { font-size: 26px; letter-spacing: 0.04em; text-transform: uppercase; }
