@@ -1250,6 +1250,8 @@ const enemyCtx = {
   lungers: { n: 0, max: 2 },
   slamAt,
   hurtPlayer: (amount, from, by) => damagePlayer(amount, from, by),
+  banner: (html, t) => hud.banner(html, t),
+  onSweep: () => sfx.slam(),
   spawnAdd: (typeId, x, z) => spawnEnemy(typeId, x, z),
   onBoarCharge: () => sfx.roll(),
   onBoarRam: (e) => {
