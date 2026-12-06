@@ -7,7 +7,11 @@
 // What it catches: the page not loading, any uncaught error or console error, the
 // simulation not advancing, a session where nothing can be killed, and a restart
 // that does not bring the game back. The bot is a weak player on purpose: when it
-// dies it restarts in place and keeps going. It says nothing
+// dies it restarts in place and keeps going.
+//
+// What it does NOT catch: a broken rule in a game that still runs. For example, with
+// arrows dealing zero damage the bot still scores through slime bowling, so this
+// check passes. Rules are the job of tools/mechanics.mjs, which runs beside it. It says nothing
 // about feel or frame rate (cloud runs use software rendering).
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
