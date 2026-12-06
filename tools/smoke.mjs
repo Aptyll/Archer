@@ -5,7 +5,9 @@
 //   node tools/smoke.mjs [baseUrl] [simSeconds]  check a server that is already running
 //
 // What it catches: the page not loading, any uncaught error or console error, the
-// simulation not advancing, and a run where nothing can be killed. It says nothing
+// simulation not advancing, a session where nothing can be killed, and a restart
+// that does not bring the game back. The bot is a weak player on purpose: when it
+// dies it restarts in place and keeps going. It says nothing
 // about feel or frame rate (cloud runs use software rendering).
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
@@ -34,6 +36,9 @@ page.on('requestfailed', (r) => r.url().startsWith(base) && errors.push(`request
 let last = null;
 let played = 0;
 let maxWave = 0;
+let total = 0;
+let deaths = 0;
+let restartBroken = false;
 const kinds = new Set();
 try {
   await page.goto(`${base}?test=1`, { waitUntil: 'load', timeout: 60000 });
@@ -44,16 +49,28 @@ try {
     const canvas = document.querySelector('#app canvas');
     const key = (type, k) => window.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true }));
     const ptr = (target, type, x, y) => target.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true }));
-    let last = null;
+    let last = window.__sim(0);
     let played = 0;
     let maxWave = 0;
+    let total = 0; // score summed over every run
+    let deaths = 0;
+    let restartBroken = false;
     const kinds = new Set();
+    // Skip the first-run warm-up so the waves start at once.
+    if (last.warmup >= 0) {
+      key('keydown', 'enter');
+      key('keyup', 'enter');
+    }
     for (let i = 0; played < SIM; i++) {
-      // Strafe in a slow circle, aim at the nearest enemy, draw and release, roll now and then.
-      const k = ['w', 'd', 's', 'a'][Math.floor(i / 3) % 4];
-      key('keydown', k);
       last = window.__sim(0);
-      const [x, y] = last.aim || [innerWidth / 2, innerHeight / 3];
+      const [x, y, dist] = last.aim || [innerWidth / 2, innerHeight / 3, 99];
+      // Back away from anything close, otherwise strafe in a slow circle. Aim at the
+      // nearest enemy, draw and release, roll now and then.
+      const held =
+        dist < 4
+          ? [x > innerWidth / 2 ? 'a' : 'd', y > innerHeight / 2 ? 'w' : 's']
+          : [['w', 'd', 's', 'a'][Math.floor(i / 3) % 4]];
+      held.forEach((k) => key('keydown', k));
       ptr(window, 'pointermove', x, y);
       ptr(canvas, 'pointerdown', x, y);
       const hold = 0.5 + (i % 3) * 0.3;
@@ -64,15 +81,29 @@ try {
         key('keyup', ' ');
       }
       last = window.__sim(0.15);
-      key('keyup', k);
+      held.forEach((k) => key('keyup', k));
       played += hold + 0.15;
       maxWave = Math.max(maxWave, last.wave);
       last.kinds.forEach((t) => kinds.add(t));
-      if (last.over) break;
+      if (last.over) {
+        // The bot is not a good player. Dying is fine: restart in place and keep going,
+        // which also checks that restart works.
+        total += last.score;
+        deaths++;
+        window.__sim(1);
+        key('keydown', 'r');
+        key('keyup', 'r');
+        last = window.__sim(0.2);
+        if (last.over || !(last.hp > 0)) {
+          restartBroken = true;
+          break;
+        }
+      }
     }
-    return { last, played, maxWave, kinds: [...kinds] };
+    if (!last.over) total += last.score;
+    return { last, played, maxWave, kinds: [...kinds], total, deaths, restartBroken };
   }, SIM);
-  ({ last, played, maxWave } = run);
+  ({ last, played, maxWave, total, deaths, restartBroken } = run);
   run.kinds.forEach((k) => kinds.add(k));
   // Let a few real frames render so shader or render-path errors surface too.
   await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
@@ -85,7 +116,8 @@ if (server) await new Promise((res) => server.httpServer.close(res));
 if (errors.length) fails.push(`${errors.length} error(s): ${errors.slice(0, 5).join(' | ')}`);
 if (last) {
   if (!(maxWave >= 1)) fails.push('wave 1 never started');
-  if (!(last.score > 0)) fails.push('the bot scored nothing: arrows may not be hitting or enemies may not be spawning');
+  if (!(total > 0)) fails.push('the bot scored nothing in any run: arrows may not be hitting or enemies may not be spawning');
+  if (restartBroken) fails.push('restart (R) after a death did not bring the game back');
   if (kinds.size === 0) fails.push('no enemy ever spawned');
 }
 
@@ -93,9 +125,9 @@ const summary = {
   ok: fails.length === 0,
   simulatedSeconds: Math.round(played),
   wave: maxWave,
-  score: last?.score ?? null,
+  score: total,
+  deaths,
   hp: last?.hp ?? null,
-  died: last?.over ?? null,
   enemyKinds: [...kinds],
   wallSeconds: Math.round((Date.now() - started) / 1000),
 };
