@@ -67,7 +67,7 @@ change.
 | File | What it holds |
 | --- | --- |
 | `src/main.js` | Game loop, input, player, bow draw, waves, damage, camera, test hooks |
-| `src/styles.js` | Art styles: palettes, materials, lighting, post settings |
+| `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
 | `src/archer.js` | Ranger model and animation |
@@ -76,7 +76,8 @@ change.
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
 | `src/lab.js` | Core-fun lab switches, off by default |
 | `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
-| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary |
+| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for any new UI |
+| `src/guardians.js` | Named guardians and the guardian bar |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
 | `tools/smoke.mjs` | The smoke check |
@@ -85,7 +86,7 @@ change.
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
-`?hud=0` hides the HUD, `?style=toon|lowpoly|pastel` picks the art style.
+`?hud=0` hides the HUD. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 
