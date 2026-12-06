@@ -7,6 +7,7 @@ const HEAD = /* glsl */ `
 uniform vec4 uMovers[${MAX_MOVERS}];
 uniform int uMoverCount;
 uniform vec3 uCamDir;
+uniform float uCutWide;
 varying vec3 vCutW;
 `;
 
@@ -17,6 +18,7 @@ export function patchCutaway(mat, U) {
     sh.uniforms.uMovers = U.uMovers;
     sh.uniforms.uMoverCount = U.uMoverCount;
     sh.uniforms.uCamDir = U.uCamDir;
+    sh.uniforms.uCutWide = U.uCutWide;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vCutW;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -38,7 +40,7 @@ vCutW = (modelMatrix * vec4(transformed, 1.0)).xyz;
     vec3 v = vCutW - vec3(mv.x, max(0.6, rad), mv.y);
     float along = dot(v, uCamDir);
     float perp = length(v - uCamDir * along);
-    if (along > 0.0 && perp < rad * 1.55 + 0.25) discard;
+    if (along > 0.0 && perp < (rad * 1.55 + 0.25) * uCutWide) discard;
   }`
       );
   };

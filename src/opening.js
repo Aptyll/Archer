@@ -22,6 +22,9 @@ export const OPENING = {
   ahead: 5.6, // metres the look-at point sits past the ranger, into the screen
   side: 1.5, // metres to screen right, which puts the ranger on the left third
   facing: 15, // ranger facing on the title, degrees (45 looks straight at the camera)
+  // The low camera looks through the near trees. This widens the canopy cutaway around
+  // the ranger on the title (1 is the play value); it closes again during the settle.
+  clear: 9,
   // Drift: slow, small and looping, so the shot never stops and never wanders off.
   driftYaw: 5, // degrees each way
   driftPitch: 1.2,
@@ -49,7 +52,7 @@ const TITLE_HTML = `
   </div>
   <div class="title-prompt"><span>Click to begin</span></div>`;
 
-export function createOpening({ params, camera, playPitch, playYaw, dist, onBegin }) {
+export function createOpening({ params, camera, playPitch, playYaw, dist, cutWide, onBegin }) {
   // ?title=1 forces the title on (tools/opening.mjs checks it under ?test=1).
   const want = params.get('title');
   const off = want === '0' || (!want && ['test', 'shot', 'perf', 'capture', 'wardrobe', 'wave'].some((k) => params.has(k)));
@@ -162,6 +165,7 @@ export function createOpening({ params, camera, playPitch, playYaw, dist, onBegi
         // Hand the camera back exactly as main.js expects it.
         camera.zoom = 1;
         camera.updateProjectionMatrix();
+        if (cutWide) cutWide.value = 1;
       }
     }
     if (wave >= 1 && body.classList.contains('hud-wait-trial')) {
@@ -196,6 +200,7 @@ export function createOpening({ params, camera, playPitch, playYaw, dist, onBegi
       look.z + Math.cos(yaw) * Math.cos(pitch) * dist
     );
     camera.lookAt(look);
+    if (cutWide) cutWide.value = 1 + (c.clear - 1) * m;
     if (camera.zoom !== zoom) {
       camera.zoom = zoom;
       camera.updateProjectionMatrix();

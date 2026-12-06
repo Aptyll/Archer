@@ -11,8 +11,8 @@
 /* A soft shade so the logo and the ranger read; the glade stays the picture. */
 #title::before { content: ''; position: absolute; inset: 0; pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(6, 12, 8, 0.74) 0%, rgba(6, 12, 8, 0.36) 28%, rgba(6, 12, 8, 0) 50%, rgba(6, 12, 8, 0) 66%, rgba(6, 12, 8, 0.55) 84%, rgba(6, 12, 8, 0.86) 100%),
-    radial-gradient(ellipse at 50% 60%, rgba(6, 12, 8, 0) 40%, rgba(6, 12, 8, 0.45) 100%); }
+    linear-gradient(180deg, rgba(6, 12, 8, 0.56) 0%, rgba(6, 12, 8, 0.24) 30%, rgba(6, 12, 8, 0) 50%, rgba(6, 12, 8, 0) 70%, rgba(6, 12, 8, 0.4) 86%, rgba(6, 12, 8, 0.72) 100%),
+    radial-gradient(ellipse at 50% 60%, rgba(6, 12, 8, 0) 45%, rgba(6, 12, 8, 0.32) 100%); }
 .title-mark { position: relative; margin-top: 11vh; text-align: center; }
 .title-eyebrow { font: 700 clamp(11px, 1.05vw, 15px)/1 var(--font); letter-spacing: 0.42em; text-indent: 0.42em; text-transform: uppercase; color: var(--gold); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
 .title-logo { margin: 0.16em 0 0; font: 700 clamp(64px, 10.5vw, 168px)/1 var(--display); letter-spacing: 0.16em; text-indent: 0.16em; text-transform: uppercase;
@@ -49,9 +49,12 @@ body.title #reticle, body.title #banner { visibility: hidden; }
    arrive just after it, never before. */
 body.hud-wait-vitals #warmup, body.hud-wait-vitals #hint { opacity: 0; }
 body.title-out #warmup { transition-delay: 0.35s; }
-#hud .hud-tl, #hud .hud-tr, #hud .hud-bc { transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
-body.hud-wait-vitals #hud .hud-bc { opacity: 0; transform: translateX(-50%) translateY(16px); }
-body.hud-wait-trial #hud .hud-tl, body.hud-wait-trial #hud .hud-tr { opacity: 0; transform: translateY(-12px); }
+/* Stages use the separate `translate` property, so they never overwrite the transform
+   a HUD section uses for its own placement. .hud-run is the top-center strip of the
+   HUD redesign; it takes the place of .hud-tl and .hud-tr when that lands. */
+#hud .hud-tl, #hud .hud-tr, #hud .hud-run, #hud .hud-bc { transition: opacity 0.6s ease, translate 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+body.hud-wait-vitals #hud .hud-bc { opacity: 0; translate: 0 16px; }
+body.hud-wait-trial #hud .hud-tl, body.hud-wait-trial #hud .hud-tr, body.hud-wait-trial #hud .hud-run { opacity: 0; translate: 0 -12px; }
 #hud .hud-tr { transition-delay: 0.14s; }
 
 @media (prefers-reduced-motion: reduce) {
