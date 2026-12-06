@@ -10,8 +10,9 @@ import { Sound } from './audio.js';
 const sfx = new Sound();
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
+import { updateWind, WIND_TUNE } from './wind.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
-import { COMBAT, packPlan, launchBody, flyStep, BankPreview } from './combat.js';
+import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, Records } from './trial.js';
 import { store } from './store.js';
@@ -156,6 +157,7 @@ const world = buildWorld(scene, S, M, mulberry32(1337));
 const fx = new Particles(scene, S);
 const indicator = new DrawIndicator(scene, S);
 const bankPreview = new BankPreview(scene, '#fff1c1');
+const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
 
 const archer = createArcher(S, M);
@@ -490,9 +492,15 @@ async function toggleGui() {
   f('Bow', [['drawTime', 0.2, 2, 0.05], ['drawSlow', 0.1, 1, 0.01], ['drawSlowFull', 0.1, 1, 0.01], ['drawSlowIn', 0, 0.5, 0.01], ['releaseRecover', 0, 0.6, 0.01], ['releaseNudge', 0, 2, 0.05]]);
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01], ['rollExitSpeed', 0, 14, 0.1], ['rollCarry', 0, 1, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
+  {
+    const c = gui.addFolder('Combat rules');
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['snapRange', 3, 14, 0.5], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
+  }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
+  const wf = gui.addFolder('Wind');
+  for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
 }
 
@@ -636,8 +644,37 @@ function hitSide(e, arrow) {
   return d.dot(f);
 }
 
+// Lab (guard and opening): a tough creature that is not open only takes chip damage.
+// Its opening is the moment its tell or its weak side gives you: a boar stunned on
+// cover or skidding, a golem after its slam or from behind, a beetle from behind,
+// a spitter mid-spit or with its hood broken.
+const GUARDED = new Set(['boar', 'beetle', 'golem', 'spitter']);
+function isOpen(e, side) {
+  if (e.stun > 0) return true;
+  if (e.typeId === 'boar') return e.state === 'skid' || !!e.weakNow?.();
+  if (e.typeId === 'golem') return e.recover > 0 || side > 0.45;
+  if (e.typeId === 'beetle') return side >= -0.3;
+  if (e.typeId === 'spitter') return !e.hooded || e.hoodOpen();
+  return true;
+}
+// The ring shows what an arrow from where the archer stands would meet.
+function updateOpenCue(dt) {
+  const list = [];
+  if (LAB.guard) {
+    for (const e of enemies) {
+      if (!GUARDED.has(e.typeId) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
+      const dx = e.pos.x - player.pos.x;
+      const dz = e.pos.z - player.pos.z;
+      const d = Math.hypot(dx, dz) || 1;
+      list.push({ e, open: isOpen(e, (dx * Math.sin(e.yaw || 0) + dz * Math.cos(e.yaw || 0)) / d) });
+    }
+  }
+  openCue.update(dt, list);
+}
+
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
+  const guarded = LAB.guard && GUARDED.has(e.typeId) && !isOpen(e, side);
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
   // Spitter hood: front hits glance off unless it is winding up. A perfect shot breaks it.
   if (e.hooded && side < -0.3 && !e.hoodOpen()) {
@@ -664,7 +701,12 @@ function hitEnemy(e, arrow) {
   }
   let dmg = arrow.dmg;
   let tag = arrow.perfect ? 'perfect' : dmg >= 3 ? 'crit' : '';
-  if (e.weakNow?.()) {
+  if (guarded) {
+    dmg = arrow.perfect ? COMBAT.guardChipPerfect : COMBAT.guardChip;
+    tag = 'block';
+    tally('guardHit');
+  } else if (LAB.guard && GUARDED.has(e.typeId)) tally('openHit');
+  if (e.weakNow?.() && !guarded) {
     dmg *= 2;
     tag = 'weak';
   }
@@ -750,6 +792,7 @@ function golemSlam(e, radius) {
   world.foliage.impulse(p.x, p.z, radius * 1.3);
   state.shake = Math.max(state.shake, 0.3);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
+  if (LAB.guard) e.recover = COMBAT.golemOpen;
 }
 
 const waves = [];
@@ -1248,6 +1291,7 @@ function bodyBump(b, f, speed) {
 const enemyCtx = {
   player, fx, P, spawnThorn, onSlam: golemSlam, colliders: world.colliders, playR: PLAY_R,
   lungers: { n: 0, max: 2 },
+  lead: 0,
   slamAt,
   hurtPlayer: (amount, from, by) => damagePlayer(amount, from, by),
   banner: (html, t) => hud.banner(html, t),
@@ -1263,6 +1307,7 @@ const enemyCtx = {
 };
 function updateEnemies(dt) {
   enemyCtx.lungers.n = 0;
+  enemyCtx.lead = LAB.lead ? COMBAT.lead : 0;
   for (const e of enemies) if (e.lunge && e.lunge.phase < 2 && !(e.dying >= 0)) enemyCtx.lungers.n++;
   enemyCtx.lungers.max = 2 + Math.floor(state.wave / 4);
   for (let i = enemies.length - 1; i >= 0; i--) {
@@ -1483,6 +1528,7 @@ function stageShot() {
 // ---------------------------------------------------------------------------
 function feedFoliage(dt, t = state.time) {
   const fol = world.foliage;
+  updateWind(dt, t);
   fol.beginFrame();
   const fast = rolling() || sliding();
   fol.addMover(player.pos.x, player.pos.z, fast ? 1.3 : 0.95, fast ? 1.4 : 1);
@@ -1571,6 +1617,7 @@ function step(dt) {
   world.update(state.time);
   updatePlayer(dt);
   updateEnemies(dt);
+  updateOpenCue(dt);
   updateWaves(dt);
   flow.update(dt);
   state.warmup = flow.holding;
@@ -1601,7 +1648,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (dashBufferT = TUNE.rollBuffer),
     slide: () => (slideBufferT = TUNE.rollBuffer),

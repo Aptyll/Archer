@@ -31,8 +31,8 @@ new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for an
 repeated, and run `npm run perf` before and after adding world detail.
 
 `npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
-perfect window, pierce, weak points, ricochet, wall slam, bowling, focus, beetle shell,
-boar charge) through the
+perfect window, steady hold, pierce, weak points, ricochet, wall slam, snap shots, nock
+beat, bodies fly, slime lunge, focus, beetle shell, boar charge) through the
 real draw-and-release input and compares the outcome with the design numbers. It needs
 `window.__g` and a spawn helper (`g.spawn` or `window.__spawn`) under `?test=1`. It runs
 on every pull request and gates the deploy together with the smoke check. When you add
@@ -87,7 +87,10 @@ measures that.
 | `src/creature-parts.js` | Looks only for slimes, golem and spitter: merged, vertex painted meshes and their materials. View them at `/tools/creatures.html` under `npm run dev` |
 | `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
-| `src/lab.js` | Core-fun lab switches, off by default |
+| `src/combat.js` | Decided core combat rules: nock beat and snap shots, slime lunge, pack spawns, bodies fly, bounce preview |
+| `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
+| `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
+| `src/wind.js` | The one wind field (direction, gusts, travelling fronts) for grass, trees and clouds: `windAt` in GLSL and in JavaScript |
 | `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
 | `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for any new UI |
 | `src/guardians.js` | Named guardians and the guardian bar |

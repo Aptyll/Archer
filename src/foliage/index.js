@@ -298,9 +298,6 @@ export function createFoliage(scene, S, opts) {
   // ---- Runtime state ----------------------------------------------------------
   const movers = [];
   let impulseIdx = 0;
-  let gust = 0;
-  let gustT = 4 + rng() * 6;
-  let gustPhase = 0;
   const trails = new Map();
   let level = opts.level || savedFoliageLevel();
   const camDir = new THREE.Vector3();
@@ -350,21 +347,9 @@ export function createFoliage(scene, S, opts) {
     },
     update(dt, t, camera) {
       U.uTime.value = t;
-      // Occasional gusts: ramp up, hold, decay.
-      gustT -= dt;
-      if (gustT <= 0 && gustPhase === 0) gustPhase = 0.0001;
-      if (gustPhase > 0) {
-        gustPhase += dt;
-        gust = gustPhase < 1.2 ? smooth(0, 1.2, gustPhase) : Math.max(0, 1 - (gustPhase - 2.2) / 1.8);
-        if (gustPhase > 4) {
-          gustPhase = 0;
-          gust = 0;
-          gustT = 7 + rng() * 9;
-        }
-      }
-      U.uGust.value = gust;
+      // Wind (direction, gusts) is advanced by updateWind in src/wind.js.
+      const gust = U.uGust.value;
       const wd = U.uWindDir.value;
-      wd.set(Math.cos(0.65 + Math.sin(t * 0.05) * 0.4), Math.sin(0.65 + Math.sin(t * 0.05) * 0.4));
 
       const live = new Set();
       U.uMoverCount.value = movers.length;

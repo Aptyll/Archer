@@ -3,7 +3,7 @@ import { segFor } from './styles.js';
 import { resolveLoadout } from './loadout.js';
 import { createCape } from './cape.js';
 import {
-  rangerMaterials, buildHead, buildBow, buildArrow, buildQuiver, rod, placeRod,
+  rangerMaterials, bakeRig, buildHead, buildBow, buildArrow, buildQuiver, rod, placeRod,
   darken, lighten, LEATHER, LEATHER_DARK, LEATHER_LIGHT,
 } from './ranger-parts.js';
 
@@ -234,13 +234,18 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
         band.scale.setScalar(y > ARM2 * 0.6 ? 0.92 : 1.02);
         fore.add(band);
       }
+      // Joint balls and the hand ride on the two bones: the upper arm starts at the
+      // shoulder, the forearm starts at the elbow and always ends at the hand.
       const elbow = new THREE.Mesh(jointGeo, sleeve);
       const hand = new THREE.Mesh(handGeo, mat(LEATHER_DARK));
+      hand.position.y = ARM2;
+      fore.add(elbow, hand);
       const shoulderBall = new THREE.Mesh(jointGeo, sleeve);
       shoulderBall.scale.setScalar(1.2);
-      arms.add(upper, fore, elbow, hand, shoulderBall);
+      upper.add(shoulderBall);
+      arms.add(upper, fore);
       return {
-        upper, fore, elbow, hand, shoulderBall,
+        upper, fore,
         local: new THREE.Vector3(s * 0.25, 1.0, 0), // shoulder in body space
         shoulder: new THREE.Vector3(),
         target: new THREE.Vector3(),
@@ -262,7 +267,17 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
       }
     });
     if (fletchMat) fletchMat.color.set(look.fletch);
-    R = { body, torso, head, eyes, hips, legs, bow, bowModel, strA, strB, nocked, arms, armL, armR, cape };
+    // Collapse the 70 odd parts to one mesh per bone and material (render cost).
+    const bones = [
+      body, head, ...eyes, hips, ...legs.flatMap((l) => [l.hip, l.knee]),
+      bow, ...bowModel.bones, strA, strB, nocked, armL.upper, armL.fore, armR.upper, armR.fore,
+    ];
+    const baked = bakeRig(inner, bones, mat);
+    // Breathing scales the merged body piece (torso, skirt, belt, mantle, quiver).
+    const chest = (baked.get(body) || []).find((m) => m.userData.plain) || torso;
+    // Too thin or small to throw a readable shadow.
+    for (const o of [...eyes, strA, strB]) o.castShadow = false;
+    R = { body, torso: chest, head, eyes, hips, legs, bow, bowModel, strA, strB, nocked, arms, armL, armR, cape };
   }
   build();
 
@@ -474,9 +489,6 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
       solveArm(arm.shoulder, arm.target, arm.pole, arm.elbowAt);
       aimBone(arm.upper, arm.shoulder, arm.elbowAt);
       aimBone(arm.fore, arm.elbowAt, arm.target);
-      arm.elbow.position.copy(arm.elbowAt);
-      arm.hand.position.copy(arm.target);
-      arm.shoulderBall.position.copy(arm.shoulder);
     }
 
     // ---- Cape ----------------------------------------------------------------
