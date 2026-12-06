@@ -55,8 +55,30 @@ const VERTEX = /* glsl */ `
   #ifdef USE_INSTANCING
     folM = modelMatrix * instanceMatrix;
   #endif
-  vec3 folW = (folM * vec4(transformed, 1.0)).xyz;
   vec2 folBase = (folM * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+  #ifdef FOL_SHRINK
+  {
+    // Whole plant sinks down while a character is close to it or behind it,
+    // so it never hides them and never shows a half-cut shell.
+    float shrink = 0.0;
+    vec3 folC = vec3(folBase.x, 0.5, folBase.y);
+    for (int i = 0; i < ${MAX_MOVERS}; i++) {
+      if (i >= uMoverCount) break;
+      vec4 m = uMovers[i];
+      if (m.w < 0.9) continue;
+      float rad = m.z * 0.75 + 0.25;
+      vec3 v = folC - vec3(m.x, max(0.45, rad), m.y);
+      float along = dot(v, uCamDir);
+      float perp = length(v - uCamDir * along);
+      float behind = (1.0 - smoothstep(rad + 0.7, rad + 1.5, perp)) * smoothstep(-0.8, 0.2, along);
+      float near = 1.0 - smoothstep(rad + 0.6, rad + 1.3, length(v.xz));
+      shrink = max(shrink, max(behind, near));
+    }
+    transformed.y *= 1.0 - shrink * 0.78;
+    transformed.xz *= 1.0 - shrink * 0.25;
+  }
+  #endif
+  vec3 folW = (folM * vec4(transformed, 1.0)).xyz;
   float folH = aTip;
   float folK = folH * folH;
   vec3 folOff = vec3(0.0);
@@ -161,6 +183,7 @@ export function patchFoliageMaterial(mat, U, opts = {}) {
   if (o.fade) {
     mat.defines.FOL_FADE = '';
     if (o.cutout) mat.defines.FOL_CUTOUT = '';
+    if (o.shrink) mat.defines.FOL_SHRINK = '';
     else mat.alphaToCoverage = true;
   }
   if (o.drop) mat.defines.FOL_DROP = '';
@@ -199,6 +222,6 @@ export function patchFoliageMaterial(mat, U, opts = {}) {
   #endif`
       );
   };
-  mat.customProgramCacheKey = () => `fol-${o.fade}-${o.cutout}-${o.drop}-${o.upNormal}`;
+  mat.customProgramCacheKey = () => `fol-${o.fade}-${o.cutout}-${o.shrink}-${o.drop}-${o.upNormal}`;
   return mat;
 }

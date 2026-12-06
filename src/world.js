@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { segFor } from './styles.js';
 import { hash3 } from './rng.js';
 import { createFoliage } from './foliage/index.js';
+import { applyCutaway } from './foliage/cutaway.js';
 
 export const GLADE_R = 17;
 export const PLAY_R = GLADE_R - 1.4;
@@ -240,6 +241,7 @@ export function buildWorld(scene, S, M, rng) {
 
   // ---- Cover pieces in the glade (colliders) ---------------------------------
   // A few big trees, stumps and mossy rocks to kite around.
+  const canopies = [];
   tryPlace(6.5, 12, 4.2, 3, (x, z) => {
     const kind = S.treeKinds[Math.floor(rng() * S.treeKinds.length)];
     const sc = 1.25 + rng() * 0.2;
@@ -248,6 +250,7 @@ export function buildWorld(scene, S, M, rng) {
     g.rotation.y = rng() * Math.PI * 2;
     root.add(g);
     colliders.push({ x, z, r: 0.42 * sc + 0.1, h: 5 });
+    canopies.push(crown);
     props.push({ x, z, r: 0.42 * sc + 0.1, kind: 'tree', tree: kind, scale: sc });
     mushCluster(x + 0.9, z + 0.4, 2);
     const ph = rng() * 10;
@@ -306,6 +309,8 @@ export function buildWorld(scene, S, M, rng) {
   // ---- Foliage: ground, grass, flowers, ferns, bushes, vines, ambient life ----
   // Placement scales with GLADE_R, so a bigger arena only needs a new radius.
   const foliage = createFoliage(scene, S, { R: GLADE_R, playR: PLAY_R, centerR: CENTER_R, colliders, props, seed: 11 });
+  // Cover-tree crowns cut away wherever they would hide a character.
+  for (const c of canopies) applyCutaway(c, foliage.uniforms);
 
   // ---- Fireflies --------------------------------------------------------------
   const NFF = 80;
