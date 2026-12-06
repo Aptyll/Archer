@@ -8,6 +8,10 @@ import { tuftGeometry, fernGeometry, bushGeometry, flowerGeometry, cloverGeometr
 import { poisson, gauss, shuffle, smooth } from './noise.js';
 import { createAmbient } from './ambient.js';
 
+// Which layers exist. Noah (12/6): grassy floor, decor is flowers (and lilies,
+// still to be designed). Bushes, ferns, mushrooms, clover, litter and vines are off.
+const LAYERS = { litter: false, grass: true, tallGrass: true, ferns: false, bushes: false, flowers: true, clover: false, mushrooms: false, vines: false };
+
 export const FOLIAGE_LEVELS = { low: 0.35, medium: 0.65, high: 1 };
 const STORE = 'archer-foliage';
 
@@ -96,7 +100,7 @@ export function createFoliage(scene, S, opts) {
   const lerpHex = (a, b, t) => '#' + col.set(a).lerp(new THREE.Color(b), t).getHexString();
 
   // ---- 1. Leaf litter decals in the leaf areas ------------------------------
-  {
+  if (LAYERS.litter) {
     const items = [];
     const cell = 0.3;
     const ext = R + 6;
@@ -157,7 +161,7 @@ export function createFoliage(scene, S, opts) {
   }
 
   // ---- 4. Ferns around props and in the edge band ---------------------------
-  {
+  if (LAYERS.ferns) {
     const pts = poisson(rng, {
       minR: centerR + 2.5, maxR: R + 4, minDist: 0.7, tries: 9000,
       accept: (x, z) => {
@@ -177,7 +181,7 @@ export function createFoliage(scene, S, opts) {
   }
 
   // ---- 5. Bushes: undergrowth ring at the border, a few near props ----------
-  {
+  if (LAYERS.bushes) {
     const pts = poisson(rng, {
       // Grouped, not evenly spread: bushes gather in a few thickets with open
       // gaps of tall grass and ferns between them.
@@ -231,7 +235,7 @@ export function createFoliage(scene, S, opts) {
   }
 
   // ---- 7. Clover patches and tiny mushrooms ---------------------------------
-  {
+  if (LAYERS.clover) {
     const items = [];
     const centers = poisson(rng, {
       minR: centerR + 0.5, maxR: R + 2, minDist: 1.4, tries: 4000,
@@ -252,7 +256,7 @@ export function createFoliage(scene, S, opts) {
     const mat = foliageMat({ sway: 0.03, bend: 0.15, flatten: 0.3, ao: 0.8, tipTint: FP.grassTip, tipAmt: 0.0 });
     layer('clover', cloverGeometry(rng), mat, items);
   }
-  {
+  if (LAYERS.mushrooms) {
     const items = [];
     const centers = poisson(rng, {
       minR: centerR + 3, maxR: R + 3, minDist: 1.6, tries: 3000,
@@ -276,7 +280,7 @@ export function createFoliage(scene, S, opts) {
   }
 
   // ---- 8. Hanging vines from the trees at the border ------------------------
-  {
+  if (LAYERS.vines) {
     const items = [];
     for (const p of field.ring) {
       if (!p.crownY || Math.hypot(p.x, p.z) > R + 4.5) continue;
