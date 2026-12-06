@@ -5,6 +5,7 @@ import { hash3 } from './rng.js';
 import { createFoliage } from './foliage/index.js';
 import { applyCutaway } from './foliage/cutaway.js';
 import { rockGeometry } from './foliage/rocks.js';
+import { coverPieces } from './layout.js';
 import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCrown } from './trees.js';
 
 export const GLADE_R = 17;
@@ -200,25 +201,8 @@ export function buildWorld(scene, S, M, rng) {
   bakeStatic(forest, root);
 
   // ---- Cover pieces in the glade (colliders) ---------------------------------
-  // A few big trees, stumps and mossy rocks to kite around.
-  const canopies = [];
-  tryPlace(6.5, 12, 4.2, 3, (x, z) => {
-    const kind = S.treeKinds[Math.floor(rng() * S.treeKinds.length)];
-    const sc = 1.25 + rng() * 0.2;
-    const { g, crown } = makeCoverTree(S, speciesFor(kind, x, z, false), sc, x, z);
-    g.position.set(x, 0, z);
-    g.rotation.y = rng() * Math.PI * 2;
-    root.add(g);
-    colliders.push({ x, z, r: 0.42 * sc + 0.1, h: 5 });
-    canopies.push(crown);
-    props.push({ x, z, r: 0.42 * sc + 0.1, kind: 'tree', tree: kind, scale: sc });
-    mushCluster(x + 0.9, z + 0.4, 2);
-    const ph = rng() * 10;
-    animated.push((t) => swayCrown(crown, x, z, ph, t));
-  });
-
-  tryPlace(5, 13, 3.6, 3, (x, z) => {
-    const s = 0.55 + rng() * 0.25;
+  // Placed by hand: src/layout.js says where each piece stands and what it is for.
+  const makeStump = (s) => {
     const g = new THREE.Group();
     const stump = new THREE.Mesh(jitter(new THREE.CylinderGeometry(s, s * 1.2, s * 1.1, seg(12)), S.jitter * 0.4, { minY: s * 0.5 }), [M(P.stump), M(P.stumpTop), M(P.stump)]);
     stump.position.y = s * 0.55;
@@ -236,28 +220,36 @@ export function buildWorld(scene, S, M, rng) {
       root2.rotation.order = 'YZX';
       g.add(root2);
     }
-    shadowAll(g);
-    g.position.set(x, 0, z);
-    staticProps.add(g);
-    colliders.push({ x, z, r: s * 1.15, h: s * 1.2 });
-    props.push({ x, z, r: s * 1.15, kind: 'stump' });
-    mushCluster(x - s * 1.2, z + s * 0.6, 3);
-  });
-
-  // Mossy boulders (vertex-colored, merged into one mesh). Same random calls and
-  // colliders as before, so the layout is unchanged.
+    return shadowAll(g);
+  };
+  const canopies = [];
+  // Mossy boulders are vertex colored and merged into one mesh.
   const rockParts = [];
-  tryPlace(5, 13.5, 3.2, 3, (x, z) => {
-    const s = 0.6 + rng() * 0.4;
-    rng();
-    const rotY = rng() * 6;
-    rng();
-    const g = rockGeometry(s, rotY, x * 1.37 + z * 0.71);
-    g.translate(x, 0, z);
-    rockParts.push(g);
-    colliders.push({ x, z, r: s * 1.15, h: s * 1.3 });
-    props.push({ x, z, r: s * 1.15, kind: 'rock' });
-  });
+  for (const c of coverPieces()) {
+    const { x, z, r, h, kind, size } = c;
+    if (kind === 'tree') {
+      const { g, crown } = makeCoverTree(S, c.species, size, x, z);
+      g.position.set(x, 0, z);
+      g.rotation.y = c.rot ?? 0;
+      root.add(g);
+      canopies.push(crown);
+      mushCluster(x + 0.9, z + 0.4, 2);
+      const ph = rng() * 10;
+      animated.push((t) => swayCrown(crown, x, z, ph, t));
+    } else if (kind === 'stump') {
+      const g = makeStump(size);
+      g.position.set(x, 0, z);
+      staticProps.add(g);
+      mushCluster(x - size * 1.2, z + size * 0.6, 3);
+    } else {
+      const g = rockGeometry(size, c.rot ?? 0, x * 1.37 + z * 0.71);
+      g.translate(x, 0, z);
+      rockParts.push(g);
+    }
+    // `sight` marks the tall pieces that block the archer's view (fog of war).
+    colliders.push({ x, z, r, h, kind, sight: c.sight, id: c.id });
+    props.push({ x, z, r, kind, tree: c.species, scale: size });
+  }
   if (rockParts.length) {
     const rockMat = S.material('#ffffff');
     rockMat.vertexColors = true;

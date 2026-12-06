@@ -1,6 +1,8 @@
 // Scripted bots that play the real simulation headlessly and report balance numbers.
 // node tools/bots.mjs <baseUrl> [bots=afk,turretTap,...] [runs=5] [maxSeconds=600] [extraQuery]
 // A bot is a per-tick policy with direct input access through window.__g (?test=1).
+// COVER=1 gives the bots cover sense: they pick targets with a clear shot, hold fire
+// when there is none, and steer around cover. Without it they ignore cover entirely.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
 const [base = 'http://localhost:4173/', botList = 'afk,turretTap,kiteTap,kiteHalf,kiteFull', runs = '5', maxS = '600', extra = ''] = process.argv.slice(2);
@@ -8,8 +10,9 @@ const [base = 'http://localhost:4173/', botList = 'afk,turretTap,kiteTap,kiteHal
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
 // Runs inside the page.
-function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
+function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, coverSense }) {
   const g = window.__g;
+  const cover = g.world.colliders;
   // A draft wave table for this run only: WAVES='[{"boar":1,"small":3}, ...]' replaces the first packs.
   if (waves && g.WAVES) waves.forEach((pack, i) => (g.WAVES[i].pack = pack));
   const { THREE, keys, mouse, player, enemies, thorns, state, camera, ARROW, camFwd, camRight } = g;
@@ -36,17 +39,33 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
     if (r > 0.38) keys.add('d');
     if (r < -0.38) keys.add('a');
   };
+  // COVER=1: is the straight shot from the archer to (x, z) free of cover?
+  const clearShot = (x, z) => {
+    const dx = x - player.pos.x;
+    const dz = z - player.pos.z;
+    const len = Math.hypot(dx, dz) || 1;
+    for (const c of cover) {
+      const t = ((c.x - player.pos.x) * dx + (c.z - player.pos.z) * dz) / len;
+      if (t <= 0 || t >= len) continue;
+      if (Math.hypot(player.pos.x + (dx / len) * t - c.x, player.pos.z + (dz / len) * t - c.z) < c.r + 0.15) return false;
+    }
+    return true;
+  };
   const nearest = () => {
     let best = null;
     let bd = 1e9;
+    let seen = false;
     for (const e of enemies) {
       if (e.dying >= 0 || e.dead) continue;
       const d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
-      // Spitters are stationary: prefer them slightly less than things closing in.
-      if (d < bd) { bd = d; best = e; }
+      // With cover sense, any target in the clear beats a nearer one behind cover.
+      const vis = !coverSense || clearShot(e.pos.x, e.pos.z);
+      if ((vis && !seen) || (vis === seen && d < bd)) { bd = d; best = e; seen = vis; }
     }
+    hidden = best && !seen ? best : null;
     return [best, bd];
   };
+  let hidden = null;
   const kite = () => {
     let fx = 0;
     let fz = 0;
@@ -75,6 +94,24 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
         fz += sz * 1.5;
       }
     }
+    if (coverSense) {
+      // Do not run into cover, and walk around it when the only target hides behind it.
+      for (const c of cover) {
+        const dx = player.pos.x - c.x;
+        const dz = player.pos.z - c.z;
+        const d = Math.max(0.1, Math.hypot(dx, dz) - c.r);
+        if (d < 1.6) { fx += (dx / (d + c.r)) * (1.6 - d) * 0.6; fz += (dz / (d + c.r)) * (1.6 - d) * 0.6; }
+      }
+      if (hidden) {
+        const dx = hidden.pos.x - player.pos.x;
+        const dz = hidden.pos.z - player.pos.z;
+        const d = Math.hypot(dx, dz) || 1;
+        // Sidestep toward the middle of the glade until the shot opens up.
+        const side = -dz * -player.pos.x + dx * -player.pos.z >= 0 ? 1 : -1;
+        fx += (-dz / d) * side;
+        fz += (dx / d) * side;
+      }
+    }
     const r = Math.hypot(player.pos.x, player.pos.z);
     // Circle the glade and stay off the rim.
     const tx = -player.pos.z / (r + 0.01);
@@ -97,6 +134,8 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
   const shoot = (mode) => {
     const [e, d] = nearest();
     if (!e || (mode === 'tap' && hold === 0 && d > tapRange)) { g.setMouseDown(false); hold = 0; return; }
+    // With cover sense, never start a draw at a target behind cover.
+    if (hidden && hold === 0) { g.setMouseDown(false); return; }
     aimAt(e.pos.x, e.pos.z);
     if (rest > 0) { rest--; g.setMouseDown(false); return; }
     if (hold === 0) noise = (gauss() * aimNoiseDeg * Math.PI) / 180;
@@ -149,6 +188,8 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
   return {
     bot, t: +t.toFixed(1), over: state.over, won: !!state.won, hp: Math.round(player.hp), wave: state.wave, kills: state.kills, shots: state.shots, hits: state.hits,
     acc: state.shots ? +(state.hits / state.shots).toFixed(2) : 0, perfects: state.perfects || 0, bestSkewer: state.bestSkewer || 0, skewers: state.skewers || 0, tally: state.tally || {}, carry, dmg: Math.round(state.damageTaken), score: state.score, firstHit: +firstHit.toFixed(1), waves: wavesLog,
+    // A run that hit the time limit: what was still standing, and where.
+    left: state.over || state.won ? null : { archer: [+player.pos.x.toFixed(1), +player.pos.z.toFixed(1)], enemies: enemies.map((e) => [e.typeId, +e.pos.x.toFixed(1), +e.pos.z.toFixed(1)]) },
   };
 }
 
@@ -162,13 +203,14 @@ for (const spec of botList.split(',')) {
     page.on('pageerror', (e) => console.log('pageerror', e.message));
     await page.goto(`${base}?test=1&seed=${i + 1}${extra ? '&' + extra : ''}`);
     await page.waitForFunction(() => !!window.__g);
-    res.push(await page.evaluate(runBot, { bot, maxS: +maxS, aimNoiseDeg: +(noiseStr || 0), timingNoise: +(process.env.TIMING || 0.04), tapRange: +(process.env.TAPRANGE || 99), waves: process.env.WAVES ? JSON.parse(process.env.WAVES) : null }));
+    res.push(await page.evaluate(runBot, { bot, maxS: +maxS, aimNoiseDeg: +(noiseStr || 0), timingNoise: +(process.env.TIMING || 0.04), tapRange: +(process.env.TAPRANGE || 99), waves: process.env.WAVES ? JSON.parse(process.env.WAVES) : null, coverSense: !!process.env.COVER }));
     await page.close();
   }
   const row = {
     bot: spec,
     won: res.filter((r) => r.won).length + '/' + res.length,
     died: res.filter((r) => r.over && !r.won).length + '/' + res.length,
+    timedOut: res.filter((r) => r.left).length + '/' + res.length,
     medWave: med(res.map((r) => r.wave)),
     medTime: med(res.map((r) => r.t)),
     acc: med(res.map((r) => r.acc)),
@@ -190,6 +232,7 @@ for (const spec of botList.split(',')) {
   out.push(row);
   console.log(JSON.stringify(row));
   if (process.env.VERBOSE) console.log(JSON.stringify(res[0].waves));
+  for (const r of res) if (r.left) console.log('  timed out in wave ' + r.wave + ': ' + JSON.stringify(r.left));
   // Per wave across seeds: median seconds and median damage taken, with how many runs reached it.
   if (process.env.PERWAVE) {
     const per = [];
