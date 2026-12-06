@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Archer</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud"></div>
+
+    <div id="gameover" class="hidden">
+      <div class="card">
+        <div class="eyebrow">The trial is over</div>
+        <h1>The glade falls quiet</h1>
+        <p id="go-stats"></p>
+        <button id="restart">Play again <kbd>R</kbd></button>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
