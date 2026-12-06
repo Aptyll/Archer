@@ -21,7 +21,9 @@ export function buildGround(S, field, FP, U) {
       continue;
     }
     const s = field.sample(x, z);
-    mask.set([s.moss, Math.max(s.path, s.pathEdge * 0.62), s.litter, s.forest], i * 4);
+    // Grassy floor only (Noah, 12/6): no moss, dirt or leaf litter. Light and
+    // dark grass variation comes from the shader; the forest floor darkens the rim.
+    mask.set([0, 0, 0, s.forest], i * 4);
   }
   geo.setAttribute('aMask', new THREE.BufferAttribute(mask, 4));
 

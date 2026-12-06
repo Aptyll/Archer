@@ -681,6 +681,30 @@ function suite() {
     check('Hit reactions never grow an enemy (20 s of hits)', grown.length === 0, grown.length ? grown.join('; ') : 'all guardians and a stunned slime stayed within 1.35x and settled back to 1x');
   }
 
+  // ---- Fog of war: creatures are drawn only where the hunter can see ---------
+  if (g.vision) {
+    const hid = (e) => !!e.group.userData.fogHidden;
+    reset(0, 0);
+    const near = place('small', 4, 0);
+    const far = place('small', 14, 0);
+    tick(2);
+    check('Fog of war: a creature 4 m away is drawn', !hid(near) && near.bar.group.visible, `hidden=${hid(near)}, bar shown=${near.bar.group.visible}`);
+    check('Fog of war: a creature 14 m away is hidden, bar included', hid(far) && !far.bar.group.visible, `hidden=${hid(far)}, bar shown=${far.bar.group.visible}`);
+    const c = world.colliders.find((k) => (k.sight !== undefined ? k.sight : k.h > 0.9) && Math.hypot(k.x, k.z) < 11);
+    if (!c) check('Fog of war: tall cover blocks sight', false, 'no sight-blocking cover was found');
+    else {
+      // Hunter 3 m in front of the cover, one creature straight behind it, one beside it.
+      const n = Math.hypot(c.x, c.z) || 1;
+      const ux = c.x / n;
+      const uz = c.z / n;
+      reset(c.x - ux * (c.r + 3), c.z - uz * (c.r + 3));
+      const behind = place('small', c.x + ux * (c.r + 1.6), c.z + uz * (c.r + 1.6));
+      const beside = place('small', c.x - uz * (c.r + 2.5), c.z + ux * (c.r + 2.5));
+      tick(2);
+      check('Fog of war: tall cover hides what is behind it, not what is beside it', hid(behind) && !hid(beside), `behind hidden=${hid(behind)}, beside hidden=${hid(beside)} (cover radius ${round(c.r)})`);
+    }
+  }
+
   // ---- Movement momentum: run, roll and slide chain without losing speed. ----
   try {
     if (!('overspeedDecay' in TUNE) || typeof g.roll !== 'function' || typeof g.slide !== 'function' || !g.camRight) {

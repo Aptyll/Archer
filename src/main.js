@@ -12,6 +12,7 @@ import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
+import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
@@ -147,6 +148,8 @@ resize();
 // ---------------------------------------------------------------------------
 const M = matCache(S);
 const world = buildWorld(scene, S, M, mulberry32(1337));
+// Fog of war: what the hunter can see (src/vision.js). Post dims the rest.
+const vision = (post.vision = createVision({ colliders: world.colliders, half: PLAY_R + 11, dangerColor: P.danger }));
 const fx = new Particles(scene, S);
 const indicator = new DrawIndicator(scene, S);
 const bankPreview = new BankPreview(scene, '#fff1c1');
@@ -498,6 +501,7 @@ async function toggleGui() {
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
   camZoom.gui(gui);
+  vision.gui(gui);
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
@@ -565,6 +569,9 @@ function spawnEnemy(typeId, x, z) {
   typeId = e.typeId;
   if (trial.mods.slimeHop !== 1 && e.type.hop) e.type.hop /= trial.mods.slimeHop;
   e.pos.set(x, 0, z);
+  // Enemies ignore cast shadows: the 3x trees throw long shade across the glade,
+  // and danger has to read at full brightness inside it.
+  e.group.traverse((o) => o.isMesh && (o.receiveShadow = false));
   e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
   scene.add(e.group);
   enemies.push(e);
@@ -1521,15 +1528,31 @@ function stageShot() {
 }
 
 // ---------------------------------------------------------------------------
+// Fog of war: creatures, their bars and their shots are only drawn in sight.
+// Attack warnings in the danger color stay drawn (vision.setHidden skips them).
+// ---------------------------------------------------------------------------
+function applySight() {
+  vision.update(player.pos.x, player.pos.z);
+  for (const e of enemies) {
+    const seen = vision.seen(e, e.pos.x, e.pos.z, e.r);
+    vision.setHidden(e.group, !seen);
+    e.bar.group.visible = seen;
+  }
+  for (const th of thorns) th.mesh.visible = vision.seen(th, th.pos.x, th.pos.z, 0.3);
+}
+
+// ---------------------------------------------------------------------------
 // Foliage: everything that should push grass and bushes aside this frame.
 // ---------------------------------------------------------------------------
 function feedFoliage(dt, t = state.time) {
   const fol = world.foliage;
   updateWind(dt, t);
+  atmo.update(dt);
   fol.beginFrame();
   const fast = rolling() || sliding();
   fol.addMover(player.pos.x, player.pos.z, fast ? 1.3 : 0.95, fast ? 1.4 : 1);
-  for (const e of enemies) if (!e.dead) fol.addMover(e.pos.x, e.pos.z, e.r + 0.55, e.typeId === 'golem' ? 1.3 : 1);
+  // A creature hidden by the fog still parts the grass, but opens no canopy (under 0.9).
+  for (const e of enemies) if (!e.dead) fol.addMover(e.pos.x, e.pos.z, e.r + 0.55, e.group.userData.fogHidden ? 0.85 : e.typeId === 'golem' ? 1.3 : 1);
   for (const a of arrows.list) {
     if (a.stuck) continue;
     fol.addMover(a.pos.x, a.pos.z, a.pierce ? 1.0 : 0.6, a.pierce ? 0.85 : 0.7, a.pierce ? a : null); // under 0.9: no canopy cutaway
@@ -1591,13 +1614,14 @@ function frame() {
     updateCamera(1);
     hud.update(1 / 60, hudCtx);
     if (frames === 30) hud.floater(new THREE.Vector3(-5.4, 1.4, -1.2), '2', '');
-    post.render(scene, camera);
+    applySight();
+    post.render(scene, camera, true);
     if (frames > 45) window.__ready = true;
     return;
   }
 
   if (!state.paused) step(dt);
-  post.render(scene, camera);
+  post.render(scene, camera, true);
 }
 
 function step(dt) {
@@ -1624,6 +1648,7 @@ function step(dt) {
     hud.floater(new THREE.Vector3(player.pos.x, 2.6, player.pos.z), 'New best', 'crit');
   }
   updateThorns(dt);
+  applySight();
   updateShockwaves(dt);
   arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P, onBounce: () => tally('bounce') });
   fx.update(dt);
@@ -1645,7 +1670,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (dashBufferT = TUNE.rollBuffer),
     slide: () => (slideBufferT = TUNE.rollBuffer),

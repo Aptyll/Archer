@@ -124,36 +124,44 @@ export function fernGeometry(rng, { fronds = 7, length = 1, height = 0.55, width
   return B.build();
 }
 
-// Bush: a few lumpy lobes with real normals so it shades like the trees.
+// Bush: one big rounded crown with smaller lobes tucked low around it. Smooth
+// normals so the toon ramp paints clean light and shadow bands; a flat base so
+// it sits on the ground. Shape and value do the work, not surface detail.
 export function bushGeometry(rng, { lobes = 4 } = {}) {
-  const parts = [];
-  let maxY = 0;
-  const specs = [];
-  for (let i = 0; i < lobes; i++) {
-    const r = 0.42 + rng() * 0.22;
-    const a = (i / lobes) * Math.PI * 2 + rng() * 0.6;
-    const d = i === 0 ? 0 : 0.35 + rng() * 0.2;
-    const y = r * 0.8 + (i === 0 ? 0.18 : 0);
-    specs.push({ r, x: Math.cos(a) * d, z: Math.sin(a) * d, y });
-    maxY = Math.max(maxY, y + r);
+  const specs = [{ r: 0.62, x: 0, z: 0, y: 0.5 }];
+  const a0 = rng() * Math.PI * 2;
+  for (let i = 1; i < lobes; i++) {
+    const a = a0 + (i / (lobes - 1)) * Math.PI * 2 + (rng() - 0.5) * 0.7;
+    const r = 0.36 + rng() * 0.12;
+    const d = 0.5 + rng() * 0.12;
+    specs.push({ r, x: Math.cos(a) * d, z: Math.sin(a) * d, y: r * 0.72 });
   }
-  for (const s of specs) {
-    const g = new THREE.IcosahedronGeometry(s.r, 1);
+  let maxY = 0;
+  for (const s of specs) maxY = Math.max(maxY, s.y + s.r * 0.9);
+  const parts = specs.map((s, k) => {
+    const g = new THREE.SphereGeometry(s.r, 16, 11);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
-      const k = 1 + Math.sin(p.getX(i) * 9.1 + p.getY(i) * 7.3) * 0.05;
-      p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.92, p.getZ(i) * k);
+      let x = p.getX(i);
+      let y = p.getY(i);
+      let z = p.getZ(i);
+      // Gentle, low-frequency lumps only.
+      const w = 1 + Math.sin(x * 5.1 + k) * Math.sin(z * 4.3 + y * 3.1) * 0.06;
+      x *= w;
+      z *= w;
+      y = y * 0.9 * w;
+      if (s.y + y < 0.02) y = 0.02 - s.y; // flat base
+      p.setXYZ(i, x + s.x, y + s.y, z + s.z);
     }
-    g.translate(s.x, s.y, s.z);
     g.computeVertexNormals();
-    parts.push(g);
-  }
-  const g = mergeGeometries(parts.map((x) => x.index ? x.toNonIndexed() : x));
+    g.deleteAttribute('uv');
+    return g.toNonIndexed();
+  });
+  const g = mergeGeometries(parts);
   const p = g.attributes.position;
   const tip = new Float32Array(p.count);
-  for (let i = 0; i < p.count; i++) tip[i] = Math.max(0, p.getY(i)) / maxY;
+  for (let i = 0; i < p.count; i++) tip[i] = Math.min(1, Math.max(0, p.getY(i)) / maxY);
   g.setAttribute('aTip', new THREE.BufferAttribute(tip, 1));
-  g.deleteAttribute('uv');
   g.computeBoundingSphere();
   return g;
 }
