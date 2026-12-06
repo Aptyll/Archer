@@ -21,7 +21,12 @@ export const COMBAT = {
   bodySpeed: 13,
   bodySpeedPerfect: 19,
   bodyLife: 0.6,
-  bodyChain: 0.75, // speed kept by a body knocked loose by another body
+  bodyChain: 0.75,
+  // Lab (guard and opening): damage a guarded tough creature takes.
+  guardChip: 1,
+  guardChipPerfect: 1,
+  // Lab (guard and opening): how long a golem stays open after its slam (0.8 without the lab).
+  golemOpen: 1.4, // speed kept by a body knocked loose by another body
 };
 
 // ---------------------------------------------------------------------------
@@ -252,5 +257,52 @@ export class BankPreview {
     this.dot.position.set(px, 0.18, pz);
     this.mat.opacity = 0.75 * this.vis;
     return hit.t;
+  }
+}
+
+// Lab (guard and opening): a cool ring under a tough creature while it is open to the
+// archer, so the opening reads without a number. Player colors only, never the danger color.
+let cueGeo = null;
+export class OpenCue {
+  constructor(scene, color) {
+    this.scene = scene;
+    this.color = color;
+    this.rings = new Map();
+    this.t = 0;
+  }
+
+  // list: [{ e, open }] for every tough creature alive. Pass [] to clear.
+  update(dt, list) {
+    this.t += dt;
+    const seen = new Set();
+    for (const { e, open } of list) {
+      seen.add(e);
+      let m = this.rings.get(e);
+      if (!m) {
+        if (!open) continue;
+        if (!cueGeo) {
+          cueGeo = new THREE.RingGeometry(0.84, 1, 40);
+          cueGeo.rotateX(-Math.PI / 2);
+        }
+        m = new THREE.Mesh(cueGeo, new THREE.MeshBasicMaterial({ color: this.color, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+        m.layers.set(1);
+        m.renderOrder = 5;
+        m.k = 0;
+        this.scene.add(m);
+        this.rings.set(e, m);
+      }
+      m.k += ((open ? 1 : 0) - m.k) * Math.min(1, dt * 16);
+      m.position.set(e.pos.x, 0.07, e.pos.z);
+      // Closes in as it appears, then breathes, so the eye catches the moment it opens.
+      m.scale.setScalar((e.r + 0.55) * (1.5 - 0.5 * m.k) * (1 + Math.sin(this.t * 11) * 0.04));
+      m.material.opacity = 0.9 * m.k;
+      m.visible = m.k > 0.02;
+    }
+    for (const [e, m] of this.rings) {
+      if (seen.has(e)) continue;
+      this.scene.remove(m);
+      m.material.dispose();
+      this.rings.delete(e);
+    }
   }
 }

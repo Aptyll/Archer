@@ -11,7 +11,7 @@ const sfx = new Sound();
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
-import { COMBAT, packPlan, launchBody, flyStep, BankPreview } from './combat.js';
+import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, Records } from './trial.js';
 import { store } from './store.js';
@@ -151,6 +151,7 @@ const world = buildWorld(scene, S, M, mulberry32(1337));
 const fx = new Particles(scene, S);
 const indicator = new DrawIndicator(scene, S);
 const bankPreview = new BankPreview(scene, '#fff1c1');
+const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
 
 const archer = createArcher(S, M);
@@ -493,7 +494,7 @@ async function toggleGui() {
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
   {
     const c = gui.addFolder('Combat rules');
-    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['snapRange', 3, 14, 0.5], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05]]) c.add(COMBAT, k, min, max, step);
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['snapRange', 3, 14, 0.5], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05]]) c.add(COMBAT, k, min, max, step);
   }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
@@ -658,6 +659,20 @@ function isOpen(e, side) {
   if (e.typeId === 'spitter') return !e.hooded || e.hoodOpen();
   return true;
 }
+// The ring shows what an arrow from where the archer stands would meet.
+function updateOpenCue(dt) {
+  const list = [];
+  if (LAB.guard) {
+    for (const e of enemies) {
+      if (!GUARDED.has(e.typeId) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
+      const dx = e.pos.x - player.pos.x;
+      const dz = e.pos.z - player.pos.z;
+      const d = Math.hypot(dx, dz) || 1;
+      list.push({ e, open: isOpen(e, (dx * Math.sin(e.yaw || 0) + dz * Math.cos(e.yaw || 0)) / d) });
+    }
+  }
+  openCue.update(dt, list);
+}
 
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
@@ -689,7 +704,7 @@ function hitEnemy(e, arrow) {
   let dmg = arrow.dmg;
   let tag = arrow.perfect ? 'perfect' : dmg >= 3 ? 'crit' : '';
   if (guarded) {
-    dmg = arrow.perfect ? 2 : 1;
+    dmg = arrow.perfect ? COMBAT.guardChipPerfect : COMBAT.guardChip;
     tag = 'block';
     tally('guardHit');
   } else if (LAB.guard && GUARDED.has(e.typeId)) tally('openHit');
@@ -779,6 +794,7 @@ function golemSlam(e, radius) {
   world.foliage.impulse(p.x, p.z, radius * 1.3);
   state.shake = Math.max(state.shake, 0.3);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
+  if (LAB.guard) e.recover = COMBAT.golemOpen;
 }
 
 const waves = [];
@@ -1564,6 +1580,7 @@ function step(dt) {
   world.update(state.time);
   updatePlayer(dt);
   updateEnemies(dt);
+  updateOpenCue(dt);
   updateWaves(dt);
   flow.update(dt);
   state.warmup = flow.holding;
@@ -1594,7 +1611,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (dashBufferT = TUNE.rollBuffer),
     slide: () => (slideBufferT = TUNE.rollBuffer),
