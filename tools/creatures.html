@@ -22,7 +22,6 @@
       ?t=0.4         extra seconds of animation after the spawn pop
       ?set=wind:0.2  set fields on each creature, then step once (spitter wind-up,
                      golem slam:0.3, recover:0.5)
-      ?look=simple   the plain, round set of golem and spitter looks
       ?gap=2.2       spacing in meters
       Sets window.__ready when the frame is drawn.
     -->
@@ -31,11 +30,9 @@
       import { STYLES, matCache } from '../src/styles.js';
       import { Post } from '../src/post.js';
       import { createEnemy } from '../src/enemies.js';
-      import { setCreatureVariant } from '../src/creature-parts.js';
 
       const q = new URLSearchParams(location.search);
       const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
-      setCreatureVariant(q.get('look') || 'detailed');
       const S = STYLES[q.get('style') || 'toon'];
       const P = S.palette;
       const M = matCache(S);
