@@ -11,11 +11,19 @@ npm install
 npm run dev      # local dev server
 npm run build    # production build in dist/
 npm run smoke    # build, boot in a headless browser, bot plays 60 simulated seconds
+npm run perf     # draw calls and triangles per frame (not frame rate)
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
 console error, simulation stuck, nothing killable). It runs on every pull request and
 gates the deploy. Run it before every push. It cannot judge feel or frame rate.
+
+`npm run perf` reports render cost that is the same on every machine. Baseline on
+6 December before the foliage pass: 538 draw calls and 438,000 triangles per frame in
+the empty glade, about 15 more draw calls per enemy. The scene is rendered three times
+per frame (4096 px shadow map, color pass, normal pass for the ink outlines), so every
+new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for anything
+repeated, and run `npm run perf` before and after adding world detail.
 
 ## Landing work
 
@@ -26,6 +34,8 @@ gates the deploy. Run it before every push. It cannot judge feel or frame rate.
   Keep edits there as small as you can. A new system goes in its own module and is
   wired in with a few lines.
 - Never skip or weaken the smoke check to get green. Fix the game.
+- Before you start building, fetch `main` and read its log. It changes several times
+  an hour, and an hour-old picture of it is wrong.
 - If you change the `?test=1` hook (`window.__sim`), keep its return fields
   (`aim, wave, score, hp, enemies, over, kinds`): the smoke check reads them.
 
@@ -51,7 +61,10 @@ gates the deploy. Run it before every push. It cannot judge feel or frame rate.
 | `src/enemies.js`, `src/slime.js` | Slimes, mossy golem, thorn spitter |
 | `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
 | `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary |
+| `src/audio.js` | Synthesized sound (WebAudio), no sample files |
+| `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
 | `tools/smoke.mjs` | The smoke check |
+| `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
