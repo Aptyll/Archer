@@ -174,6 +174,12 @@ export class Hud {
     this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
   }
 
+  // The moment a run beats the personal best for its tier, say so under the score.
+  newBest(on) {
+    this.el.best.classList.toggle('new', on);
+    if (on) this.el.best.textContent = 'New best';
+  }
+
   // Back to a fresh run without rebuilding the HUD.
   reset() {
     for (const f of this.floaters) f.d.remove();
