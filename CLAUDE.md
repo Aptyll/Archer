@@ -14,6 +14,7 @@ npm run smoke    # build, boot in a headless browser, bot plays 60 simulated sec
 npm run perf     # draw calls and triangles per frame (not frame rate)
 npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
 npm run trial    # the whole trial from wave one to the win card (structure, not difficulty)
+npm run launch   # a fresh visit with no test hook reaches wave 1 (title, warm-up, first wave)
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -45,6 +46,13 @@ order, every pack spawns, a guardian arrives on waves 4, 6, 8 and 10, wave ten w
 run, the win card shows and the clear is saved. It runs on every
 pull request and gates the deploy. It says nothing about difficulty; `tools/bots.mjs`
 measures that.
+
+`npm run launch` opens the plain address in a fresh browser with no saved data and no
+`?test=1`, clicks, presses Enter like a new player, and waits in real time until the HUD
+announces wave 1. It is the only check that sees what a first visit shows (a title, the
+warm-up), so anything that is skipped under `?test` is covered here and nowhere else.
+If you change how a run begins, keep Enter working as "begin" and "skip", or update
+`tools/launch.mjs` in the same change. It runs on every pull request and gates the deploy.
 
 ## Landing work
 
@@ -101,6 +109,7 @@ measures that.
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
+| `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
