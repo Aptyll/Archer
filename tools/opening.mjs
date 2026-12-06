@@ -10,7 +10,10 @@
 // Enter begins without leaking into the game (the warm-up is not skipped by the same
 // key press), health arrives before the trial plaque, the plaque arrives with wave 1,
 // the camera lands back on the play view, a restart does not replay the title, and
-// nothing throws. It says nothing about how the title looks.
+// nothing throws. It says nothing about how the title looks. It takes about half a
+// minute (software rendering runs at about 3 frames per second), so it is run by hand
+// before a push that touches the opening; tools/launch.mjs is the gate for "a new
+// player reaches wave 1".
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
 
@@ -36,10 +39,6 @@ page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 page.on('console', (m) => m.type() === 'error' && errors.push(`console: ${m.text()}`));
 page.on('requestfailed', (r) => r.url().startsWith(base) && errors.push(`request failed: ${r.url()}`));
 
-const shown = (sel) => page.evaluate((s) => {
-  const el = document.querySelector(s);
-  return !!el && +getComputedStyle(el).opacity > 0.99;
-}, sel);
 const hidden = (sel) => page.evaluate((s) => {
   const el = document.querySelector(s);
   return !el || +getComputedStyle(el).opacity < 0.01 || getComputedStyle(el).visibility === 'hidden';
@@ -61,6 +60,7 @@ try {
   check(await until(() => document.body.classList.contains('title') && !!document.getElementById('title')), 'the title shows');
   check(await until(() => !document.getElementById('veil') || +getComputedStyle(document.getElementById('veil')).opacity < 0.05), 'the veil lifts from black');
   check((await hidden('.hud-bc')) && (await hidden('.hud-tl')) && (await hidden('.hud-tr')) && (await hidden('#reticle')), 'no HUD on the title');
+  check((await hidden('#warmup')) && (await hidden('#hint')), 'the warm-up panel and hint chip wait behind the title');
   const before = await page.evaluate(() => ({ wave: window.__g.state.wave, phaseT: window.__g.state.phaseT, zoom: window.__g.camera.zoom }));
   await page.waitForTimeout(700);
   const after = await page.evaluate(() => ({ wave: window.__g.state.wave, phaseT: window.__g.state.phaseT, zoom: window.__g.camera.zoom, time: window.__g.state.time }));
@@ -71,18 +71,20 @@ try {
   await page.keyboard.press('Enter');
   check(await until(() => !document.body.classList.contains('title'), null, 5000), 'Enter begins the run');
   check(await page.evaluate(() => window.__g.flow.holding), 'the key that begins does not skip the warm-up');
+  check((await hidden('#warmup')) || !(await hidden('.hud-bc')), 'the warm-up panel does not arrive before the health bar');
 
   // 3. Health first, while the trial plaque still waits.
   check(await until(() => !document.body.classList.contains('hud-wait-vitals')), 'health and abilities arrive after the camera settles');
   check(await page.evaluate(() => document.body.classList.contains('hud-wait-trial')), 'the trial plaque waits for wave 1');
+  check(await until(() => +getComputedStyle(document.getElementById('warmup')).opacity > 0.99, null, 10000), 'the warm-up panel shows once health is in');
   check(await until(() => window.__g.camera.zoom === 1), 'the camera lands on the play view');
 
   // 4. Wave 1 brings the plaque, map and stats.
   await page.keyboard.press('Enter'); // skip the warm-up
   check(await until(() => window.__g.state.wave >= 1), 'wave 1 starts');
   check(await until(() => !document.body.classList.contains('hud-wait-trial'), null, 5000), 'the trial plaque arrives with wave 1');
-  await page.waitForTimeout(900);
-  check((await shown('.hud-tl')) && (await shown('.hud-bc')), 'the HUD is fully shown in play');
+  const full = (sels) => sels.every((s) => +getComputedStyle(document.querySelector(s)).opacity > 0.99);
+  check(await until(full, ['.hud-tl', '.hud-tr', '.hud-bc'], 10000), 'the HUD is fully shown in play');
 
   // 5. A restart is instant: no title, no staging.
   await page.keyboard.press('Escape');

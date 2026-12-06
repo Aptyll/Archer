@@ -1591,8 +1591,8 @@ const opening = createOpening({
 });
 if (opening.active) player.bar.group.visible = false;
 // The glade is alive behind the title: wind, fireflies, the ranger standing idle.
-function titleFrame(dt) {
-  opening.update(dt, 0);
+function titleFrame(dt, openDt) {
+  opening.update(openDt, 0);
   feedFoliage(dt);
   world.update(state.time);
   archer.root.rotation.y = OPENING.facing * (Math.PI / 180);
@@ -1652,8 +1652,10 @@ function frame() {
     return;
   }
 
-  if (opening.active) return titleFrame(dt);
-  opening.update(dt, state.wave);
+  // The opening runs on real time, so a slow machine does not stretch the settle.
+  const openDt = state.paused ? 0 : Math.min(realDt, 0.25);
+  if (opening.active) return titleFrame(dt, openDt);
+  opening.update(openDt, state.wave);
   if (!state.paused) step(dt);
   post.render(scene, camera, true);
 }

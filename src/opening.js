@@ -159,6 +159,9 @@ export function createOpening({ params, camera, playPitch, playYaw, dist, onBegi
       if (o.t >= OPENING.settle) {
         o.phase = 'play';
         body.classList.remove('title-out', 'title-in');
+        // Hand the camera back exactly as main.js expects it.
+        camera.zoom = 1;
+        camera.updateProjectionMatrix();
       }
     }
     if (wave >= 1 && body.classList.contains('hud-wait-trial')) {

@@ -111,18 +111,21 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/guardians.js` | Named guardians and the guardian bar |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
+| `src/opening.js`, `src/opening.css` | Title shot, fade from black, camera settle into the play view, HUD arriving in stages. Presentation only; skipped under `?test` and the other tool hooks |
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
+| `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
 `?hud=0` hides the HUD, `?fog=0` turns the fog of war off and `?sight=N` sets its radius
-in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills).
-There is one art style (toon); the old `?style` switch is gone.
+in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills),
+`?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
+still. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 
