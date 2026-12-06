@@ -15,7 +15,7 @@ import { createAtmosphere } from './atmosphere.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
-import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, Records } from './trial.js';
+import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { store } from './store.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
@@ -202,7 +202,7 @@ const state = {
   perfects: 0,
   waveHit: false,
   phase: 'intermission',
-  phaseT: 2.2,
+  phaseT: START_REST,
   waveT: 0,
   killedBy: '',
   runId: 0,
@@ -511,7 +511,7 @@ const flow = new Flow(
     },
     onDone: (skipped) => {
       // The warm-up never counts toward the run.
-      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, phase: 'intermission', phaseT: skipped ? 1.2 : 2.4 });
+      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, phase: 'intermission', phaseT: skipped ? 1.2 : START_REST + 0.4 });
       if (!skipped) banner('The trial begins<small>Survive, and earn your way home</small>', 2.2);
     },
   },
@@ -1438,12 +1438,12 @@ function updateWaves(dt) {
       winRun();
     } else if (state.toSpawn === 0 && enemies.length === 0) {
       state.phase = 'intermission';
-      state.phaseT = 3;
+      state.phaseT = restAfter(state.wave);
       const heal = (state.waveHit ? 10 : 25) * trial.mods.heal;
       player.hp = Math.min(TUNE.maxHp, player.hp + heal);
       player.bar.set(player.hp / TUNE.maxHp);
       if (heal) hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${heal}`, 'heal');
-      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, 2.2);
+      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, Math.min(2.2, state.phaseT));
     }
   }
 }

@@ -9,14 +9,16 @@ import { store } from './store.js';
 
 export const WAVE_COUNT = 10;
 
-// Waves 4, 6, 8 and 10 are guardian waves. Until the named guardians exist they are
-// stand-in packs of today's creatures; swap each `pack` for the guardian plus adds.
+// Waves 4, 6, 8 and 10 are guardian waves. The early waves are few, tougher creatures
+// instead of a crowd of small slimes: each of waves 1 to 3 brings one creature that
+// asks for its own answer (a spitter to step around, a boar to sidestep, a golem and a
+// beetle to shoot in the right place), so the run bites from the first seconds.
 export const WAVES = [
-  { pack: { small: 5 }, line: 'The forest tests the exile' },
-  { pack: { small: 5, purple: 2, spitter: 1 }, line: 'Thorns in the undergrowth' },
-  { pack: { small: 5, purple: 3, golem: 1 }, line: 'Stone wakes beneath the moss' },
-  { pack: { gloop: 1, small: 5, purple: 2 }, line: 'Mother Gloop wakes', guardian: true },
-  { pack: { small: 6, purple: 3, spitter: 1, boar: 1 }, line: 'Hooves in the brush' },
+  { pack: { small: 3, purple: 2, spitter: 1 }, line: 'The forest tests the exile' },
+  { pack: { small: 2, purple: 2, spitter: 1, boar: 1 }, line: 'Hooves in the brush' },
+  { pack: { purple: 3, golem: 1, beetle: 1, spitter: 1 }, line: 'Stone wakes beneath the moss' },
+  { pack: { gloop: 1, small: 4, purple: 2 }, line: 'Mother Gloop wakes', guardian: true },
+  { pack: { boar: 2, beetle: 1, spitter: 1, purple: 3 }, line: 'The brush closes in' },
   { pack: { mossback: 1, small: 5, purple: 4, spitter: 1 }, line: 'Old Mossback rises', guardian: true },
   { pack: { small: 7, purple: 4, spitter: 1, golem: 1, beetle: 2 }, line: 'Bark that bites back' },
   { pack: { widow: 1, small: 6, purple: 4, golem: 1, beetle: 1 }, line: 'The Briar Widow descends', guardian: true },
@@ -74,6 +76,11 @@ export function spawnList(wave, mods, rand = Math.random) {
 
 // Seconds between spawns: later waves and bigger packs arrive faster.
 export const spawnGap = (wave) => Math.max(0.4, 1.25 - wave * 0.08);
+
+// Seconds of calm. The run should get going fast, so the first wave arrives almost at
+// once and the early rests are a breath, not a pause. A guardian wave earns a longer one.
+export const START_REST = 1.4;
+export const restAfter = (wave) => (WAVES[wave - 1].guardian ? 3 : wave < 4 ? 1.6 : 2.2);
 
 // ---------------------------------------------------------------------------
 // Records: personal bests per tier, plus which tiers are unlocked.
