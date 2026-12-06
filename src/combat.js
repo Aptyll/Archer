@@ -26,7 +26,9 @@ export const COMBAT = {
   guardChip: 1,
   guardChipPerfect: 1,
   // Lab (guard and opening): how long a golem stays open after its slam (0.8 without the lab).
-  golemOpen: 1.4, // speed kept by a body knocked loose by another body
+  golemOpen: 1.4,
+  // Lab (creatures lead their aim): share of the archer's travel a boar or a thorn aims ahead by.
+  lead: 0.8, // speed kept by a body knocked loose by another body
 };
 
 // ---------------------------------------------------------------------------

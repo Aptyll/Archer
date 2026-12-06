@@ -178,7 +178,12 @@ function makeBoar(S, M, cfg = BOAR) {
     const dx = pl.x - e.pos.x;
     const dz = pl.z - e.pos.z;
     const dist = Math.hypot(dx, dz);
-    const want = Math.atan2(dx, dz);
+    let want = Math.atan2(dx, dz);
+    // Lab: while pawing, aim the lane at where the archer will be when the charge arrives.
+    if (ctx.lead > 0 && e.state === 'paw') {
+      const ahead = (cfg.lockAt + dist / cfg.speed) * ctx.lead;
+      want = Math.atan2(dx + ctx.player.vel.x * ahead, dz + ctx.player.vel.z * ahead);
+    }
     let gait = 0;
     let lean = 0;
     type.contact = 10;

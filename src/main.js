@@ -493,7 +493,7 @@ async function toggleGui() {
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
   {
     const c = gui.addFolder('Combat rules');
-    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['snapRange', 3, 14, 0.5], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05]]) c.add(COMBAT, k, min, max, step);
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['snapRange', 3, 14, 0.5], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
   }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
@@ -1288,6 +1288,7 @@ function bodyBump(b, f, speed) {
 const enemyCtx = {
   player, fx, P, spawnThorn, onSlam: golemSlam, colliders: world.colliders, playR: PLAY_R,
   lungers: { n: 0, max: 2 },
+  lead: 0,
   slamAt,
   hurtPlayer: (amount, from, by) => damagePlayer(amount, from, by),
   banner: (html, t) => hud.banner(html, t),
@@ -1303,6 +1304,7 @@ const enemyCtx = {
 };
 function updateEnemies(dt) {
   enemyCtx.lungers.n = 0;
+  enemyCtx.lead = LAB.lead ? COMBAT.lead : 0;
   for (const e of enemies) if (e.lunge && e.lunge.phase < 2 && !(e.dying >= 0)) enemyCtx.lungers.n++;
   enemyCtx.lungers.max = 2 + Math.floor(state.wave / 4);
   for (let i = enemies.length - 1; i >= 0; i--) {
@@ -1633,7 +1635,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (dashBufferT = TUNE.rollBuffer),
     slide: () => (slideBufferT = TUNE.rollBuffer),

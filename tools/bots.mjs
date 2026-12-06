@@ -8,8 +8,10 @@ const [base = 'http://localhost:4173/', botList = 'afk,turretTap,kiteTap,kiteHal
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
 // Runs inside the page.
-function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange }) {
+function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
   const g = window.__g;
+  // A draft wave table for this run only: WAVES='[{"boar":1,"small":3}, ...]' replaces the first packs.
+  if (waves && g.WAVES) waves.forEach((pack, i) => (g.WAVES[i].pack = pack));
   const { THREE, keys, mouse, player, enemies, thorns, state, camera, ARROW, camFwd, camRight } = g;
   if (g.flow && g.flow.holding) g.flow.skip();
   const v = new THREE.Vector3();
@@ -160,7 +162,7 @@ for (const spec of botList.split(',')) {
     page.on('pageerror', (e) => console.log('pageerror', e.message));
     await page.goto(`${base}?test=1&seed=${i + 1}${extra ? '&' + extra : ''}`);
     await page.waitForFunction(() => !!window.__g);
-    res.push(await page.evaluate(runBot, { bot, maxS: +maxS, aimNoiseDeg: +(noiseStr || 0), timingNoise: +(process.env.TIMING || 0.04), tapRange: +(process.env.TAPRANGE || 99) }));
+    res.push(await page.evaluate(runBot, { bot, maxS: +maxS, aimNoiseDeg: +(noiseStr || 0), timingNoise: +(process.env.TIMING || 0.04), tapRange: +(process.env.TAPRANGE || 99), waves: process.env.WAVES ? JSON.parse(process.env.WAVES) : null }));
     await page.close();
   }
   const row = {
@@ -172,7 +174,9 @@ for (const spec of botList.split(',')) {
     acc: med(res.map((r) => r.acc)),
     killsPerMin: +med(res.map((r) => (r.kills / r.t) * 60)).toFixed(1),
     dmgPerMin: +med(res.map((r) => (r.dmg / r.t) * 60)).toFixed(1),
-    firstHit: med(res.map((r) => r.firstHit)),
+    // Seconds until the first hit; a run that was never hit counts as later than any hit.
+    firstHit: ((m) => (m > 1e8 ? 'never' : m))(med(res.map((r) => (r.firstHit < 0 ? 1e9 : r.firstHit)))),
+    hitBy25s: res.filter((r) => r.firstHit >= 0 && r.firstHit < 25).length + '/' + res.length,
     score: med(res.map((r) => r.score)),
     perfectRate: +med(res.map((r) => r.perfects / Math.max(1, r.shots))).toFixed(2),
     bestSkewer: med(res.map((r) => r.bestSkewer)),
@@ -186,5 +190,14 @@ for (const spec of botList.split(',')) {
   out.push(row);
   console.log(JSON.stringify(row));
   if (process.env.VERBOSE) console.log(JSON.stringify(res[0].waves));
+  // Per wave across seeds: median seconds and median damage taken, with how many runs reached it.
+  if (process.env.PERWAVE) {
+    const per = [];
+    for (let w = 1; w <= +process.env.PERWAVE; w++) {
+      const rows = res.map((r) => (r.waves || []).find((x) => x.w === w)).filter(Boolean);
+      if (rows.length) per.push(`w${w} ${med(rows.map((x) => x.dur))}s/${med(rows.map((x) => x.dmg))}dmg (${rows.length}/${res.length})`);
+    }
+    console.log('  ' + per.join('  '));
+  }
 }
 await browser.close();
