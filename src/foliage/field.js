@@ -1,26 +1,14 @@
 import { makeNoise, smooth, clamp01 } from './noise.js';
-import { mulberry32 } from '../rng.js';
 
 // The "field" answers: what is the ground like at (x, z)? Every layer (ground
 // colors, grass, flowers, ferns) reads from it, so they agree with each other.
 // All distances scale from the arena radius R, so a bigger map just works.
 export function createField({ R, playR, centerR, props, colliders, seed = 7 }) {
   const N = makeNoise(seed);
-  const rng = mulberry32(seed * 31 + 5);
 
-  // Game trails: worn dirt paths winding in from the forest toward the center.
+  // No dirt trails (Noah, 12/6): the ground reads calmer without them. Only the
+  // worn spot at the center stays. trails stays as an empty list for callers.
   const trails = [];
-  const nTrails = Math.max(2, Math.round(R / 6));
-  const a0 = rng() * Math.PI * 2;
-  for (let i = 0; i < nTrails; i++) {
-    const base = a0 + (i / nTrails) * Math.PI * 2 + (rng() - 0.5) * 0.7;
-    const pts = [];
-    for (let r = R + 6; r >= centerR * 0.6; r -= 0.6) {
-      const a = base + (N.n2(r * 0.12, i * 13.7) - 0.5) * 1.1;
-      pts.push([Math.cos(a) * r, Math.sin(a) * r, 0.42 + 0.22 * clamp01(r / R)]);
-    }
-    trails.push(pts);
-  }
 
   const glade = props.filter((p) => p.kind !== 'ring');
   const ring = props.filter((p) => p.kind === 'ring');
