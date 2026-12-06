@@ -53,4 +53,31 @@ await run('snap shot', new Function('arg', sim + `
   g.fire(0.3, false, 3, 9); tick(0.6);
   return { nearHp: near.hp, nearPushed: +(near.kb.length()).toFixed(2), farHp: far.hp, nock: g.TUNE ? undefined : undefined };
 `), {});
+// An archer who only runs in a steady circle: how much does one creature hurt it in 40 s?
+// Run with LABQ=lead to compare creatures that aim ahead.
+for (const type of ['boar', 'spitter']) {
+  await run(`circle runner, one ${type}`, new Function('arg', sim + `
+    g.clear(); tick(0.1);
+    if (g.flow && g.flow.holding) g.flow.skip();
+    g.player.pos.set(6, 0, 0);
+    g.spawn(arg.type, 0, 0);
+    const move = (dx, dz) => {
+      g.keys.clear();
+      const f = dx * g.camFwd.x + dz * g.camFwd.z, r = dx * g.camRight.x + dz * g.camRight.z;
+      if (f > 0.38) g.keys.add('w'); if (f < -0.38) g.keys.add('s'); if (r > 0.38) g.keys.add('d'); if (r < -0.38) g.keys.add('a');
+    };
+    const hp0 = g.player.hp; let hits = 0, last = hp0;
+    for (let t = 0; t < 40; t += 1 / 60) {
+      const px = g.player.pos.x, pz = g.player.pos.z, r = Math.hypot(px, pz) || 1;
+      // Tangent of a 6 m circle around the glade's center, with a pull back onto it.
+      move(-pz / r - (px / r) * (r - 6) * 0.5, px / r - (pz / r) * (r - 6) * 0.5);
+      tick(1 / 60);
+      if (g.player.hp < last) hits++;
+      last = g.player.hp;
+      if (g.player.hp <= 0) break;
+    }
+    g.keys.clear();
+    return { lab: Object.keys(g.LAB).filter((k) => g.LAB[k]), hits, damage: Math.round(hp0 - g.player.hp) };
+  `), { type });
+}
 await browser.close();

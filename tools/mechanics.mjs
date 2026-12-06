@@ -432,6 +432,77 @@ function suite() {
     check('Focus: a perfect hit adds one step, and it expires after 4 s of fighting', after === 1 && state.focus === 0 && !gone(e), `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
   }
 
+  // ---- 9b. Nock beat and slime lunge (builds with the decided combat rules) ----
+  const COMBAT = g.COMBAT;
+  if (COMBAT) {
+    // Nock beat: after a release the bow cannot start a new draw for nockTime.
+    reset();
+    aim = [0, -8];
+    shoot('tap');
+    g.setMouseDown(true);
+    let wait = 0;
+    while (wait < 120 && !(player.draw > 0)) {
+      tick();
+      wait++;
+    }
+    g.setMouseDown(false);
+    tick(2);
+    const beat = wait * DT;
+    check('Nock beat: the next draw starts about nockTime after a release', Math.abs(beat - COMBAT.nockTime) <= 0.06, `next draw began ${round(beat)} s after the release, design says ${COMBAT.nockTime} s`);
+
+    // Slime lunge: tell, then a straight leap of lungeDist.
+    const lungeRun = (hitDuringTell) => {
+      reset();
+      aim = null;
+      const e = place('purple', 0, -(COMBAT.lungeRange - 0.6), { t: 0, lungeCd: 0 });
+      let tellStart = -1;
+      let leapStart = -1;
+      let leapEnd = -1;
+      let from = null;
+      let leapt = 0;
+      let glowed = false;
+      let cancelled = false;
+      for (let i = 0; i < 240; i++) {
+        tick();
+        const L = e.lunge;
+        if (tellStart < 0) {
+          if (L) tellStart = i;
+          else continue;
+        }
+        if (L && L.phase === 0) {
+          if (e.mat.emissiveIntensity > 0.2) glowed = true;
+          if (hitDuringTell && i === tellStart + 3) {
+            const d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
+            fly(g.fire(0.2, false, (e.pos.x - player.pos.x) / d, (e.pos.z - player.pos.z) / d));
+            // The slime notices the hit on its next update, and must not leap after it.
+            tick(2);
+            cancelled = !e.lunge;
+            for (let j = 0; j < Math.round(COMBAT.lungeTell / DT) + 3; j++) {
+              tick();
+              if (e.lunge && e.lunge.phase === 1) cancelled = false;
+            }
+            break;
+          }
+        }
+        if (L && L.phase === 1 && leapStart < 0) {
+          leapStart = i;
+          from = { x: e.pos.x, z: e.pos.z };
+        }
+        if (leapStart >= 0 && (!L || L.phase === 2)) {
+          leapEnd = i;
+          leapt = Math.hypot(e.pos.x - from.x, e.pos.z - from.z);
+          break;
+        }
+      }
+      return { e, tell: leapStart >= 0 ? (leapStart - tellStart) * DT : -1, leapt, glowed, cancelled, started: tellStart >= 0, leapEnd };
+    };
+    const run = lungeRun(false);
+    check('Slime lunge: a close slime shows a danger tell of about lungeTell', run.started && run.glowed && Math.abs(run.tell - COMBAT.lungeTell) <= 0.06, run.started ? `tell lasted ${round(run.tell)} s with glow=${run.glowed}, design says ${COMBAT.lungeTell} s` : 'the slime never started a lunge');
+    check('Slime lunge: the leap covers about lungeDist', run.leapEnd >= 0 && Math.abs(run.leapt - COMBAT.lungeDist) <= 0.5, `leapt ${round(run.leapt)} m, design says ${COMBAT.lungeDist} m`);
+    const stop = lungeRun(true);
+    check('Slime lunge: a hit during the tell cancels it', stop.started && stop.cancelled && !gone(stop.e), stop.started ? `lunge cancelled=${stop.cancelled}, slime health ${stop.e.hp} of ${stop.e.type.hp}` : 'the slime never started a lunge');
+  }
+
   // ---- 10. Bark beetle shell ------------------------------------------------
   try {
     const shots = [];

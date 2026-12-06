@@ -38,4 +38,20 @@ console.log(await page.evaluate(new Function(tick + `
 `)));
 await page.waitForTimeout(700);
 await page.screenshot({ path: `${out}/bank.png` });
+// Open cue: a golem stuck after its slam shows the cool ring; a boar trotting does not.
+console.log(await page.evaluate(new Function(tick + `
+  g.setMouseDown(false);
+  g.clear(); tick(0.3);
+  g.player.pos.set(0, 0, 0); g.player.invuln = 1e9;
+  const golem = g.spawn('golem', -3.2, 2.2);
+  const boar = g.spawn('boar', 4.5, 3.5);
+  golem.slamCd = 0; boar.cd = 99;
+  let n = 0;
+  while (!(golem.recover > 0.5) && n++ < 400) { if (golem.slam <= 0 && !(golem.recover > 0)) { g.player.pos.set(golem.pos.x + 1.6, 0, golem.pos.z - 1.2); } tick(1 / 60); }
+  g.player.pos.set(golem.pos.x + 3.4, 0, golem.pos.z - 2.6);
+  tick(0.12);
+  return JSON.stringify({ recover: golem.recover, golemOpen: g.isOpen(golem, -1), boarOpen: g.isOpen(boar, -1) });
+`)));
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${out}/open.png` });
 await browser.close();
