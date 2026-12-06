@@ -1,0 +1,93 @@
+# Archer: working notes for every thread
+
+Singleplayer arena-survival archer in three.js and Vite. An exiled hunter survives the
+forest's trial in a round glade. Live at https://aptyll.github.io/Archer/ (deploys on
+every push to `main`).
+
+## Commands
+
+```sh
+npm install
+npm run dev      # local dev server
+npm run build    # production build in dist/
+npm run smoke    # build, boot in a headless browser, bot plays 60 simulated seconds
+npm run perf     # draw calls and triangles per frame (not frame rate)
+npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
+```
+
+`npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
+console error, simulation stuck, nothing killable). It runs on every pull request and
+gates the deploy. Run it before every push. It cannot judge feel or frame rate.
+
+`npm run perf` reports render cost that is the same on every machine. On 6 December
+the empty glade cost 538 draw calls and 438,000 triangles per frame before the foliage
+pass, and 561 draw calls and 1,273,000 triangles after it, with about 15 more draw
+calls per enemy. The scene is rendered three times
+per frame (4096 px shadow map, color pass, normal pass for the ink outlines), so every
+new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for anything
+repeated, and run `npm run perf` before and after adding world detail.
+
+`npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
+perfect window, pierce, weak points, ricochet, wall slam, bowling, focus) through the
+real draw-and-release input and compares the outcome with the design numbers. It needs
+`window.__g` and a spawn helper (`g.spawn` or `window.__spawn`) under `?test=1`. It runs
+on every pull request and gates the deploy together with the smoke check. When you add
+or change a mechanic on purpose, update its check in `tools/mechanics.mjs` in the same
+change.
+
+## Landing work
+
+- Run `npm run smoke` before you push. A red check on `main` blocks the deploy.
+- Keep changes small and rebase on the latest `main` right before you push. Several
+  threads work in this repository at the same time.
+- `src/main.js` is the shared hot file (loop, input, player, waves, damage, camera).
+  Keep edits there as small as you can. A new system goes in its own module and is
+  wired in with a few lines.
+- Never skip or weaken the smoke check to get green. Fix the game.
+- Before you start building, fetch `main` and read its log. It changes several times
+  an hour, and an hour-old picture of it is wrong.
+- If you change the `?test=1` hook (`window.__sim`), keep its return fields
+  (`aim, wave, score, hp, enemies, over, kinds`): the smoke check reads them.
+
+## Decisions that bind all work
+
+- Art style is toon with ink outlines. Competitive desktop game: precise mouse and
+  keyboard, tight timings, dense but clean HUD. Not mobile-style.
+- Orange-red is reserved for danger (enemy shots, telegraphs, enemy eyes and cores).
+  Player effects are cool white, cyan and white-gold. Foliage stays in muted cool greens.
+- No em dashes in any text: UI, comments, docs, commit messages.
+- Feel is tuned by Noah in the tuning panel (backquote key). Add new feel values to
+  `TUNE` and the panel instead of hard-coding them.
+
+## Map of the code
+
+| File | What it holds |
+| --- | --- |
+| `src/main.js` | Game loop, input, player, bow draw, waves, damage, camera, test hooks |
+| `src/styles.js` | Art styles: palettes, materials, lighting, post settings |
+| `src/post.js` | Ink outlines, grade, vignette, tone mapping |
+| `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
+| `src/archer.js` | Ranger model and animation |
+| `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
+| `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
+| `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
+| `src/lab.js` | Core-fun lab switches, off by default |
+| `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
+| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary |
+| `src/audio.js` | Synthesized sound (WebAudio), no sample files |
+| `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
+| `tools/smoke.mjs` | The smoke check |
+| `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
+| `tools/mechanics.mjs` | Scripted check per combat mechanic |
+| `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
+
+URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
+`?hud=0` hides the HUD, `?style=toon|lowpoly|pastel` picks the art style.
+
+## Cloud workspace notes
+
+- Playwright and Chromium are preinstalled in Claude cloud sessions. Do not add
+  Playwright to `package.json`; the workflows install it themselves.
+- Asset sites (kenney.nl, opengameart.org, freesound.org) and CDNs are not reachable
+  from the cloud workspace. GitHub and npm are.
+- Headless runs use software rendering, so frame rate measured there means nothing.
