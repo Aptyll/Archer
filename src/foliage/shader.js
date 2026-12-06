@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND, WIND_GLSL } from '../wind.js';
 
 // Shared GPU state for every foliage material: wind, things that push plants
 // aside (movers), radial ripples (impulses), and the camera direction used to
@@ -9,9 +10,8 @@ export const MAX_IMPULSES = 12;
 export function createFoliageUniforms() {
   return {
     uTime: { value: 0 },
-    uWindDir: { value: new THREE.Vector2(0.8, 0.6).normalize() },
-    uWindStr: { value: 1 },
-    uGust: { value: 0 },
+    // Wind is shared with the trees and the clouds: see src/wind.js.
+    ...WIND,
     uMovers: { value: Array.from({ length: MAX_MOVERS }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uMoverCount: { value: 0 },
     uImpulses: { value: Array.from({ length: MAX_IMPULSES }, () => new THREE.Vector4(0, 0, -99, 0)) },
@@ -19,19 +19,9 @@ export function createFoliageUniforms() {
   };
 }
 
-const GLSL_NOISE = /* glsl */ `
-float folHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float folNoise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(folHash(i), folHash(i + vec2(1.0, 0.0)), u.x), mix(folHash(i + vec2(0.0, 1.0)), folHash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-`;
-
 const COMMON = /* glsl */ `
 uniform float uTime;
-uniform vec2 uWindDir;
-uniform float uWindStr;
-uniform float uGust;
+${WIND_GLSL}
 uniform vec4 uMovers[${MAX_MOVERS}];
 uniform int uMoverCount;
 uniform vec4 uImpulses[${MAX_IMPULSES}];
@@ -45,7 +35,7 @@ uniform float uTipAmt;
 uniform float uFadeMin;
 varying float vTip;
 varying vec3 vFolW;
-${GLSL_NOISE}
+varying float vWindSheen;
 `;
 
 // Runs in object space after <begin_vertex>. Offsets are computed in world
@@ -83,13 +73,14 @@ const VERTEX = /* glsl */ `
   float folK = folH * folH;
   vec3 folOff = vec3(0.0);
 
-  // Wind: scrolling noise, a travelling gust band, and a fast flutter.
-  float wn = folNoise(folBase * 0.16 - uWindDir * uTime * 0.55);
-  float band = pow(0.5 + 0.5 * sin(dot(folBase, uWindDir) * 0.21 - uTime * 1.6), 5.0);
-  float wind = (0.25 + 0.75 * wn) * uWindStr + band * (0.35 + uGust * 1.4) + uGust * 0.6;
+  // Wind: the shared field (patches of air plus a travelling gust front), and a
+  // fast flutter of this plant's own.
+  float wind = windAt(folBase);
   float flutter = sin(uTime * 3.3 + folBase.x * 1.9 + folBase.y * 1.3 + folH * 2.0) * (0.12 + uGust * 0.15);
   folOff.xz += uWindDir * (wind + flutter) * uSway * folK;
   folOff.xz += vec2(-uWindDir.y, uWindDir.x) * flutter * 0.5 * uSway * folK;
+  // Tips catch the light as a gust front passes: this is what reads from above.
+  vWindSheen = windGustAt(folBase) * folH * uWindBand.y;
 
   // Movers push plants away from them (player, enemies, arrows).
   vec2 push = vec2(0.0);
@@ -212,7 +203,8 @@ export function patchFoliageMaterial(mat, U, opts = {}) {
         `#include <color_fragment>
   diffuseColor.a *= folAlpha;
   diffuseColor.rgb *= mix(uAO, 1.0, vTip);
-  diffuseColor.rgb = mix(diffuseColor.rgb, uTipTint, smoothstep(0.55, 1.0, vTip) * uTipAmt);`
+  diffuseColor.rgb = mix(diffuseColor.rgb, uTipTint, smoothstep(0.55, 1.0, vTip) * uTipAmt);
+  diffuseColor.rgb *= 1.0 + vWindSheen * 0.5;`
       )
       .replace(
         '#include <normal_fragment_begin>',
