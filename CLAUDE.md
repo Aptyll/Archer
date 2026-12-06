@@ -28,7 +28,8 @@ new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for an
 repeated, and run `npm run perf` before and after adding world detail.
 
 `npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
-perfect window, pierce, weak points, ricochet, wall slam, bowling, focus) through the
+perfect window, pierce, weak points, ricochet, wall slam, snap shots, nock beat, bodies
+fly, slime lunge, steady hold, focus) through the
 real draw-and-release input and compares the outcome with the design numbers. It needs
 `window.__g` and a spawn helper (`g.spawn` or `window.__spawn`) under `?test=1`. It runs
 on every pull request and gates the deploy together with the smoke check. When you add
@@ -71,7 +72,9 @@ change.
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
 | `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
-| `src/lab.js` | Core-fun lab switches, off by default |
+| `src/combat.js` | Decided core combat rules: nock beat and snap shots, slime lunge, pack spawns, bodies fly, bounce preview |
+| `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
+| `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
 | `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
