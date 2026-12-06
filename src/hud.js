@@ -32,8 +32,8 @@ export class Hud {
 
       <section class="hud-tl">
         <div class="panel trial">
-          <div class="row"><span class="lbl">Trial of the Glade</span><span class="timer" id="t-time">00:00</span></div>
-          <div class="row big"><span class="wave">Wave <b id="t-wave">0</b></span><span class="remain" id="t-sub">Prepare</span></div>
+          <div class="row"><span class="lbl" id="t-name">Trial of the Glade</span><span class="timer" id="t-time">00:00</span></div>
+          <div class="row big"><span class="wave">Wave <b id="t-wave">0</b><small id="t-of"></small></span><span class="remain" id="t-sub">Prepare</span></div>
           <div class="bar thin"><div class="fill" id="t-fill"></div></div>
         </div>
         <div class="fps" id="fps"></div>
@@ -56,7 +56,7 @@ export class Hud {
 
       <section class="hud-bc">
         <div class="vitals panel">
-          <div class="row"><span class="lbl">The Exile</span><span class="hpnum"><b id="hp-num">100</b> / 100</span></div>
+          <div class="row"><span class="lbl">The Exile</span><span class="hpnum"><b id="hp-num">100</b> / <span id="hp-max">100</span></span></div>
           <div class="bar hp"><div class="lag" id="hp-lag"></div><div class="fill" id="hp-fill"></div><div class="ticks"></div></div>
         </div>
         <div class="abilities">
@@ -103,6 +103,7 @@ export class Hud {
           <h2>Paused</h2>
           <button id="resume" class="primary">Resume <kbd>Esc</kbd></button>
           <button id="restart2">Restart run <kbd>R</kbd></button>
+          <div class="tier" id="pause-tier"></div>
           <table class="binds">
             <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
             <tr><td>Aim</td><td><kbd>Mouse</kbd></td></tr>
@@ -156,6 +157,14 @@ export class Hud {
 
   setPaused(p) {
     this.el.pause.classList.toggle('hidden', !p);
+  }
+
+  // Name the trial tier in the top left panel and size the health readout to it.
+  setTrial(label, maxHp, waves) {
+    document.getElementById('t-name').textContent = label;
+    document.getElementById('t-of').textContent = ` / ${waves}`;
+    document.getElementById('hp-max').textContent = maxHp;
+    this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
   }
 
   // Back to a fresh run without rebuilding the HUD.
