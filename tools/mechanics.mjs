@@ -482,6 +482,34 @@ function suite() {
     note('Tusk boar checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
   }
 
+  // ---- 12. Hit reactions never grow an enemy ----------------------------------
+  // Noah saw Mother Gloop swell past the screen: the hit squash compounded on enemies
+  // whose update does not reset their scale (guardians, anything stunned).
+  {
+    const cases = [['gloop', {}], ['mossback', {}], ['widow', {}], ['ironbark', {}], ['razortusk', {}], ['purple', { stun: 30 }]];
+    const grown = [];
+    for (const [type, props] of cases) {
+      reset();
+      let e;
+      try {
+        e = place(type, 0, -9, props);
+      } catch {
+        continue;
+      }
+      let peak = 0;
+      for (let i = 0; i < Math.round(20 / DT); i++) {
+        if (i % Math.round(0.12 / DT) === 0) e.hitT = 1; // a hit every 0.12 s for 20 s
+        tick();
+        if (gone(e)) break;
+        peak = Math.max(peak, e.group.scale.x, e.group.scale.y, e.group.scale.z);
+      }
+      tick(Math.round(0.5 / DT));
+      const settled = Math.max(e.group.scale.x, e.group.scale.y, e.group.scale.z);
+      if (peak > 1.35 || settled > 1.05) grown.push(`${type}: peak ${round(peak)}, after ${round(settled)}`);
+    }
+    check('Hit reactions never grow an enemy (20 s of hits)', grown.length === 0, grown.length ? grown.join('; ') : 'all guardians and a stunned slime stayed within 1.35x and settled back to 1x');
+  }
+
   // ---- Movement momentum: run, roll and slide chain without losing speed. ----
   try {
     if (!('overspeedDecay' in TUNE) || typeof g.roll !== 'function' || typeof g.slide !== 'function' || !g.camRight) {

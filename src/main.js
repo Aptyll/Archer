@@ -1295,6 +1295,14 @@ function updateEnemies(dt) {
       if (k >= 1) popEnemy(e);
       continue;
     }
+    // Undo last frame's hit squash first, so it can never compound (a stunned
+    // enemy or a guardian whose update does not reset its scale grew without end).
+    if (e.sq) {
+      e.group.scale.x /= e.sq[0];
+      e.group.scale.y /= e.sq[1];
+      e.group.scale.z /= e.sq[0];
+      e.sq = null;
+    }
     if (e.stun > 0) {
       // Stunned: wobble in place.
       e.stun -= dt;
@@ -1309,9 +1317,10 @@ function updateEnemies(dt) {
     if (e.hitT > 0) {
       e.hitT = Math.max(0, e.hitT - dt * 7);
       const h = Math.sin(e.hitT * Math.PI) * e.hitT;
-      e.group.scale.x *= 1 + h * 0.22;
-      e.group.scale.z *= 1 + h * 0.22;
-      e.group.scale.y *= 1 - h * 0.2;
+      e.sq = [1 + h * 0.22, 1 - h * 0.2];
+      e.group.scale.x *= e.sq[0];
+      e.group.scale.z *= e.sq[0];
+      e.group.scale.y *= e.sq[1];
     }
   }
   // Separation and world collision.

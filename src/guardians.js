@@ -139,6 +139,8 @@ function makeGloop(S, M) {
 
   let added = false;
   e.update = (dt, ctx) => {
+    // main.js squashes group.scale for hit reactions each frame; start from 1 so it never compounds.
+    group.scale.setScalar(1);
     if (!added) {
       // The telegraph lives in the scene, not the moving group.
       group.parent?.add(tele);
@@ -364,6 +366,8 @@ function makeMossback(S, M) {
 
   let added = false;
   e.update = (dt, ctx) => {
+    // main.js squashes group.scale for hit reactions each frame; start from 1 so it never compounds.
+    group.scale.setScalar(1);
     if (!added) {
       group.parent?.add(hazards);
       added = true;
@@ -620,6 +624,8 @@ function makeWidow(S, M) {
   e.hurtbox = () => ({ r: 1.0, y0: 0, y1: 1.6 });
 
   e.update = (dt, ctx) => {
+    // main.js squashes group.scale for hit reactions each frame; start from 1 so it never compounds.
+    group.scale.setScalar(1);
     e.spawn = Math.min(1, e.spawn + dt * 1.4);
     e.t += dt;
     const pl = ctx.player.pos;
@@ -820,6 +826,8 @@ function makeIronbark(S, M) {
   e.hurtbox = () => ({ r: 1.2, y0: 0, y1: 3.2 });
 
   e.update = (dt, ctx) => {
+    // main.js squashes group.scale for hit reactions each frame; start from 1 so it never compounds.
+    group.scale.setScalar(1);
     e.spawn = Math.min(1, e.spawn + dt * 1.0);
     e.t += dt;
     const pl = ctx.player.pos;
