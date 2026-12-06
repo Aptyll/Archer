@@ -1,7 +1,8 @@
 name: Check
 
-# Runs the smoke check on every pull request: build the game, boot it in a headless
-# browser, let a bot play 60 simulated seconds, fail on any error.
+# Runs the checks on every pull request: build the game, boot it in a headless
+# browser, let a bot play 60 simulated seconds, check every combat mechanic, and
+# play the whole trial through to the win card. Fails on any error.
 
 on:
   pull_request:
@@ -33,3 +34,5 @@ jobs:
         run: npm run smoke
       - name: Mechanic checks
         run: node tools/mechanics.mjs
+      - name: Full-run check
+        run: node tools/trial.mjs

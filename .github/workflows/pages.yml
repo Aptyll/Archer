@@ -35,6 +35,8 @@ jobs:
         run: node tools/smoke.mjs
       - name: Mechanic checks
         run: node tools/mechanics.mjs
+      - name: Full-run check
+        run: node tools/trial.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
