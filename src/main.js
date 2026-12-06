@@ -5,14 +5,18 @@ import { buildWorld, PLAY_R } from './world.js';
 import { createArcher } from './archer.js';
 import { createEnemy, makeThornMesh, ENEMY_TYPES } from './enemies.js';
 import { Hud, fmtTime } from './hud.js';
+import { Sound } from './audio.js';
+const sfx = new Sound();
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
+import { Flow, makeTarget } from './flow.js';
+import { store } from './store.js';
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 const params = new URLSearchParams(location.search);
-let styleId = params.get('style') || localStorage.getItem('archer-style') || 'toon';
+let styleId = params.get('style') || store.get('archer-style') || 'toon';
 if (params.get('hud') === '0') document.body.classList.add('nohud');
 if (!STYLES[styleId]) styleId = 'toon';
 const S = STYLES[styleId];
@@ -40,9 +44,9 @@ const TUNE = {
   drawTime: 0.85,
   minDraw: 0.12,
   rollDist: 3.6,
-  rollTime: 0.38,
+  rollTime: 0.3,
   rollIframeStart: 0.02,
-  rollIframeEnd: 0.3,
+  rollIframeEnd: 0.24,
   rollCooldown: 0.75,
   rollBuffer: 0.15,
   rollEndLag: 0.06,
@@ -53,7 +57,9 @@ const TUNE = {
   camLookMax: 3,
   camWidenFull: 0.04,
   maxHp: 100,
-  invuln: 0.9,
+  invuln: 0.5,
+  sway: 6, // degrees of aim sway when a full draw is held past the perfect window
+  swayRamp: 1,
   playerR: 0.42, // body size for walls and cover
   playerHurtR: 0.3, // smaller, forgiving hurtbox for damage
 };
@@ -151,6 +157,8 @@ const player = {
   endLag: 0,
   hurtT: 0,
   deadT: -1,
+  fullAge: -1,
+  glintT: 0,
   releaseQueued: false,
   recoverT: 1,
   drawAge: 0,
@@ -171,8 +179,15 @@ const state = {
   hits: 0,
   damageTaken: 0,
   runTime: 0,
+  focus: 0,
+  focusT: 0,
+  perfects: 0,
+  waveHit: false,
   phase: 'intermission',
   phaseT: 2.2,
+  waveT: 0,
+  killedBy: '',
+  runId: 0,
   toSpawn: 0,
   spawnT: 0,
   over: false,
@@ -200,7 +215,13 @@ addEventListener('keydown', (e) => {
   }
   if (k === '`') toggleGui();
   if (k === 'h') debug.hitboxes = !debug.hitboxes;
+  if (k === 'm') hud.banner(sfx.toggleMute() ? 'Sound off<small>M to turn it back on</small>' : 'Sound on', 1);
   if (k === 'r' && (state.over || state.paused)) restart();
+  if (k === 'enter') flow.skip();
+  if (k === 'f3') {
+    e.preventDefault();
+    setDev(!document.body.classList.contains('dev'));
+  }
   if (k === 'escape' && !state.over) setPaused(!state.paused);
   if (['1', '2', '3'].includes(k)) setStyle(['lowpoly', 'toon', 'pastel'][+k - 1]);
 });
@@ -214,7 +235,10 @@ addEventListener('pointermove', (e) => {
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
 });
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (e.button === 0) mouseDown = true;
+  if (e.button === 0) {
+    mouseDown = true;
+    if (player.rollAge >= 0) player.drawBuffered = true;
+  }
 });
 addEventListener('pointerup', (e) => {
   if (e.button === 0) mouseDown = false;
@@ -223,7 +247,7 @@ addEventListener('contextmenu', (e) => e.preventDefault());
 
 function setStyle(id) {
   if (id === styleId) return;
-  localStorage.setItem('archer-style', id);
+  store.set('archer-style', id);
   const u = new URL(location.href);
   u.searchParams.set('style', id);
   location.href = u.toString();
@@ -235,10 +259,65 @@ function setPaused(p) {
   if (p) {
     mouseDown = false;
     keys.clear();
+    // Pausing cancels a draw instead of firing it.
+    player.drawing = false;
+    player.draw = 0;
+    archer.setDraw(0, false);
+    sfx.bowDraw(0, false, false);
   }
 }
+// Developer chrome (FPS readout, art style buttons) stays out of a player's way.
+// F3 toggles it and the choice is remembered; ?dev=1 forces it on.
+function setDev(on) {
+  document.body.classList.toggle('dev', on);
+  store.set('archer-dev', on ? '1' : '0');
+}
+if (params.get('dev') === '1' || store.get('archer-dev') === '1') document.body.classList.add('dev');
+
+// Restart in place: no page reload, so a retry costs a fraction of a second.
 function restart() {
-  location.reload();
+  state.runId++;
+  for (const e of enemies) {
+    e.bar.dispose(scene);
+    scene.remove(e.group);
+  }
+  enemies.length = 0;
+  for (const t of thorns) {
+    scene.remove(t.mesh);
+    thornPool.push(t.mesh);
+  }
+  thorns.length = 0;
+  for (const w of waves) {
+    scene.remove(w.m);
+    w.m.geometry.dispose();
+    w.m.material.dispose();
+  }
+  waves.length = 0;
+  while (arrows.list.length) arrows.remove(0);
+  hud.reset();
+
+  player.pos.set(0, 0, 0);
+  player.vel.set(0, 0, 0);
+  Object.assign(player, {
+    hp: TUNE.maxHp, drawing: false, draw: 0, fullFlash: false, invuln: 0, stepT: 0, dashCd: 0,
+    rollAge: -1, rollEase: 0, endLag: 0, hurtT: 0, deadT: -1, releaseQueued: false, recoverT: 1, drawAge: 0, speedMul: 1,
+    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false,
+  });
+  player.bar.set(1);
+  archer.root.visible = true;
+  archer.setDraw(0, false);
+  mouseDown = false;
+  dashBufferT = 0;
+
+  Object.assign(state, {
+    score: 0, wave: 0, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
+    focus: 0, focusT: 0, perfects: 0, waveHit: false,
+    phase: 'intermission', phaseT: 1.2, waveT: 0, killedBy: '', toSpawn: 0, spawnT: 0,
+    over: false, paused: false, hitStop: 0, shake: 0,
+  });
+  flow.reset();
+  document.getElementById('gameover').classList.add('hidden');
+  camTarget.copy(player.pos);
 }
 
 // ---------------------------------------------------------------------------
@@ -309,6 +388,23 @@ async function toggleGui() {
 // ---------------------------------------------------------------------------
 const hud = new Hud(S);
 const banner = (html, t) => hud.banner(html, t);
+const flow = new Flow(
+  {
+    S, params, state, player, camera, colliders: world.colliders, banner,
+    makeTarget: () => makeTarget(S),
+    spawn: (e, x, z) => spawnEnemy(e, x, z),
+    remove: (e) => {
+      fx.burst(tmp.set(e.pos.x, 1, e.pos.z), P.stumpTop, 14, { speed: 3, up: 3, size: 0.12, life: 0.6 });
+      e.dead = true;
+    },
+    onDone: (skipped) => {
+      // The warm-up never counts toward the run.
+      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, phase: 'intermission', phaseT: skipped ? 1.2 : 2.4 });
+      if (!skipped) banner('The trial begins<small>Survive, and earn your way home</small>', 2.2);
+    },
+  },
+  { enabled: !SHOT && !params.has('test') }
+);
 document.getElementById('restart2').addEventListener('click', () => restart());
 document.getElementById('resume').addEventListener('click', () => setPaused(false));
 document.querySelectorAll('#styles button').forEach((b) => {
@@ -326,6 +422,7 @@ const aimDir = new THREE.Vector3(0, 0, 1);
 const tmp = new THREE.Vector3();
 
 function collideCircle(pos, r) {
+  let hitCover = false;
   for (const c of world.colliders) {
     const dx = pos.x - c.x;
     const dz = pos.z - c.z;
@@ -334,6 +431,7 @@ function collideCircle(pos, r) {
     if (d < min && d > 1e-5) {
       pos.x = c.x + (dx / d) * min;
       pos.z = c.z + (dz / d) * min;
+      hitCover = true;
     }
   }
   const d = Math.hypot(pos.x, pos.z);
@@ -341,10 +439,12 @@ function collideCircle(pos, r) {
     pos.x *= (PLAY_R - r) / d;
     pos.z *= (PLAY_R - r) / d;
   }
+  return hitCover;
 }
 
 function spawnEnemy(typeId, x, z) {
-  const e = createEnemy(S, M, typeId);
+  const e = typeof typeId === 'string' ? createEnemy(S, M, typeId) : typeId;
+  typeId = e.typeId;
   e.pos.set(x, 0, z);
   e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
   scene.add(e.group);
@@ -383,14 +483,16 @@ function spawnPoint(typeId) {
 function killEnemy(e) {
   // Score now; the body inflates for a beat and then pops (see updateEnemies).
   e.dying = 0;
-  state.score += e.type.score;
-  state.kills++;
-  hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), `+${e.type.score}`, 'heal');
+  const pts = Math.round(e.type.score * FOCUS_MULT[state.focus]);
+  state.score += pts;
+  if (!e.practice) state.kills++;
+  if (pts) hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), `+${pts}`, 'heal');
   state.hitStop = 0.05;
 }
 
 function popEnemy(e) {
   e.dead = true;
+  sfx.pop();
   const c = P[e.type.color];
   const p = tmp.set(e.pos.x, e.body.position.y + e.r * 0.8, e.pos.z);
   fx.burst(p, c, 14 + Math.round(e.r * 14), { speed: 4 + e.r * 2, up: 4, size: 0.12 + e.r * 0.12, life: 0.75 });
@@ -400,20 +502,67 @@ function popEnemy(e) {
   state.shake = Math.max(state.shake, 0.12 + e.r * 0.1);
 }
 
+// Which side of the enemy the arrow struck, from arrow travel vs enemy facing.
+// > 0.45 means the arrow travels the way the enemy faces: it hit the back.
+function hitSide(e, arrow) {
+  const f = tmp.set(Math.sin(e.yaw || 0), 0, Math.cos(e.yaw || 0));
+  const d = new THREE.Vector3(arrow.vel.x, 0, arrow.vel.z).normalize();
+  return d.dot(f);
+}
+
 function hitEnemy(e, arrow) {
-  e.hp -= arrow.dmg;
+  const side = hitSide(e, arrow);
+  const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
+  // Spitter hood: front hits glance off unless it is winding up. A perfect shot breaks it.
+  if (e.hooded && side < -0.3 && !e.hoodOpen()) {
+    if (arrow.perfect) {
+      e.breakHood();
+      hud.floater(at, 'Hood broken', 'crit');
+      fx.burst(arrow.pos, P.leaf, 12, { speed: 3.5, up: 3, size: 0.1, life: 0.6 });
+    } else {
+      e.blockT = 1;
+      hud.floater(at, 'Blocked', 'block');
+      fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
+      sfx.hit('block');
+      return 'deflect';
+    }
+  }
+  if (e.shelled && side < -0.3 && !arrow.perfect) {
+    e.blockT = 1;
+    hud.floater(at, 'Blocked', 'block');
+    fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
+    return 'deflect';
+  }
+  let dmg = arrow.dmg;
+  let tag = arrow.perfect ? 'perfect' : dmg >= 3 ? 'crit' : '';
+  if (e.weakBack && side > 0.45) {
+    dmg *= 3;
+    tag = 'weak';
+  }
+  e.hp -= dmg;
   e.flash = 1;
   e.hitT = 1;
   if (!arrow.counted) {
     arrow.counted = true;
     state.hits++;
+    if (arrow.perfect) {
+      state.perfects++;
+      state.focus = Math.min(5, state.focus + 1);
+      state.focusT = 4;
+    }
   }
-  e.bar.set(e.hp / e.type.hp);
+  e.bar.set(Math.max(0, e.hp) / e.type.hp);
   tmp.copy(arrow.vel).setY(0).normalize();
-  e.kb.addScaledVector(tmp, (4 + arrow.power * 8) / e.r / (e.type.kbResist || 1));
-  hud.floater(new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z), String(arrow.dmg), arrow.dmg >= 3 ? 'crit' : '');
+  const kb = arrow.perfect ? 22 : 4 + arrow.power * 8;
+  e.kb.addScaledVector(tmp, kb / e.r / (e.type.kbResist || 1));
+  if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
+  if (e.typeId === 'small' || e.typeId === 'purple') e.bowling = 0.4;
+  hud.floater(at, tag === 'weak' ? `${dmg}!` : String(dmg), tag);
+  sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
+  flow.onHit(e, arrow);
   if (e.hp <= 0) killEnemy(e);
+  return 'hit';
 }
 
 function spawnThorn(from, dir) {
@@ -421,6 +570,7 @@ function spawnThorn(from, dir) {
   scene.add(mesh);
   mesh.position.copy(from);
   mesh.lookAt(from.clone().add(dir));
+  sfx.spit();
   thorns.push({ mesh, pos: mesh.position, vel: dir.clone().multiplyScalar(8.5), age: 0 });
   fx.burst(from, P.spitter, 5, { speed: 1.5, up: 1, size: 0.07, life: 0.3 });
 }
@@ -434,7 +584,7 @@ function updateThorns(dt) {
     t.mesh.rotateZ(dt * 12);
     let gone = t.age > 2.6;
     if (!gone && segCircle(p0, t.pos, player.pos.x, player.pos.z, TUNE.playerHurtR + 0.1) >= 0) {
-      damagePlayer(15, t.pos);
+      damagePlayer(20, t.pos, 'a thorn spitter');
       gone = true;
     }
     if (!gone) for (const c of world.colliders) if (Math.hypot(c.x - t.pos.x, c.z - t.pos.z) < c.r && c.h > 0.9) gone = true;
@@ -448,12 +598,13 @@ function updateThorns(dt) {
 }
 
 function golemSlam(e, radius) {
+  sfx.slam();
   const p = new THREE.Vector3(e.pos.x + Math.sin(e.yaw) * 0.9, 0.1, e.pos.z + Math.cos(e.yaw) * 0.9);
   fx.burst(p, P.dust, 22, { speed: 7, up: 2.5, size: 0.18, life: 0.6 });
   fx.burst(p, P.rock, 10, { speed: 5, up: 5, size: 0.14, life: 0.7 });
   shockwave(p, radius);
   state.shake = Math.max(state.shake, 0.3);
-  if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(30, p);
+  if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
 }
 
 const waves = [];
@@ -485,9 +636,13 @@ function updateShockwaves(dt) {
   }
 }
 
-function damagePlayer(amount, from) {
+function damagePlayer(amount, from, by = '') {
   if (player.invuln > 0 || state.over || rollIframes()) return;
+  state.killedBy = by;
   state.damageTaken += Math.min(amount, player.hp);
+  state.focus = 0;
+  state.focusT = 0;
+  state.waveHit = true;
   player.hp = Math.max(0, player.hp - amount);
   player.invuln = TUNE.invuln;
   player.bar.set(player.hp / TUNE.maxHp);
@@ -495,6 +650,7 @@ function damagePlayer(amount, from) {
   tmp.set(player.pos.x - from.x, 0, player.pos.z - from.z).normalize();
   player.vel.addScaledVector(tmp, 12);
   player.hurtT = 1;
+  sfx.hurt();
   state.shake = 0.35;
   fx.burst(tmp.set(player.pos.x, 1, player.pos.z), '#ff6b6b', 10, { speed: 3, up: 3, size: 0.1, life: 0.5 });
   if (player.hp <= 0) gameOver();
@@ -506,17 +662,19 @@ function gameOver() {
   player.deadT = 0;
   player.rollAge = -1;
   archer.root.visible = true;
+  const prev = hud.best;
   const best = hud.saveBest(state.score);
   const acc = state.shots ? Math.round((state.hits / state.shots) * 100) : 0;
+  const gap = prev - state.score;
   const rows = [
     ['Wave reached', state.wave],
     ['Time survived', fmtTime(state.runTime)],
     ['Creatures felled', state.kills],
     ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
-    ['Damage taken', Math.round(state.damageTaken)],
     ['Score', state.score.toLocaleString(), true],
-    ['Best', best ? 'New best' : hud.best.toLocaleString()],
+    ['Best', best ? (prev ? `New best, up ${(state.score - prev).toLocaleString()}` : 'New best') : prev ? `${prev.toLocaleString()} (${gap.toLocaleString()} short)` : 'None yet'],
   ];
+  document.getElementById('go-by').textContent = state.killedBy ? `Felled by ${state.killedBy} on wave ${state.wave}` : `Felled on wave ${state.wave}`;
   const t = document.getElementById('go-stats');
   t.replaceChildren(
     ...rows.map(([k, v, hl]) => {
@@ -530,7 +688,10 @@ function gameOver() {
       return tr;
     })
   );
-  setTimeout(() => document.getElementById('gameover').classList.remove('hidden'), 700);
+  const run = state.runId;
+  setTimeout(() => {
+    if (run === state.runId && state.over) document.getElementById('gameover').classList.remove('hidden');
+  }, 450);
 }
 
 // ---------------------------------------------------------------------------
@@ -550,16 +711,38 @@ const axis = (pos, neg) => {
   return p ? 1 : n ? -1 : 0;
 };
 
+const FOCUS_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
+const isPerfect = () => player.draw >= 1 && player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow;
+const swayAmount = () =>
+  player.draw >= 1 && player.fullAge > ARROW.perfectWindow
+    ? THREE.MathUtils.degToRad(TUNE.sway) * Math.min(1, (player.fullAge - ARROW.perfectWindow) / TUNE.swayRamp)
+    : 0;
+const swayDir = new THREE.Vector3();
+function swayedAim() {
+  // Holding a full draw too long makes the aim drift.
+  const amp = swayAmount();
+  const a = (Math.sin(state.time * 6.3) + Math.sin(state.time * 10.7 + 1.3) * 0.45) / 1.45;
+  return swayDir.copy(aimDir).applyAxisAngle(UP, a * amp);
+}
+const UP = new THREE.Vector3(0, 1, 0);
+
 function fireArrow() {
-  const origin = archer.bow.getWorldPosition(new THREE.Vector3());
-  origin.y = ARROW.height;
-  origin.addScaledVector(aimDir, 0.4);
-  arrows.fire(origin, aimDir, player.draw);
+  const perfect = isPerfect();
+  const dir = swayedAim().clone();
+  // Spawn on the aim line itself (player center + muzzle), not at the bow mesh,
+  // so the arrow travels exactly along the drawn indicator.
+  const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
+  arrows.fire(origin, dir, player.draw, perfect);
+  sfx.release(player.draw, perfect);
   state.shots++;
+  flow.onShot();
   archer.release();
-  if (player.draw >= 1) state.shake = Math.max(state.shake, 0.12);
+  if (perfect) {
+    state.shake = Math.max(state.shake, 0.18);
+    fx.burst(origin, '#fff1c1', 12, { speed: 3, up: 1.5, size: 0.09, life: 0.4, gravity: 0 });
+  } else if (player.draw >= 1) state.shake = Math.max(state.shake, 0.1);
   // Small recoil nudge opposite the shot, then speed recovers.
-  player.vel.addScaledVector(aimDir, -TUNE.releaseNudge);
+  player.vel.addScaledVector(dir, -TUNE.releaseNudge);
   player.recoverT = 0;
 }
 
@@ -584,7 +767,9 @@ function updatePlayer(dt) {
   const facing = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
 
   // ---- Dodge roll: one charge, buffered, eased, no steering. ----
+  const cdWas = player.dashCd;
   player.dashCd = Math.max(0, player.dashCd - dt);
+  if (cdWas > 0 && player.dashCd <= 0 && !state.over) sfx.rollReady();
   dashBufferT = Math.max(0, dashBufferT - dt);
   player.endLag = Math.max(0, player.endLag - dt);
   if (dashBufferT > 0 && player.dashCd <= 0 && !rolling() && !state.over) {
@@ -592,13 +777,17 @@ function updatePlayer(dt) {
     player.rollAge = 0;
     player.rollEase = 0;
     player.dashCd = TUNE.rollCooldown;
-    player.rollDir.copy(move.lengthSq() > 0 ? move : facing);
+    flow.onRoll();
+    // No movement key held: roll toward the cursor.
+    player.rollDir.copy(move.lengthSq() > 0 ? move : aimDir);
+    player.drawBuffered = mouseDown;
     player.yaw = Math.atan2(player.rollDir.x, player.rollDir.z);
     if (!TUNE.rollKeepsDraw && player.drawing) {
       player.drawing = false;
       player.draw = 0;
     }
     fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 9, { speed: 2.6, up: 1.4, size: 0.13, life: 0.45 });
+    sfx.roll();
   }
 
   if (rolling()) {
@@ -670,21 +859,37 @@ function updatePlayer(dt) {
   archer.root.rotation.y = player.yaw;
 
   // ---- Bow draw ----
+  // A draw pressed in the last 0.1 s of a roll is buffered and starts as the roll ends.
   const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw);
   if (mouseDown && canDraw) {
     if (!player.drawing) {
       player.drawing = true;
       player.draw = 0;
       player.drawAge = 0;
+      player.fullAge = -1;
+      player.cued = false;
       player.fullFlash = false;
     }
     player.releaseQueued = false;
     player.drawAge += dt;
     player.draw = Math.min(1, player.draw + dt / TUNE.drawTime);
+    if (!player.cued && player.draw >= 1 - 0.15 / TUNE.drawTime) {
+      player.cued = true;
+      sfx.perfectCue();
+    }
+    if (player.draw >= 1) player.fullAge += dt;
     if (player.draw >= 1 && !player.fullFlash) {
       player.fullFlash = true;
-      const bp = archer.bow.getWorldPosition(new THREE.Vector3());
-      fx.burst(bp, P.playerFx, 10, { speed: 2.5, up: 1.5, size: 0.08, life: 0.4, gravity: 0 });
+      player.fullAge = 0;
+    }
+    // Glint while the perfect window is open.
+    if (isPerfect()) {
+      player.glintT -= dt;
+      if (player.glintT <= 0) {
+        player.glintT = 0.03;
+        const bp = archer.bow.getWorldPosition(new THREE.Vector3());
+        fx.burst(bp, '#fff1c1', 3, { speed: 2.2, up: 1.2, size: 0.08, life: 0.3, gravity: 0 });
+      }
     }
   } else if (player.drawing) {
     if (rolling()) {
@@ -701,18 +906,21 @@ function updatePlayer(dt) {
     }
   }
   archer.setDraw(player.draw, player.drawing);
+  sfx.bowDraw(player.draw, player.drawing, isPerfect());
 
   player.hurtT = Math.max(0, player.hurtT - dt * 3.5);
   if (player.deadT >= 0) player.deadT += dt;
   const spd = rolling() ? 0 : Math.hypot(player.vel.x, player.vel.z);
-  archer.animate(dt, {
+  const stepped = archer.animate(dt, {
     speed: spd,
+    vel: player.vel,
     drawing: player.drawing,
     roll: rolling() ? player.rollAge / TUNE.rollTime : -1,
     hurt: player.hurtT,
     dead: player.deadT,
     t: state.time,
   });
+  if (stepped) sfx.footstep(Math.min(1, spd / TUNE.topSpeed), player.drawing);
   if (spd > 1 && !rolling()) {
     player.stepT -= dt;
     if (player.stepT <= 0) {
@@ -726,7 +934,7 @@ function updatePlayer(dt) {
   player.bar.setSub(1 - player.dashCd / TUNE.rollCooldown);
   player.bar.update(dt, player.pos, 2.35, camera);
 
-  indicator.update(dt, state.time, player.pos, player.yaw, aimDir, player.draw, ARROW.range(Math.max(player.draw, TUNE.minDraw)), player.drawing);
+  indicator.update(dt, state.time, player.pos, player.yaw, player.drawing ? swayedAim() : aimDir, player.draw, ARROW.range(Math.max(player.draw, TUNE.minDraw)), player.drawing);
 }
 
 const enemyCtx = { player, fx, P, spawnThorn, onSlam: golemSlam };
@@ -747,7 +955,16 @@ function updateEnemies(dt) {
       if (k >= 1) popEnemy(e);
       continue;
     }
-    e.update(dt, enemyCtx);
+    if (e.stun > 0) {
+      // Stunned: wobble in place.
+      e.stun -= dt;
+      e.group.rotation.z = Math.sin(state.time * 30) * 0.08 * Math.min(1, e.stun * 3);
+      e.pos.addScaledVector(e.kb, dt);
+      e.kb.multiplyScalar(Math.pow(0.002, dt));
+      if (e.stun <= 0) e.group.rotation.z = 0;
+    } else {
+      e.update(dt, enemyCtx);
+    }
     // Hit reaction: a quick squash that springs back.
     if (e.hitT > 0) {
       e.hitT = Math.max(0, e.hitT - dt * 7);
@@ -775,18 +992,58 @@ function updateEnemies(dt) {
         b.pos.z += (dz / d) * push * (1 - wa);
       }
     }
-    collideCircle(a.pos, a.r * 0.8);
+    const slammed = collideCircle(a.pos, a.r * 0.8);
+    if (a.slamWatch > 0) {
+      a.slamWatch -= dt;
+      if (slammed && !(a.dying >= 0)) {
+        // Wall slam: a perfect knockback into cover.
+        a.slamWatch = 0;
+        a.stun = 0.6;
+        a.kb.set(0, 0, 0);
+        a.hp -= 2;
+        a.flash = 1;
+        a.bar.set(Math.max(0, a.hp) / a.type.hp);
+        hud.floater(new THREE.Vector3(a.pos.x, a.barHeight(), a.pos.z), 'Slam +2', 'weak');
+        fx.burst(tmp.set(a.pos.x, 0.5, a.pos.z), P.dust, 12, { speed: 4, up: 2, size: 0.14, life: 0.5 });
+        state.shake = Math.max(state.shake, 0.2);
+        if (a.hp <= 0) killEnemy(a);
+      }
+    }
+    // Bowling: a slime knocked fast enough bumps the slimes it runs into.
+    if (a.bowling > 0) {
+      a.bowling -= dt;
+      const sp = Math.hypot(a.kb.x, a.kb.z);
+      if (sp > 4) {
+        for (const b of enemies) {
+          if (b === a || b.dying >= 0 || b.dead || (b.typeId !== 'small' && b.typeId !== 'purple')) continue;
+          if (a.bowled?.has(b)) continue;
+          const d = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+          if (d < (a.r + b.r) * 1.05) {
+            (a.bowled ||= new Set()).add(b);
+            b.kb.addScaledVector(a.kb, 0.7);
+            b.hp -= 1;
+            b.flash = 1;
+            b.hitT = 1;
+            b.bowling = 0.3;
+            b.bar.set(Math.max(0, b.hp) / b.type.hp);
+            hud.floater(new THREE.Vector3(b.pos.x, b.barHeight(), b.pos.z), '1', '');
+            if (b.hp <= 0) killEnemy(b);
+          }
+        }
+      }
+      if (a.bowling <= 0) a.bowled = null;
+    }
     a.bar.update(dt, a.pos, a.barHeight(), camera);
     const dx = player.pos.x - a.pos.x;
     const dz = player.pos.z - a.pos.z;
     // Contact uses a slightly shrunk enemy hurtbox against the small player hurtbox.
     const reach = a.hurtbox().r * 0.85 + TUNE.playerHurtR;
-    if (!(a.dying >= 0) && dx * dx + dz * dz < reach * reach && a.canHurt()) damagePlayer(a.type.contact, a.pos);
+    if (!(a.dying >= 0) && dx * dx + dz * dz < reach * reach && a.canHurt()) damagePlayer(a.type.contact, a.pos, a.type.label ? `a ${a.type.label.toLowerCase()}` : 'a slime');
   }
 }
 
 function updateWaves(dt) {
-  if (state.over) return;
+  if (state.over || flow.holding) return;
   if (state.phase === 'intermission') {
     state.phaseT -= dt;
     if (state.phaseT <= 0) {
@@ -794,11 +1051,14 @@ function updateWaves(dt) {
       state.phase = 'fight';
       state.toSpawn = 3 + state.wave * 2;
       state.waveTotal = state.toSpawn;
+      state.waveHit = false;
       state.spawnT = 0.3;
+      state.waveT = 0;
       const lines = ['The forest tests the exile', 'The glade stirs', 'Roots shift beneath you', 'The trees are watching', 'Earn your way home'];
       banner(`Wave ${state.wave}<small>${lines[(state.wave - 1) % lines.length]}</small>`);
     }
   } else {
+    state.waveT += dt;
     state.spawnT -= dt;
     if (state.toSpawn > 0 && state.spawnT <= 0) {
       state.toSpawn--;
@@ -810,11 +1070,11 @@ function updateWaves(dt) {
     if (state.toSpawn === 0 && enemies.length === 0) {
       state.phase = 'intermission';
       state.phaseT = 3;
-      const heal = 25;
+      const heal = state.waveHit ? 10 : 25;
       player.hp = Math.min(TUNE.maxHp, player.hp + heal);
       player.bar.set(player.hp / TUNE.maxHp);
       hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${heal}`, 'heal');
-      banner(`Wave cleared<small>You catch your breath (+${heal} health)</small>`, 2.2);
+      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}+${heal} health</small>`, 2.2);
     }
   }
 }
@@ -888,7 +1148,7 @@ function stageShot() {
 // Loop
 // ---------------------------------------------------------------------------
 const timer = new THREE.Timer();
-const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => ARROW.damage(d) };
+const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => ARROW.damage(d), perfect: () => isPerfect() };
 let frames = 0;
 if (SHOT) stageShot();
 camTarget.copy(player.pos);
@@ -932,16 +1192,22 @@ function frame() {
     return;
   }
 
-  step(dt);
+  if (!state.paused) step(dt);
   post.render(scene, camera);
 }
 
 function step(dt) {
+  if (state.focusT > 0) {
+    state.focusT -= dt;
+    if (state.focusT <= 0) state.focus = 0;
+  }
   if (!state.over && state.wave > 0) state.runTime += dt;
   world.update(state.time);
   updatePlayer(dt);
   updateEnemies(dt);
   updateWaves(dt);
+  flow.update(dt);
+  state.warmup = flow.holding;
   updateThorns(dt);
   updateShockwaves(dt);
   arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P });
@@ -969,7 +1235,8 @@ if (params.has('test')) {
       const v = new THREE.Vector3(near.pos.x, ARROW.height, near.pos.z).project(camera);
       aim = [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight, nd];
     }
-    return { aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
+    const tg = enemies.find((e) => e.practice);
+    return { warmup: flow.holding ? flow.step : -1, target: tg ? tg.hp : null, aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
   };
 }
 

@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { segFor } from './styles.js';
 
 export const SLIME_TYPES = {
-  small: { r: 0.5, hp: 1, speed: 3.6, hop: 0.6, height: 0.8, color: 'slime', score: 10 },
-  purple: { r: 0.62, hp: 2, speed: 3.0, hop: 0.72, height: 1.0, color: 'slime2', score: 25 },
-  big: { r: 0.95, hp: 5, speed: 2.1, hop: 1.0, height: 0.9, color: 'slimeBig', score: 60 },
+  small: { r: 0.5, hp: 1, speed: 4.2, hop: 0.6, height: 0.8, color: 'slime', score: 10 },
+  purple: { r: 0.62, hp: 2, speed: 3.4, hop: 0.72, height: 1.0, color: 'slime2', score: 25 },
+  big: { r: 0.95, hp: 5, speed: 2.4, hop: 1.0, height: 0.9, color: 'slimeBig', score: 60 },
 };
 
 const geoCache = new Map();

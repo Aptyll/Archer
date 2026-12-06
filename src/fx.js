@@ -170,7 +170,14 @@ export class DrawIndicator {
     this.reticle.rotation.x = -Math.PI / 2;
     this.reticle.renderOrder = 10;
 
-    for (const m of [this.ring, this.line, this.reticle]) {
+    this.dropMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.3, depthWrite: false, fog: false });
+    this.drop = new THREE.Mesh(new THREE.CircleGeometry(0.22, 24), this.dropMat);
+    this.drop.rotation.x = -Math.PI / 2;
+    this.drop.renderOrder = 9;
+    // Line and end marker draw over scenery so the shot path is never hidden.
+    this.lineMat.depthTest = false;
+    this.reticleMat.depthTest = false;
+    for (const m of [this.ring, this.line, this.reticle, this.drop]) {
       m.layers.set(1);
       this.group.add(m);
     }
@@ -192,9 +199,12 @@ export class DrawIndicator {
     this.ringMat.uniforms.progress.value = draw;
     this.ringMat.uniforms.pulse.value = pulse;
 
-    const start = 1.0;
-    const len = Math.max(0.01, range - start);
-    this.line.position.set(pos.x + dir.x * start, 0.17, pos.z + dir.z * start);
+    // The line is drawn at arrow height from the exact spawn point to the exact
+    // reach of the arrow tip, so it passes under the crosshair and matches the shot.
+    const start = ARROW.muzzle;
+    const len = Math.max(0.01, range + ARROW.tip);
+    const H = ARROW.height;
+    this.line.position.set(pos.x + dir.x * start, H, pos.z + dir.z * start);
     this.line.rotation.y = Math.atan2(dir.x, dir.z);
     this.line.scale.set(0.16 + draw * 0.1, 1, len);
     this.lineMat.uniforms.len.value = len;
@@ -202,7 +212,10 @@ export class DrawIndicator {
     this.lineMat.uniforms.opacity.value = (0.35 + draw * 0.6) * this.vis;
     this.lineMat.uniforms.color.value.copy(this.white).lerp(this.accent, full ? 1 : draw * 0.4);
 
-    this.reticle.position.set(pos.x + dir.x * range, 0.18, pos.z + dir.z * range);
+    const end = start + len;
+    this.reticle.position.set(pos.x + dir.x * end, H, pos.z + dir.z * end);
+    this.drop.position.set(pos.x + dir.x * end, 0.06, pos.z + dir.z * end);
+    this.dropMat.opacity = 0.35 * this.vis;
     this.reticle.scale.setScalar(0.7 + draw * 0.5 + pulse * 0.15);
     this.reticleMat.opacity = (0.3 + draw * 0.7) * this.vis;
     this.reticleMat.color.copy(this.white).lerp(this.accent, draw);
@@ -212,20 +225,24 @@ export class DrawIndicator {
 // ---------------------------------------------------------------------------
 // Arrows
 // ---------------------------------------------------------------------------
+// Arrows fly dead straight at a fixed height until they reach their range, then
+// drop. Hits are tested in 2D (top-down), so what the aim line shows is exactly
+// what the arrow does: same origin, same direction, same length.
 export const ARROW = {
-  gravity: 9.8,
-  vy: 1.6,
-  height: 1.0,
+  height: 0.9,
+  muzzle: 0.6, // distance in front of the archer's center where arrows spawn
+  tip: 0.55, // arrow tip ahead of the arrow's center
+  dropGravity: 30,
   speed(power) {
-    return 13 + Math.pow(power, 0.85) * 29;
+    return 16 + Math.pow(power, 0.85) * 26;
   },
   range(power) {
-    const v = ARROW.speed(power);
-    const g = ARROW.gravity;
-    const t = (ARROW.vy + Math.sqrt(ARROW.vy * ARROW.vy + 2 * g * ARROW.height)) / g;
-    return v * t;
+    return 7 + Math.pow(power, 0.85) * 19;
   },
-  damage(power) {
+  perfectWindow: 0.12,
+  perfectDamage: 6,
+  damage(power, perfect = false) {
+    if (perfect) return ARROW.perfectDamage;
     if (power >= 1) return 3;
     if (power >= 0.5) return 2;
     return 1;
@@ -242,7 +259,7 @@ export class Arrows {
     this.tmp = new THREE.Vector3();
   }
 
-  fire(origin, dir, power) {
+  fire(origin, dir, power, perfect = false) {
     const mesh = this.pool.pop() || makeArrowMesh(this.S, this.M);
     mesh.scale.setScalar(1);
     mesh.visible = true;
@@ -251,10 +268,14 @@ export class Arrows {
     const a = {
       mesh,
       pos: origin.clone(),
-      vel: new THREE.Vector3(dir.x * speed, ARROW.vy, dir.z * speed),
+      vel: new THREE.Vector3(dir.x * speed, 0, dir.z * speed),
+      range: ARROW.range(power),
+      traveled: 0,
       power,
-      dmg: ARROW.damage(power),
-      pierce: power >= 1,
+      dmg: ARROW.damage(power, perfect),
+      perfect,
+      pierce: perfect,
+      bounces: power >= 1 ? 1 : 0, // full and perfect shots ricochet once off cover
       hit: new Set(),
       stuck: false,
       age: 0,
@@ -297,29 +318,52 @@ export class Arrows {
       // Swept hit test: the arrow tip travels from p0 to p1 this frame, so fast
       // full-draw shots can never tunnel through a small slime.
       const p0 = tipOf(a, _p0);
-      a.vel.y -= ARROW.gravity * dt;
+      const hs = Math.hypot(a.vel.x, a.vel.z);
+      const wasSpent = a.spent;
+      if (a.spent || a.dead) a.vel.y -= ARROW.dropGravity * dt;
       a.pos.addScaledVector(a.vel, dt);
+      if (!a.spent) {
+        a.traveled += hs * dt;
+        if (a.traveled >= a.range) {
+          // End of reach: clamp to the exact range, then dive into the ground.
+          const over = a.traveled - a.range;
+          a.pos.x -= (a.vel.x / hs) * over;
+          a.pos.z -= (a.vel.z / hs) * over;
+          a.traveled = a.range;
+          a.spent = true;
+          a.vel.x *= 0.03;
+          a.vel.z *= 0.03;
+        }
+      }
       a.mesh.position.copy(a.pos);
       a.mesh.lookAt(this.tmp.copy(a.pos).add(a.vel));
       const p1 = tipOf(a, _p1);
-      if (a.pierce && Math.random() < 0.9) fx.burst(a.pos, P.playerFx, 1, { speed: 0.3, up: 0.2, size: 0.07, life: 0.35, gravity: 0 });
+      if (a.perfect) fx.burst(a.pos, '#fff1c1', 2, { speed: 0.3, up: 0.2, size: 0.09, life: 0.4, gravity: 0, spread: 0.3 });
+      else if (a.power >= 1 && Math.random() < 0.6) fx.burst(a.pos, P.playerFx, 1, { speed: 0.3, up: 0.2, size: 0.06, life: 0.3, gravity: 0 });
 
       // Collect every enemy the segment crosses, nearest first (matters for piercing).
       const hits = [];
-      for (const e of enemies) {
+      for (const e of a.dead || wasSpent ? [] : enemies) {
         if (e.dead || e.dying >= 0 || a.hit.has(e)) continue;
+        // Top-down hit test: height is cosmetic, only the 2D path matters.
         const hb = e.hurtbox();
         const t = segCircle(p0, p1, e.pos.x, e.pos.z, hb.r + ARROW_R);
         if (t < 0) continue;
-        const y = p0.y + (p1.y - p0.y) * t;
-        if (y < hb.y0 - ARROW_R || y > hb.y1 + ARROW_R) continue;
         hits.push([t, e]);
       }
       hits.sort((x, y) => x[0] - y[0]);
       let gone = false;
       for (const [, e] of hits) {
         a.hit.add(e);
-        onHit(e, a);
+        const res = onHit(e, a);
+        if (res === 'deflect') {
+          // Bounced off a shell or hood: reverse and drop, no more hits.
+          a.vel.x *= -0.25;
+          a.vel.z *= -0.25;
+          a.vel.y = 4;
+          a.dead = true;
+          break;
+        }
         if (!a.pierce) {
           fx.burst(a.pos, P.arrow, 5, { speed: 2.5, up: 2, size: 0.06, life: 0.4 });
           this.remove(i);
@@ -329,9 +373,35 @@ export class Arrows {
       }
       if (gone) continue;
 
+      if (a.dead) {
+        // Deflected arrows tumble to the ground and lie there.
+        if (a.pos.y <= 0.08) {
+          a.pos.y = 0.08;
+          a.stuck = true;
+        }
+        continue;
+      }
       for (const c of colliders) {
         const t = segCircle(p0, p1, c.x, c.z, c.r);
-        if (t >= 0 && p0.y + (p1.y - p0.y) * t < c.h) {
+        if (t >= 0 && a.bounces > 0) {
+          // Ricochet: reflect the horizontal velocity about the surface normal.
+          a.bounces--;
+          a.pos.addScaledVector(a.vel, -dt * (1 - t));
+          const nx = a.pos.x - c.x;
+          const nz = a.pos.z - c.z;
+          const nl = Math.hypot(nx, nz) || 1;
+          const dot = (a.vel.x * nx + a.vel.z * nz) / nl;
+          a.vel.x -= (2 * dot * nx) / nl;
+          a.vel.z -= (2 * dot * nz) / nl;
+          a.vel.y = 0;
+          a.traveled = Math.min(a.traveled, a.range * 0.4); // a bank shot gets some reach back
+          a.hit.clear();
+          a.mesh.position.copy(a.pos);
+          a.mesh.lookAt(this.tmp.copy(a.pos).add(a.vel));
+          fx.burst(a.pos, a.perfect ? '#fff1c1' : P.playerFx, 6, { speed: 2.5, up: 1.5, size: 0.07, life: 0.3 });
+          break;
+        }
+        if (t >= 0) {
           // Stick where the tip met the surface.
           a.pos.addScaledVector(a.vel, -dt * (1 - t));
           a.mesh.position.copy(a.pos);
@@ -359,7 +429,7 @@ const _p1 = new THREE.Vector3();
 const _d = new THREE.Vector3();
 function tipOf(a, out) {
   _d.copy(a.vel).normalize();
-  return out.copy(a.pos).addScaledVector(_d, 0.55);
+  return out.copy(a.pos).addScaledVector(_d, ARROW.tip);
 }
 
 // First parameter t in [0,1] where segment p0->p1 (in XZ) enters a circle, else -1.
