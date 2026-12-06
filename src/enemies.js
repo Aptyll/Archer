@@ -65,7 +65,6 @@ function makeSlime(S, M, typeId) {
 // ---------------------------------------------------------------------------
 function makeGolem(S, M) {
   const P = S.palette;
-  const seg = segFor(S);
   const type = ENEMY_TYPES.golem;
   // Looks live in creature-parts.js: each rigid piece is one merged, painted mesh.
   const look = golemLook(S);
@@ -200,7 +199,6 @@ function makeGolem(S, M) {
 // ---------------------------------------------------------------------------
 function makeSpitter(S, M) {
   const P = S.palette;
-  const seg = segFor(S);
   const type = ENEMY_TYPES.spitter;
   // Looks live in creature-parts.js: five merged, painted meshes.
   const look = spitterLook(S);
