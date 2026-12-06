@@ -36,7 +36,7 @@ Survive the forest's trial and earn your way home.</p>
 <sub>Three art styles, switch any time with <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>: low-poly, toon (default), pastel.</sub></p>
 
 <p align="center">
-  <kbd>WASD</kbd> move &nbsp;·&nbsp; <kbd>Mouse</kbd> aim &nbsp;·&nbsp; <kbd>Hold LMB</kbd> draw &nbsp;·&nbsp; <kbd>Space</kbd> roll &nbsp;·&nbsp; <kbd>Esc</kbd> pause
+  <kbd>WASD</kbd> move &nbsp;·&nbsp; <kbd>Mouse</kbd> aim &nbsp;·&nbsp; <kbd>Hold LMB</kbd> draw &nbsp;·&nbsp; <kbd>Space</kbd> roll &nbsp;·&nbsp; <kbd>Shift</kbd> slide &nbsp;·&nbsp; <kbd>Esc</kbd> pause
 </p>
 
 ---
