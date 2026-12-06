@@ -31,3 +31,5 @@ jobs:
           npx playwright install --with-deps --only-shell chromium
       - name: Smoke check
         run: npm run smoke
+      - name: Mechanic checks
+        run: node tools/mechanics.mjs

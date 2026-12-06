@@ -4,7 +4,8 @@
 //
 //   npm run build && node tools/mechanics.mjs [baseUrl]
 //
-// Needs the bot hook (window.__g under ?test=1) including g.spawn(typeId, x, z).
+// Needs the bot hook (window.__g under ?test=1) and a spawn helper (g.spawn or
+// window.__spawn).
 // Without the hook the script says so and exits 0, so it is harmless on older builds.
 // It exits 1 when a check fails. It checks rules and numbers, never feel.
 import { createRequire } from 'node:module';
@@ -22,7 +23,14 @@ if (!base) {
 function suite() {
   const g = window.__g;
   if (!g) return { skipped: 'window.__g is missing (the bot hook is not in this build)' };
-  if (typeof g.spawn !== 'function') return { skipped: 'window.__g.spawn(typeId, x, z) is missing' };
+  // Either hook can place an enemy: g.spawn returns it, window.__spawn only adds it.
+  const spawn =
+    typeof g.spawn === 'function'
+      ? g.spawn
+      : typeof window.__spawn === 'function'
+        ? (type, x, z) => (window.__spawn(type, x, z), g.enemies[g.enemies.length - 1])
+        : null;
+  if (!spawn) return { skipped: 'no spawn helper (window.__g.spawn or window.__spawn) in this build' };
   const { THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world } = g;
   const DT = 1 / 60;
   const v = new THREE.Vector3();
@@ -68,7 +76,7 @@ function suite() {
   };
 
   const place = (type, x, z, props = {}) => {
-    const e = g.spawn(type, x, z);
+    const e = spawn(type, x, z);
     e.spawn = 1;
     return Object.assign(e, props);
   };
@@ -300,7 +308,7 @@ function suite() {
 
       // Which enemies can be wall slammed at all? Only ones that survive the perfect shot.
       const survivors = [];
-      for (const type of ['small', 'purple', 'big', 'golem']) {
+      for (const type of ['small', 'purple', 'big', 'boar', 'beetle', 'golem']) {
         reset();
         let e2;
         try {
