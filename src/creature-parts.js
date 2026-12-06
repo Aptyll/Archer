@@ -306,7 +306,7 @@ export function slimeLook(S, typeId, r) {
     parts.push(paint(gape, dark));
     for (const sx of [-1, 1]) {
       const fang = new THREE.ConeGeometry(0.045, 0.12, 5);
-      place(fang, { p: [sx * 0.13, 0.03, 0.015], r: [Math.PI, 0, 0] });
+      place(fang, { p: [sx * 0.13, -0.045, 0.03], r: [Math.PI, 0, 0] });
       place(fang, { p: [o.x, o.y + 0.08, o.z + 0.01], r: mrot });
       parts.push(paint(fang, rgb('#fff6e0')));
     }
