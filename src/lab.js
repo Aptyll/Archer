@@ -296,7 +296,7 @@ export class BankPreview {
     }
     this.vis += ((hit ? 1 : 0) - this.vis) * Math.min(1, dt * 18);
     this.line.visible = this.dot.visible = this.vis > 0.02;
-    if (!hit) return;
+    if (!hit) return -1;
     const px = origin.x + dir.x * hit.t;
     const pz = origin.z + dir.z * hit.t;
     let nx = px - hit.c.x;
@@ -314,5 +314,6 @@ export class BankPreview {
     this.line.scale.set(0.14, 1, Math.min(after, 12));
     this.dot.position.set(px, 0.18, pz);
     this.mat.opacity = 0.75 * this.vis;
+    return hit.t;
   }
 }

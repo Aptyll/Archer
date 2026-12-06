@@ -1189,12 +1189,15 @@ function updatePlayer(dt) {
   player.bar.setSub(1 - player.dashCd / TUNE.rollCooldown);
   player.bar.update(dt, player.pos, 2.35, camera);
 
-  indicator.update(dt, state.time, player.pos, player.yaw, player.drawing ? swayedAim() : aimDir, player.draw, ARROW.range(Math.max(player.draw, TUNE.minDraw)), player.drawing);
   {
     // Bounce preview: only full and perfect arrows ricochet, so only show it near full draw.
-    const d = swayedAim();
-    const o = tmp.set(player.pos.x + d.x * (ARROW.muzzle + ARROW.tip), 0, player.pos.z + d.z * (ARROW.muzzle + ARROW.tip));
-    bankPreview.update(dt, LAB.bank && player.drawing && player.draw >= 0.85, o, d, ARROW.range(1), world.colliders);
+    // The aim line then stops at the cover it will bounce off.
+    const d = player.drawing ? swayedAim() : aimDir;
+    const lead = ARROW.muzzle + ARROW.tip;
+    const o = tmp.set(player.pos.x + d.x * lead, 0, player.pos.z + d.z * lead);
+    const hitT = bankPreview.update(dt, LAB.bank && player.drawing && player.draw >= 0.85, o, d, ARROW.range(1), world.colliders);
+    const reach = ARROW.range(Math.max(player.draw, TUNE.minDraw));
+    indicator.update(dt, state.time, player.pos, player.yaw, d, player.draw, hitT >= 0 ? Math.min(reach, hitT + lead) : reach, player.drawing);
   }
 }
 
