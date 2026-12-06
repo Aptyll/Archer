@@ -15,6 +15,8 @@ import { COMBAT, packPlan, launchBody, flyStep, BankPreview } from './combat.js'
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, Records } from './trial.js';
 import { store } from './store.js';
+import { createWardrobe } from './wardrobe.js';
+import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -1488,6 +1490,12 @@ function feedFoliage(dt, t = state.time) {
 // ---------------------------------------------------------------------------
 // Loop
 // ---------------------------------------------------------------------------
+// Character customization (C). Cosmetic only: the new look applies to the live ranger.
+const wardrobe = createWardrobe({ renderer, post, S, onOpen: () => !state.over && setPaused(true) });
+onLoadoutChange(() => archer.setLoadout(resolveLoadout()));
+if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
+window.__wardrobe = wardrobe;
+
 const timer = new THREE.Timer();
 const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => ARROW.damage(d), perfect: () => isPerfect() };
 let frames = 0;
@@ -1500,6 +1508,9 @@ function frame() {
   requestAnimationFrame(frame);
   timer.update();
   const realDt = timer.getDelta();
+  // The wardrobe takes over the renderer while it is open; the run waits.
+  if (wardrobe.active) return wardrobe.frame(realDt);
+  noteWave(state.wave);
   hud.frame(realDt);
   let dt = Math.min(realDt, 1 / 30);
   if (state.paused) dt = 0;
@@ -1583,7 +1594,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (dashBufferT = TUNE.rollBuffer),
     slide: () => (slideBufferT = TUNE.rollBuffer),
