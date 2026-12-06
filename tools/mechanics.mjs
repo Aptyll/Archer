@@ -135,13 +135,31 @@ function suite() {
     return null;
   };
 
+  // A direction from the glade's center with no cover within 2.5 m of the first 9 m,
+  // so a knocked-back enemy cannot be slammed into anything by accident.
+  const lane = (() => {
+    for (let k = 0; k < 32; k++) {
+      const ang = (k / 32) * Math.PI * 2;
+      const d = { x: Math.sin(ang), z: Math.cos(ang) };
+      let clear = true;
+      for (const o of world.colliders) {
+        for (let t = 0; t <= 9; t += 0.25) if (Math.hypot(o.x - d.x * t, o.z - d.z * t) < o.r + 2.5) clear = false;
+      }
+      if (clear) return d;
+    }
+    return { x: 0, z: -1 };
+  })();
+
   // ---- 1. Shot tiers ------------------------------------------------------
   const tiers = {};
+  let snapShots = false;
   for (const [kind, power, perfect] of [['tap', 0.2, false], ['half', 0.6, false], ['full', 1, false], ['perfect', 1, true]]) {
     reset();
-    const e = place('golem', 0, -8); // yaw 0 faces +z, toward the player
-    aim = () => [e.pos.x, e.pos.z];
+    // Stunned so it holds still, facing the player at the center.
+    const e = place('golem', lane.x * 5.5, lane.z * 5.5, { stun: 30, yaw: Math.atan2(-lane.x, -lane.z) });
+    aim = [lane.x * 5.5, lane.z * 5.5];
     const a = shoot(kind);
+    if (kind === 'tap' && a && a.snap) snapShots = true;
     fly(a);
     const dealt = e.type.hp - e.hp;
     tiers[kind] = dealt;
@@ -149,6 +167,22 @@ function suite() {
     check(`Shot tier: ${kind} shot`, a && dealt === want, `dealt ${dealt}, design says ${want}${a ? '' : ' (no arrow was fired)'}`);
   }
   check('Shot tiers rise with the draw', tiers.tap < tiers.half && tiers.half < tiers.full && tiers.full < tiers.perfect, JSON.stringify(tiers));
+
+  // Builds with snap shots: under half draw the arrow is short and does not shove.
+  if (snapShots) {
+    reset();
+    const far = place('purple', 0, -9, { stun: 30 });
+    aim = [0, -9];
+    fly(shoot('tap'));
+    check('Snap shot stops short of an enemy 9 m away', far.hp === far.type.hp, `enemy at 9 m took ${far.type.hp - far.hp} damage`);
+    reset();
+    const near = place('purple', 0, -5, { stun: 30 });
+    aim = [0, -5];
+    fly(shoot('tap'));
+    tick(20);
+    const moved = Math.abs(near.pos.z + 5);
+    check('Snap shot hits at 5 m without knockback', near.type.hp - near.hp === 1 && moved < 0.1, `dealt ${near.type.hp - near.hp}, pushed ${round(moved)} m`);
+  }
 
   // ---- 2. Perfect release window -------------------------------------------
   {
@@ -172,6 +206,23 @@ function suite() {
     aim = [0, -8];
     const a = shoot('perfect');
     check('Perfect window: releasing at full draw is perfect', a && a.perfect === true && a.pierce === true, a ? `perfect=${a.perfect}, pierce=${a.pierce}, damage=${a.dmg}` : 'no arrow');
+
+    // Builds without aim sway: a full draw held for 1.5 s must still fly down the aim line.
+    if (!('sway' in TUNE)) {
+      reset();
+      aim = [0, -8];
+      g.setMouseDown(true);
+      let heldTicks = 0;
+      for (let i = 0; i < 900 && heldTicks < 90; i++) {
+        tick();
+        if (player.draw >= 1) heldTicks++;
+      }
+      g.setMouseDown(false);
+      tick();
+      const h = arrows.list[arrows.list.length - 1];
+      const off = h ? (Math.abs(Math.atan2(h.vel.x, -h.vel.z)) * 180) / Math.PI : -1;
+      check('A held full draw stays on the aim line', h && off < 0.5, h ? `${round(off, 2)} degrees off the aim line after holding 1.5 s` : 'no arrow');
+    }
   }
 
   // ---- 3. Pierce ------------------------------------------------------------
@@ -326,37 +377,59 @@ function suite() {
     }
   }
 
-  // ---- 8. Slime bowling -----------------------------------------------------
+  // ---- 8. Slime bowling, or flying bodies ------------------------------------
   {
+    // Which rule this build uses shows in what a full-shot kill does to the body.
     reset();
-    const a1 = place('small', 0, -6, { stun: 30 });
-    const b1 = place('small', 0, -6.92, { stun: 30 });
+    const pa = place('small', 0, -6, { stun: 30 });
+    const pb = place('purple', 0, -7.3, { stun: 30 });
     aim = [0, -6];
-    fly(shoot('tap'));
-    tick(20);
-    check('Bowling: killing a slime hurts a slime touching it', gone(a1) && b1.hp < b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
+    let flew = false;
+    fly(shoot('full'), () => (flew ||= !!pa.fly));
+    for (let i = 0; i < 40; i++) {
+      tick();
+      flew ||= !!pa.fly;
+    }
+    if (flew) {
+      check('Bodies fly: a slime killed by a full shot hits the enemy behind it for 1', pb.type.hp - pb.hp === 1, `enemy 1.3 m behind took ${pb.type.hp - pb.hp} damage`);
+      reset();
+      const a1 = place('small', 0, -6, { stun: 30 });
+      const b1 = place('small', 0, -6.92, { stun: 30 });
+      aim = [0, -6];
+      fly(shoot('tap'));
+      tick(20);
+      check('A weak tap into a clump kills only the slime it hits', gone(a1) && b1.hp === b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
+    } else {
+      reset();
+      const a1 = place('small', 0, -6, { stun: 30 });
+      const b1 = place('small', 0, -6.92, { stun: 30 });
+      aim = [0, -6];
+      fly(shoot('tap'));
+      tick(20);
+      check('Bowling: killing a slime hurts a slime touching it', gone(a1) && b1.hp < b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
 
-    reset();
-    const a2 = place('purple', 0, -6, { stun: 30 });
-    const b2 = place('small', 0, -7.4, { stun: 30 });
-    aim = [0, -6];
-    fly(shoot('tap'));
-    const hpAfterArrow = a2.hp;
-    tick(30);
-    check('Bowling: a knocked slime hurts the slime behind it, and is not hurt back', hpAfterArrow === a2.hp && b2.hp < b2.type.hp, `slime behind took ${b2.type.hp - b2.hp} damage; knocked slime had ${hpAfterArrow} health after the arrow and ${a2.hp} after the collision`);
+      reset();
+      const a2 = place('purple', 0, -6, { stun: 30 });
+      const b2 = place('small', 0, -7.4, { stun: 30 });
+      aim = [0, -6];
+      fly(shoot('tap'));
+      const hpAfterArrow = a2.hp;
+      tick(30);
+      check('Bowling: a knocked slime hurts the slime behind it, and is not hurt back', hpAfterArrow === a2.hp && b2.hp < b2.type.hp, `slime behind took ${b2.type.hp - b2.hp} damage; knocked slime had ${hpAfterArrow} health after the arrow and ${a2.hp} after the collision`);
+    }
   }
 
   // ---- 9. Focus streak ------------------------------------------------------
   {
     reset();
-    const e = place('golem', 0, -8);
-    aim = () => [e.pos.x, e.pos.z];
+    // The golem survives the hit and stays in the glade, so the focus timer keeps running.
+    const e = place('golem', 0, -6, { stun: 30 });
+    aim = [0, -6];
     fly(shoot('perfect'));
     const after = state.focus;
-    e.dead = true;
     aim = null;
     tick(Math.round(4.3 / DT));
-    check('Focus: a perfect hit adds one step, and it expires after 4 s', after === 1 && state.focus === 0, `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
+    check('Focus: a perfect hit adds one step, and it expires after 4 s of fighting', after === 1 && state.focus === 0 && !gone(e), `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
   }
 
   // ---- 10. Bark beetle shell ------------------------------------------------
