@@ -125,7 +125,7 @@ export function createFoliage(scene, S, opts) {
         const s = field.sample(px, pz);
         if (s.r > ext) continue;
         const p = (0.06 + 0.94 * s.lush) * (1 - s.forest * 0.55);
-        if (rng() > p || field.blocked(px, pz, 0.02)) continue;
+        if (rng() > p || field.blocked(px, pz, 0.15)) continue;
         const h = 0.2 + 0.22 * s.lush + 0.12 * s.prop + rng() * 0.1;
         const shade = Math.min(0.999, s.n2 * 0.7 + rng() * 0.3);
         let c = pick(FP.grass, shade);
@@ -163,7 +163,7 @@ export function createFoliage(scene, S, opts) {
       accept: (x, z) => {
         const s = field.sample(x, z);
         const p = Math.max(s.prop * 0.95, s.edge * 0.45 * s.n1 * 2) * (1 - s.path);
-        return rng() < p && !field.blocked(x, z, 0.12);
+        return rng() < p && !field.blocked(x, z, 0.4);
       },
     });
     const items = pts.map((p) => {
@@ -179,22 +179,24 @@ export function createFoliage(scene, S, opts) {
   // ---- 5. Bushes: undergrowth ring at the border, a few near props ----------
   {
     const pts = poisson(rng, {
-      minR: R - 1.6, maxR: R + 3, minDist: 1.6, tries: 3000,
-      accept: (x, z) => !field.blocked(x, z, 0.4) && field.sample(x, z).path < 0.3,
+      // Grouped, not evenly spread: bushes gather in a few thickets with open
+      // gaps of tall grass and ferns between them.
+      minR: R - 1.4, maxR: R + 3, minDist: 1.45, tries: 4000,
+      accept: (x, z) => field.noise.fbm(x * 0.13 + 3, z * 0.13 - 8) > 0.53 && !field.blocked(x, z, 0.4) && field.sample(x, z).path < 0.3,
     });
     const near = poisson(rng, {
       minR: centerR + 3, maxR: R - 1.8, minDist: 2.5, tries: 1500,
       accept: (x, z) => {
         const s = field.sample(x, z);
-        return s.prop > 0.15 && s.prop < 0.5 && rng() < 0.45 && !field.blocked(x, z, 1.25) && s.path < 0.2;
+        return s.prop > 0.2 && s.prop < 0.5 && s.edge > 0.35 && rng() < 0.3 && !field.blocked(x, z, 1.25) && s.path < 0.2;
       },
     });
-    const items = [...pts, ...near].map((p) => ({ x: p.x, z: p.z, rot: rng() * 6.3, sx: 0.85 + rng() * 0.45, sy: 0.75 + rng() * 0.4, c: pick(FP.bush, rng()) }));
-    const mat = foliageMat({ sway: 0.035, bend: 0.28, flatten: 0.3, ao: 0.78, drop: false, upNormal: false, fade: true, cutout: true, shrink: true, side: THREE.FrontSide });
+    const items = [...pts, ...near].map((p) => ({ x: p.x, z: p.z, rot: rng() * 6.3, sx: 0.7 + rng() * 0.75, sy: 0.85 + rng() * 0.3, c: pick(FP.bush, rng()) }));
+    const mat = foliageMat({ sway: 0.035, bend: 0.28, flatten: 0.3, ao: 0.72, tipTint: FP.bushTip, tipAmt: 0.28, drop: false, upNormal: false, fade: true, cutout: true, shrink: true, side: THREE.FrontSide });
     // Two shapes so the undergrowth never looks stamped.
     const half = Math.ceil(items.length / 2);
-    layer('bushes', bushGeometry(rng, { lobes: 4 }), mat, items.slice(0, half), { depthWrite: true, cast: true, renderOrder: 0 });
-    layer('bushes', bushGeometry(rng, { lobes: 3 }), mat, items.slice(half), { depthWrite: true, cast: true, renderOrder: 0 });
+    layer('bushes', bushGeometry(rng, { lobes: 5 }), mat, items.slice(0, half), { depthWrite: true, cast: true, renderOrder: 0 });
+    layer('bushes', bushGeometry(rng, { lobes: 4 }), mat, items.slice(half), { depthWrite: true, cast: true, renderOrder: 0 });
   }
 
   // ---- 6. Flowers in natural clumps (cool and pale only) --------------------

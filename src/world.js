@@ -4,6 +4,7 @@ import { segFor } from './styles.js';
 import { hash3 } from './rng.js';
 import { createFoliage } from './foliage/index.js';
 import { applyCutaway } from './foliage/cutaway.js';
+import { rockGeometry } from './foliage/rocks.js';
 import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCrown } from './trees.js';
 
 export const GLADE_R = 17;
@@ -90,6 +91,10 @@ function glowTexture() {
   return t;
 }
 
+// Muted, pale caps: decoration must never read like a purple slime.
+const MUSH_CAP = '#d6cde6';
+const MUSH_DOT = '#f5f2fa';
+
 export function buildWorld(scene, S, M, rng) {
   const P = S.palette;
   const seg = segFor(S);
@@ -136,13 +141,13 @@ export function buildWorld(scene, S, M, rng) {
     const g = new THREE.Group();
     const stem = new THREE.Mesh(stemGeo, M(P.mushStem));
     stem.scale.set(s * 0.5, s * 1.1, s * 0.5);
-    const cap = new THREE.Mesh(capGeo, M(P.mushCap));
+    const cap = new THREE.Mesh(capGeo, M(MUSH_CAP));
     cap.scale.setScalar(s * 0.75);
     cap.position.y = s * 1.05;
     g.add(stem, cap);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.4;
-      const d = new THREE.Mesh(dotGeo, M(P.mushDot));
+      const d = new THREE.Mesh(dotGeo, M(MUSH_DOT));
       const k = i === 3 ? 0 : 0.5;
       d.position.set(Math.cos(a) * k * s * 0.75, s * 1.05 + (i === 3 ? 0.45 : 0.36) * s * 0.75, Math.sin(a) * k * s * 0.75);
       d.scale.set(s * 0.7, s * 0.3, s * 0.7);
@@ -163,15 +168,6 @@ export function buildWorld(scene, S, M, rng) {
     }
   };
 
-  const rockGeo = () => {
-    if (S.rockKind === 'pebble') {
-      const g = new THREE.SphereGeometry(1, seg(14), seg(10));
-      g.scale(1, 0.7, 1);
-      return g;
-    }
-    const g = new THREE.DodecahedronGeometry(1, 0);
-    return S.rockKind === 'facet' ? jitter(g, 0.35) : g;
-  };
 
   // ---- Forest ring (static, baked) -------------------------------------------
   const forest = new THREE.Group();
@@ -198,13 +194,9 @@ export function buildWorld(scene, S, M, rng) {
     const r = GLADE_R - 1.5 + rng() * 1.5;
     mushCluster(Math.cos(a) * r, Math.sin(a) * r, 2 + Math.floor(rng() * 3), forest);
   }
-  // Fairy ring of mushrooms around the center.
-  for (let i = 0; i < 13; i++) {
-    const a = (i / 13) * Math.PI * 2 + rng() * 0.15;
-    const m = makeMushroom(0.16 + rng() * 0.08);
-    m.position.set(Math.cos(a) * 3.0, 0, Math.sin(a) * 3.0);
-    forest.add(m);
-  }
+  // The old fairy ring around the spawn read as a stiff circle (Noah, 12/6), so
+  // it is gone. Burn its random numbers so everything placed later keeps its spot.
+  for (let i = 0; i < 13 * 5; i++) rng();
   bakeStatic(forest, root);
 
   // ---- Cover pieces in the glade (colliders) ---------------------------------
@@ -252,24 +244,28 @@ export function buildWorld(scene, S, M, rng) {
     mushCluster(x - s * 1.2, z + s * 0.6, 3);
   });
 
+  // Mossy boulders (vertex-colored, merged into one mesh). Same random calls and
+  // colliders as before, so the layout is unchanged.
+  const rockParts = [];
   tryPlace(5, 13.5, 3.2, 3, (x, z) => {
     const s = 0.6 + rng() * 0.4;
-    const g = new THREE.Group();
-    const m = new THREE.Mesh(rockGeo(), M(P.rock));
-    m.scale.set(s * 1.25, s, s);
-    m.position.y = s * 0.45;
-    m.rotation.set(rng() * 0.4, rng() * 6, rng() * 0.4);
-    const moss = new THREE.Mesh(rockGeo(), M(P.moss));
-    moss.scale.set(s * 1.0, s * 0.45, s * 0.85);
-    moss.position.set(0, s * 0.95, 0);
-    moss.rotation.copy(m.rotation);
-    g.add(m, moss);
-    shadowAll(g);
-    g.position.set(x, 0, z);
-    staticProps.add(g);
+    rng();
+    const rotY = rng() * 6;
+    rng();
+    const g = rockGeometry(s, rotY, x * 1.37 + z * 0.71);
+    g.translate(x, 0, z);
+    rockParts.push(g);
     colliders.push({ x, z, r: s * 1.15, h: s * 1.3 });
     props.push({ x, z, r: s * 1.15, kind: 'rock' });
   });
+  if (rockParts.length) {
+    const rockMat = S.material('#ffffff');
+    rockMat.vertexColors = true;
+    const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat);
+    rocks.castShadow = true;
+    rocks.receiveShadow = true;
+    root.add(rocks);
+  }
   bakeStatic(staticProps, root);
 
   // ---- Foliage: ground, grass, flowers, ferns, bushes, vines, ambient life ----
