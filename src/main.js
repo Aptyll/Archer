@@ -235,6 +235,8 @@ async function toggleGui() {
   f('Locomotion', [['topSpeed', 2, 12, 0.1], ['accelK', 1, 60, 1], ['decelK', 1, 60, 1], ['reverseK', 1, 80, 1], ['turnMoveK', 1, 60, 1], ['turnAimK', 1, 60, 1]]);
   f('Bow', [['drawTime', 0.2, 2, 0.05], ['drawSlow', 0.1, 1, 0.01], ['drawSlowFull', 0.1, 1, 0.01], ['drawSlowIn', 0, 0.5, 0.01], ['releaseRecover', 0, 0.6, 0.01], ['releaseNudge', 0, 2, 0.05]]);
   f('Dash', [['dashDist', 1, 8, 0.1], ['dashTime', 0.05, 0.4, 0.01], ['dashIframes', 0, 0.4, 0.01], ['dashCooldown', 0.1, 3, 0.05], ['dashBuffer', 0, 0.4, 0.01]]);
+  const fol = { density: world.foliage.level };
+  gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
 }
 
@@ -371,6 +373,7 @@ function golemSlam(e, radius) {
   fx.burst(p, P.dust, 22, { speed: 7, up: 2.5, size: 0.18, life: 0.6 });
   fx.burst(p, P.rock, 10, { speed: 5, up: 5, size: 0.14, life: 0.7 });
   shockwave(p, radius);
+  world.foliage.impulse(p.x, p.z, radius * 1.3);
   state.shake = Math.max(state.shake, 0.3);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerR) damagePlayer(30, p);
 }
@@ -483,6 +486,7 @@ function updatePlayer(dt) {
     player.dashDir.copy(move.lengthSq() > 0 ? move : facing);
     player.ghostT = 0;
     fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 8, { speed: 3, up: 1.2, size: 0.13, life: 0.45 });
+    world.foliage.kick(player.pos.x, player.pos.z, player.dashDir.x, player.dashDir.z);
   }
 
   if (player.dashT > 0) {
@@ -701,7 +705,7 @@ function updateCamera(dt) {
 // Screenshot staging for the concept art page (?shot=1)
 // ---------------------------------------------------------------------------
 function stageShot() {
-  player.pos.set(0.6, 0, 0.8);
+  player.pos.set(parseFloat(params.get('px') || '0.6'), 0, parseFloat(params.get('pz') || '0.8'));
   mouse.set(-0.3, 0.32);
   player.drawing = true;
   player.draw = 0.9;
@@ -738,6 +742,22 @@ function stageShot() {
 }
 
 // ---------------------------------------------------------------------------
+// Foliage: everything that should push grass and bushes aside this frame.
+// ---------------------------------------------------------------------------
+function feedFoliage(dt, t = state.time) {
+  const fol = world.foliage;
+  fol.beginFrame();
+  fol.addMover(player.pos.x, player.pos.z, player.dashT > 0 ? 1.3 : 0.95, player.dashT > 0 ? 1.4 : 1);
+  for (const e of enemies) if (!e.dead) fol.addMover(e.pos.x, e.pos.z, e.r + 0.55, e.typeId === 'golem' ? 1.3 : 1);
+  for (const a of arrows.list) {
+    if (a.stuck) continue;
+    fol.addMover(a.pos.x, a.pos.z, a.pierce ? 1.0 : 0.6, a.pierce ? 1.3 : 0.7, a.pierce ? a : null);
+  }
+  for (const th of thorns) fol.addMover(th.pos.x, th.pos.z, 0.55, 0.7);
+  fol.update(dt, t, camera);
+}
+
+// ---------------------------------------------------------------------------
 // Loop
 // ---------------------------------------------------------------------------
 const timer = new THREE.Timer();
@@ -761,6 +781,7 @@ function frame() {
 
   if (SHOT && frames > 3) {
     // Freeze gameplay but keep the scene alive for a few frames.
+    feedFoliage(1 / 60, state.time + 4);
     world.update(state.time + 4);
     archer.setDraw(player.draw, true);
     archer.animate(1 / 60, 0, true, state.time);
@@ -786,6 +807,7 @@ function frame() {
 }
 
 function step(dt) {
+  feedFoliage(dt);
   world.update(state.time);
   updatePlayer(dt);
   updateEnemies(dt);
@@ -800,6 +822,10 @@ function step(dt) {
 }
 
 // Test hook: advance the simulation without rendering (used by tools/playtest.mjs).
+if (params.has('test') || params.has('perf')) {
+  window.__foliage = world.foliage;
+  window.__renderer = renderer;
+}
 if (params.has('test')) {
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { segFor } from './styles.js';
 import { hash3 } from './rng.js';
+import { createFoliage } from './foliage/index.js';
 
 export const GLADE_R = 17;
 export const PLAY_R = GLADE_R - 1.4;
@@ -96,63 +97,13 @@ export function buildWorld(scene, S, M, rng) {
   };
 
   // ---- Ground ----------------------------------------------------------------
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), M(P.floor));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  root.add(floor);
-
-  // The glade: a grassy disc with a slightly wobbly edge.
-  const gladeGeo = new THREE.CircleGeometry(GLADE_R + 0.8, seg(72));
-  {
-    const p = gladeGeo.attributes.position;
-    for (let i = 1; i < p.count; i++) {
-      const x = p.getX(i);
-      const y = p.getY(i);
-      const a = Math.atan2(y, x);
-      const k = 1 + Math.sin(a * 5) * 0.025 + Math.sin(a * 11 + 1.3) * 0.02;
-      p.setXY(i, x * k, y * k);
-    }
-  }
-  gladeGeo.rotateX(-Math.PI / 2);
-  const glade = new THREE.Mesh(gladeGeo, M(P.grass));
-  glade.position.y = 0.01;
-  glade.receiveShadow = true;
-  root.add(glade);
-  const rim = new THREE.Mesh(new THREE.RingGeometry(GLADE_R - 0.3, GLADE_R + 2.2, seg(72)), M(P.floor2));
-  rim.rotation.x = -Math.PI / 2;
-  rim.position.y = 0.005;
-  rim.receiveShadow = true;
-  root.add(rim);
-
-  const patchGeo = new THREE.CircleGeometry(1, seg(20));
-  patchGeo.rotateX(-Math.PI / 2);
-  for (let i = 0; i < 10; i++) {
-    const a = rng() * Math.PI * 2;
-    const r = 4 + rng() * 10;
-    const m = new THREE.Mesh(patchGeo, M(P.grass2));
-    m.position.set(Math.cos(a) * r, 0.016, Math.sin(a) * r);
-    m.scale.set(1.2 + rng() * 2, 1, 0.8 + rng() * 1.4);
-    m.rotation.y = rng() * Math.PI;
-    m.receiveShadow = true;
-    root.add(m);
-  }
-  for (let i = 0; i < 4; i++) {
-    const a = rng() * Math.PI * 2;
-    const r = 6 + rng() * 7;
-    const m = new THREE.Mesh(patchGeo, M(P.dirt));
-    m.position.set(Math.cos(a) * r, 0.02, Math.sin(a) * r);
-    m.scale.set(0.6 + rng() * 1.0, 1, 0.4 + rng() * 0.7);
-    m.rotation.y = rng() * Math.PI;
-    m.receiveShadow = true;
-    root.add(m);
-  }
-  // Worn spot in the middle where the archer stands.
-  const center = new THREE.Mesh(patchGeo, M(P.dirt));
-  center.scale.set(CENTER_R, 1, CENTER_R);
-  center.position.y = 0.022;
-  center.receiveShadow = true;
-  root.add(center);
+  // The ground itself (moss, paths, leaf litter, forest floor) is painted by the
+  // foliage module, which also owns grass, flowers, ferns, bushes and vines.
+  // Burn the random numbers the old ground patches used, so cover pieces keep
+  // the exact layout players already know.
+  for (let i = 0; i < 70; i++) rng();
   spots.push({ x: 0, z: 0, r: 3.6 });
+  const props = [];
 
   // ---- Builders ----------------------------------------------------------------
   const makeTree = (kind, scale, big) => {
@@ -203,19 +154,6 @@ export function buildWorld(scene, S, M, rng) {
     g.scale.setScalar(scale);
     shadowAll(g);
     return { g, crown };
-  };
-
-  const makeBush = (sc) => {
-    const g = new THREE.Group();
-    const n = 2 + Math.floor(rng() * 2);
-    for (let i = 0; i < n; i++) {
-      const r = (0.55 + rng() * 0.35) * sc;
-      const geo = S.jitter ? jitter(new THREE.IcosahedronGeometry(r, 0), S.jitter * 0.6) : new THREE.SphereGeometry(r, seg(12), seg(9));
-      const m = new THREE.Mesh(geo, M(i === n - 1 ? P.canopy2 : P.canopy));
-      m.position.set((i - n / 2) * r * 0.9, r * 0.75, (rng() - 0.5) * r);
-      g.add(m);
-    }
-    return g;
   };
 
   const capGeo = (() => {
@@ -273,12 +211,17 @@ export function buildWorld(scene, S, M, rng) {
     g.position.set(x, 0, z);
     g.rotation.y = rng() * Math.PI * 2;
     forest.add(g);
+    const lolli = kind === 'lolli' || kind === 'blossom';
+    props.push({ x, z, r: 0.22 * sc, kind: 'ring', tree: kind, scale: sc, crownY: (lolli ? 1.85 : 1.3) * sc, crownR: sc });
   }, 3000);
-  tryPlace(GLADE_R - 1.0, GLADE_R + 1.2, 1.2, 40, (x, z) => {
-    const b = makeBush(0.9 + rng() * 0.5);
-    b.position.set(x, 0, z);
-    b.rotation.y = rng() * 6;
-    forest.add(b);
+  // Edge bushes now come from the foliage module (they bend and fade). This pass
+  // only reserves their spots and keeps the random sequence, so the layout of
+  // everything placed after it stays the same.
+  tryPlace(GLADE_R - 1.0, GLADE_R + 1.2, 1.2, 40, () => {
+    rng(); // scale
+    const n = 2 + Math.floor(rng() * 2);
+    for (let i = 0; i < n * 2; i++) rng(); // lobes
+    rng(); // rotation
   }, 2000);
   // Mushrooms tucked along the edge.
   for (let i = 0; i < 12; i++) {
@@ -305,6 +248,7 @@ export function buildWorld(scene, S, M, rng) {
     g.rotation.y = rng() * Math.PI * 2;
     root.add(g);
     colliders.push({ x, z, r: 0.42 * sc + 0.1, h: 5 });
+    props.push({ x, z, r: 0.42 * sc + 0.1, kind: 'tree', tree: kind, scale: sc });
     mushCluster(x + 0.9, z + 0.4, 2);
     const ph = rng() * 10;
     animated.push((t) => {
@@ -336,6 +280,7 @@ export function buildWorld(scene, S, M, rng) {
     g.position.set(x, 0, z);
     root.add(g);
     colliders.push({ x, z, r: s * 1.15, h: s * 1.2 });
+    props.push({ x, z, r: s * 1.15, kind: 'stump' });
     mushCluster(x - s * 1.2, z + s * 0.6, 3);
   });
 
@@ -355,59 +300,12 @@ export function buildWorld(scene, S, M, rng) {
     g.position.set(x, 0, z);
     root.add(g);
     colliders.push({ x, z, r: s * 1.15, h: s * 1.3 });
+    props.push({ x, z, r: s * 1.15, kind: 'rock' });
   });
 
-  // ---- Grass tufts and flowers (instanced) -----------------------------------
-  const blade = (rx, rz, h) => {
-    const c = new THREE.ConeGeometry(0.07, h, 3);
-    c.translate(0, h / 2, 0);
-    c.rotateX(rx);
-    c.rotateZ(rz);
-    return c;
-  };
-  const tuftGeo = mergeGeometries([blade(0, 0, 0.5), blade(0.35, 0.3, 0.4), blade(-0.3, -0.35, 0.42)]);
-  const NT = 340;
-  const tufts = new THREE.InstancedMesh(tuftGeo, S.material('#ffffff'), NT);
-  const col = new THREE.Color();
-  const cA = new THREE.Color(P.grass2);
-  const cB = new THREE.Color(P.leaf2);
-  let n = 0;
-  for (let i = 0; i < NT * 4 && n < NT; i++) {
-    const a = rng() * Math.PI * 2;
-    const r = Math.sqrt(rng()) * (GLADE_R - 0.5);
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    if (r < CENTER_R + 0.2) continue;
-    if (colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.2)) continue;
-    dm.position.set(x, 0, z);
-    dm.rotation.set(0, rng() * Math.PI, 0);
-    dm.scale.setScalar(0.7 + rng() * 0.7);
-    dm.updateMatrix();
-    tufts.setMatrixAt(n, dm.matrix);
-    tufts.setColorAt(n, col.copy(cA).lerp(cB, rng() * 0.6));
-    n++;
-  }
-  tufts.count = n;
-  tufts.receiveShadow = true;
-  tufts.layers.set(1); // keep tiny grass out of the ink outline pass
-  root.add(tufts);
-
-  const flowerGeo = new THREE.IcosahedronGeometry(0.1, S.detail > 1 ? 1 : 0);
-  flowerGeo.translate(0, 0.22, 0);
-  const NF = 90;
-  const flowers = new THREE.InstancedMesh(flowerGeo, S.material('#ffffff'), NF);
-  for (let i = 0; i < NF; i++) {
-    const a = rng() * Math.PI * 2;
-    const r = CENTER_R + 1.5 + rng() * (GLADE_R - CENTER_R - 2.5);
-    dm.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-    dm.rotation.set(0, 0, 0);
-    dm.scale.setScalar(0.8 + rng() * 0.6);
-    dm.updateMatrix();
-    flowers.setMatrixAt(i, dm.matrix);
-    flowers.setColorAt(i, col.set(P.flowers[Math.floor(rng() * 4)]));
-  }
-  flowers.castShadow = true;
-  root.add(flowers);
+  // ---- Foliage: ground, grass, flowers, ferns, bushes, vines, ambient life ----
+  // Placement scales with GLADE_R, so a bigger arena only needs a new radius.
+  const foliage = createFoliage(scene, S, { R: GLADE_R, playR: PLAY_R, centerR: CENTER_R, colliders, props, seed: 11 });
 
   // ---- Fireflies --------------------------------------------------------------
   const NFF = 80;
@@ -456,6 +354,8 @@ export function buildWorld(scene, S, M, rng) {
   return {
     root,
     colliders,
+    props,
+    foliage,
     update(t) {
       for (const f of animated) f(t);
     },
