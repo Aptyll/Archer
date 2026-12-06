@@ -17,7 +17,7 @@ export const WAVES = [
   { pack: { small: 5, purple: 3, golem: 1 }, line: 'Stone wakes beneath the moss' },
   { pack: { gloop: 1, small: 5, purple: 2 }, line: 'Mother Gloop wakes', guardian: true },
   { pack: { small: 6, purple: 3, spitter: 1, boar: 1 }, line: 'Hooves in the brush' },
-  { pack: { small: 4, purple: 5, golem: 1, spitter: 2, boar: 1 }, line: 'A guardian stirs', guardian: true },
+  { pack: { mossback: 1, small: 5, purple: 4, spitter: 1 }, line: 'Old Mossback rises', guardian: true },
   { pack: { small: 7, purple: 4, spitter: 1, golem: 1, beetle: 2 }, line: 'Bark that bites back' },
   { pack: { small: 6, purple: 5, golem: 2, spitter: 2, boar: 1, beetle: 1 }, line: 'A guardian stirs', guardian: true },
   { pack: { small: 8, purple: 6, spitter: 2, golem: 1, boar: 1, beetle: 2 }, line: 'The trees are watching' },
