@@ -16,6 +16,7 @@ uniform vec3 outlineColor;
 uniform float vignette;
 uniform float saturation;
 uniform float warmth;
+uniform float splitTone;
 varying vec2 vUv;
 
 float D(vec2 uv) { return texture2D(tDepth, uv).x; }
@@ -50,6 +51,9 @@ void main() {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(l), c, saturation);
   c *= vec3(1.0 + warmth, 1.0, 1.0 - warmth);
+  // Split tone: sunlit areas lean gold, shade leans blue. The light itself already
+  // does this; the grade only pushes the two apart a little further.
+  c *= mix(vec3(1.0), mix(vec3(0.92, 0.99, 1.09), vec3(1.09, 1.01, 0.86), smoothstep(0.08, 0.75, l)), splitTone);
 
   vec2 q = vUv - 0.5;
   c *= 1.0 - dot(q, q) * vignette * 2.0;
@@ -86,6 +90,7 @@ export class Post {
         vignette: { value: this.cfg.vignette },
         saturation: { value: this.cfg.saturation },
         warmth: { value: this.cfg.warmth },
+        splitTone: { value: 0 },
       },
       vertexShader: vert,
       fragmentShader: frag,

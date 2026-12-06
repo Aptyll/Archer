@@ -11,10 +11,11 @@ const sfx = new Sound();
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
+import { createAtmosphere } from './atmosphere.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
-import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, Records } from './trial.js';
+import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { store } from './store.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
@@ -107,20 +108,6 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(S.background);
 if (S.fog) scene.fog = new THREE.Fog(S.fog[0], S.fog[1], S.fog[2]);
 
-scene.add(new THREE.HemisphereLight(...S.hemi));
-const sun = new THREE.DirectionalLight(S.sun[0], S.sun[1]);
-sun.position.set(...S.sunDir).normalize().multiplyScalar(45);
-sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
-const sc = sun.shadow.camera;
-sc.left = sc.bottom = -34;
-sc.right = sc.top = 34;
-sc.near = 1;
-sc.far = 120;
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.03;
-sun.shadow.radius = S.shadowRadius;
-scene.add(sun, sun.target);
 
 const VIEW = 9.5 / ZOOM;
 let viewMul = 1;
@@ -133,6 +120,8 @@ const camRight = new THREE.Vector3().crossVectors(camFwd, new THREE.Vector3(0, 1
 const camTarget = new THREE.Vector3();
 
 const post = new Post(renderer, S);
+// Sun, sky fill, soft shadows and the grade live in src/atmosphere.js.
+const atmo = createAtmosphere(scene, post);
 
 function resize() {
   const w = innerWidth;
@@ -215,7 +204,7 @@ const state = {
   perfects: 0,
   waveHit: false,
   phase: 'intermission',
-  phaseT: 2.2,
+  phaseT: START_REST,
   waveT: 0,
   killedBy: '',
   runId: 0,
@@ -501,6 +490,7 @@ async function toggleGui() {
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
+  atmo.gui(gui);
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
@@ -523,7 +513,7 @@ const flow = new Flow(
     },
     onDone: (skipped) => {
       // The warm-up never counts toward the run.
-      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, phase: 'intermission', phaseT: skipped ? 1.2 : 2.4 });
+      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, phase: 'intermission', phaseT: skipped ? 1.2 : START_REST + 0.4 });
       if (!skipped) banner('The trial begins<small>Survive, and earn your way home</small>', 2.2);
     },
   },
@@ -1450,12 +1440,12 @@ function updateWaves(dt) {
       winRun();
     } else if (state.toSpawn === 0 && enemies.length === 0) {
       state.phase = 'intermission';
-      state.phaseT = 3;
+      state.phaseT = restAfter(state.wave);
       const heal = (state.waveHit ? 10 : 25) * trial.mods.heal;
       player.hp = Math.min(TUNE.maxHp, player.hp + heal);
       player.bar.set(player.hp / TUNE.maxHp);
       if (heal) hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${heal}`, 'heal');
-      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, 2.2);
+      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, Math.min(2.2, state.phaseT));
     }
   }
 }
