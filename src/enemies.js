@@ -3,7 +3,7 @@ import { segFor } from './styles.js';
 import { createSlime, updateSlime, SLIME_TYPES } from './slime.js';
 import { createBeast, BEAST_TYPES } from './beasts.js';
 import { createGuardian, GUARDIAN_TYPES } from './guardians.js';
-import { lungeStep } from './lab.js';
+import { lungeStep } from './combat.js';
 
 // The forest's trial creatures. Every enemy shares one shape:
 // { group, body, mats, type, r, hp, pos, kb, flash, spawn, dead, barHeight(), update(dt, ctx) }
@@ -51,7 +51,7 @@ function makeSlime(S, M, typeId) {
   s.hurtbox = () => ({ r: s.r * 0.95, y0: s.body.position.y, y1: s.body.position.y + s.r * 1.15 * s.body.scale.y });
   s.update = (dt, ctx) => {
     s.group.scale.setScalar(1);
-    if (ctx.lab && ctx.lab.lunge && !s.practice && lungeStep(s, dt, ctx)) return;
+    if (ctx.lungers && !s.practice && lungeStep(s, dt, ctx)) return;
     const landed = updateSlime(s, dt, ctx.player.pos);
     if (landed) ctx.fx.burst(new THREE.Vector3(s.pos.x, 0.05, s.pos.z), ctx.P.dust, 3, { speed: 1.2 + s.r, up: 0.6, size: 0.08 + s.r * 0.05, life: 0.35 });
   };
