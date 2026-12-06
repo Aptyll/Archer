@@ -114,6 +114,13 @@ function detailMaterial(S) {
   return detailMats.get(S.id);
 }
 
+// Which set of looks the golem and spitter use. 'detailed' is the game's default;
+// 'simple' is the plain, round set drawn for comparison (the viewer's ?look=simple).
+let variant = 'detailed';
+export function setCreatureVariant(v) {
+  variant = v === 'simple' ? 'simple' : 'detailed';
+}
+
 // ---------------------------------------------------------------------------
 // Slimes
 // ---------------------------------------------------------------------------
@@ -250,6 +257,7 @@ function mushroom(P, size) {
 const golemCache = new Map();
 
 export function golemLook(S) {
+  if (variant === 'simple') return golemSimple(S);
   if (golemCache.has(S.id)) return golemCache.get(S.id);
   const P = S.palette;
   const rock = rgb(P.rock);
@@ -382,6 +390,7 @@ function leaf(len, width, color, { arch = 0.2, fold = 0.35, droop = 0.1, thick =
 const spitterCache = new Map();
 
 export function spitterLook(S) {
+  if (variant === 'simple') return spitterSimple(S);
   if (spitterCache.has(S.id)) return spitterCache.get(S.id);
   const P = S.palette;
   const rand = mulberry32(2203);
@@ -512,5 +521,103 @@ export function spitterLook(S) {
 
   const out = { rosette: merge(rosette), stem: merge(stem), head: merge(head), hood, mouth };
   spitterCache.set(S.id, out);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Simple set: the golem and spitter drawn like the slimes. A few big round
+// shapes, flat colors, no facets, no painted shading. Same anchors and the same
+// mesh counts as the detailed set.
+// ---------------------------------------------------------------------------
+const simpleCache = new Map();
+const ball = (r, color, xf, w = 16, h = 12) => paint(place(new THREE.SphereGeometry(r, w, h), xf), color);
+
+function golemSimple(S) {
+  const key = 'golem|' + S.id;
+  if (simpleCache.has(key)) return simpleCache.get(key);
+  const P = S.palette;
+  const rock = rgb(P.rock);
+  const dark = rgb(P.rock, 0.72);
+  const pm = rgb(P.moss);
+  const moss = [pm[0] * 0.5, pm[1] * 0.66, pm[2] * 0.82]; // a step darker and cooler than grass
+
+  const legs = [-1, 1].map(() => merge([ball(0.3, dark, { s: [1, 0.95, 1.12] })]));
+  const body = merge([
+    ball(0.78, rock, { p: [0, 1.06, 0], s: [1.14, 1.0, 0.92] }, 22, 16), // one fat boulder
+    ball(0.3, rock, { p: [0, 1.6, 0.46], s: [1.12, 0.86, 1] }), // small head sunk into it
+    // moss cap: a shell just proud of the boulder, clear of the core on the back
+    paint(place(place(new THREE.SphereGeometry(0.825, 22, 8, 0, Math.PI * 2, 0, Math.PI * 0.29), { r: [-0.1, 0, 0] }), { p: [0, 1.06, 0], s: [1.14, 1.0, 0.92] }), moss),
+    place(mushroom(P, 1.5), { p: [0.4, 1.8, -0.2], r: [0, 0, -0.3] }),
+    paint(place(new THREE.TorusGeometry(0.3, 0.05, 8, 18), { p: [0, 1.15, -0.6], s: [1, 1.25, 1] }), dark), // ring around the core
+  ]);
+  const eyes = merge([-1, 1].map((sx) => ball(0.075, [1, 1, 1], { p: [sx * 0.13, 1.63, 0.73] }, 10, 8)));
+  const arms = [-1, 1].map((sx) =>
+    merge([
+      ball(0.22, rock, { p: [0, -0.2, 0] }),
+      ball(0.38, rock, { p: [sx * 0.02, -0.66, 0.02], s: [1, 0.95, 1.05] }), // big round fist
+      paint(place(place(new THREE.SphereGeometry(0.405, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.3), { r: [-0.35, 0, 0] }), { p: [sx * 0.02, -0.66, 0.02], s: [1, 0.95, 1.05] }), moss),
+    ])
+  );
+  const out = { legs, body, eyes, arms };
+  simpleCache.set(key, out);
+  return out;
+}
+
+function spitterSimple(S) {
+  const key = 'spitter|' + S.id;
+  if (simpleCache.has(key)) return simpleCache.get(key);
+  const P = S.palette;
+  const green = rgb(P.leaf);
+  const deep = [green[0] * 0.6, green[1] * 0.72, green[2] * 0.8];
+  const pod = rgb(P.spitter);
+  const lip = rgb(P.spitterLip);
+
+  // Five fat, flat leaves on the ground.
+  const rosette = [];
+  for (let i = 0; i < 5; i++) {
+    const g = new THREE.SphereGeometry(0.5, 12, 8);
+    place(g, { p: [0, 0.05, 0.45], s: [0.5, 0.13, 1] });
+    rosette.push(paint(place(g, { r: [-0.12, (i / 5) * Math.PI * 2 + 0.3, 0], order: 'YXZ' }), green));
+  }
+  const stem = merge([paint(place(new THREE.CylinderGeometry(0.1, 0.14, 0.95, 10), { p: [0, 0.475, 0] }), deep)]);
+
+  // A round pod with fat lips and two dot eyes.
+  const head = [
+    ball(0.4, pod, { s: [1, 0.92, 1.05] }, 20, 14),
+    paint(place(new THREE.TorusGeometry(0.19, 0.075, 8, 18), { p: [0, 0, 0.35] }), lip),
+  ];
+  for (const sx of [-1, 1]) head.push(ball(0.065, rgb(P.eye), { p: [sx * 0.16, 0.22, 0.31], s: [1, 1.3, 0.6] }, 10, 8));
+
+  // Hood: a plain leaf dome over the face.
+  const U = 12;
+  const V = 8;
+  const hp = [];
+  const hc = [];
+  const hi = [];
+  for (let iv = 0; iv <= V; iv++) {
+    for (let iu = 0; iu <= U; iu++) {
+      const u = (iu / U) * 2 - 1;
+      const v = iv / V;
+      const theta = 0.12 + v * Math.PI * 0.62;
+      const phi = u * Math.PI * 0.42;
+      hp.push(0.5 * Math.sin(theta) * Math.sin(phi), 0.5 * Math.cos(theta), 0.5 * Math.sin(theta) * Math.cos(phi));
+      hc.push(deep[0], deep[1], deep[2]);
+    }
+  }
+  for (let iv = 0; iv < V; iv++) {
+    for (let iu = 0; iu < U; iu++) {
+      const a = iv * (U + 1) + iu;
+      hi.push(a, a + U + 1, a + 1, a + 1, a + U + 1, a + U + 2);
+    }
+  }
+  const hood = new THREE.BufferGeometry();
+  hood.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
+  hood.setAttribute('color', new THREE.Float32BufferAttribute(hc, 3));
+  hood.setIndex(hi);
+  hood.computeVertexNormals();
+
+  const mouth = paint(place(new THREE.SphereGeometry(0.17, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), { r: [Math.PI / 2, 0, 0], s: [1, 1, 0.42] }), [1, 1, 1]);
+  const out = { rosette: merge(rosette), stem, head: merge(head), hood, mouth };
+  simpleCache.set(key, out);
   return out;
 }
