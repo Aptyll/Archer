@@ -72,6 +72,7 @@ kbd {
 .stats b.bump { animation: bump 0.25s ease-out; }
 @keyframes bump { 0% { color: var(--player); transform: scale(1.18); } 100% { transform: scale(1); } }
 .best { font-size: 11px; font-weight: 600; color: var(--muted); text-align: right; padding-right: 2px; }
+.best.new { color: var(--player); text-shadow: 0 0 8px rgba(191, 248, 255, 0.6); animation: bump 0.4s ease-out; }
 
 /* ---- Focus streak ---- */
 .focus { padding: 6px 10px 7px; opacity: 0.55; transition: opacity 0.2s, border-color 0.2s; }

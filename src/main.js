@@ -230,6 +230,8 @@ function applyTier() {
   trial.mods = modsFor(trial.tier);
   trial.queue = [];
   trial.practice = false;
+  trial.bestCalled = false;
+  hud.newBest(false);
   TUNE.maxHp = trial.mods.maxHp;
   state.wave = trial.startWave;
   state.won = false;
@@ -1529,6 +1531,11 @@ function step(dt) {
   updateWaves(dt);
   flow.update(dt);
   state.warmup = flow.holding;
+  if (!trial.bestCalled && hud.best > 0 && state.score > hud.best && !state.over) {
+    trial.bestCalled = true;
+    hud.newBest(true);
+    hud.floater(new THREE.Vector3(player.pos.x, 2.6, player.pos.z), 'New best', 'crit');
+  }
   updateThorns(dt);
   updateShockwaves(dt);
   arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P, onBounce: () => tally('bounce') });
