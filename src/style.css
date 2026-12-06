@@ -73,6 +73,15 @@ kbd {
 @keyframes bump { 0% { color: var(--player); transform: scale(1.18); } 100% { transform: scale(1); } }
 .best { font-size: 11px; font-weight: 600; color: var(--muted); text-align: right; padding-right: 2px; }
 
+/* ---- Focus streak ---- */
+.focus { padding: 6px 10px 7px; opacity: 0.55; transition: opacity 0.2s, border-color 0.2s; }
+.focus.on { opacity: 1; border-color: rgba(255, 241, 193, 0.45); }
+.focus b { font-size: 16px; font-weight: 700; color: #fff1c1; }
+.focus .pips { display: flex; gap: 3px; margin: 4px 0 5px; }
+.focus .pips i { flex: 1; height: 5px; border-radius: 1px; background: rgba(255, 255, 255, 0.12); }
+.focus .pips i.on { background: #fff1c1; box-shadow: 0 0 6px rgba(255, 241, 193, 0.6); }
+.focus .bar.thin .fill { background: #fff1c1; transition: none; }
+
 /* ---- Bottom center: vitals and abilities ---- */
 .hud-bc { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 8px; }
 .vitals { width: 340px; padding: 7px 10px 9px; }
@@ -106,6 +115,8 @@ kbd {
 .slot.active .icon { color: var(--text); }
 .slot.full { border-color: var(--player); box-shadow: 0 0 12px rgba(191, 248, 255, 0.45); }
 .slot.full .icon { color: var(--player); }
+.slot.perfect { border-color: #fff1c1; box-shadow: 0 0 14px rgba(255, 241, 193, 0.7); }
+.slot.perfect .fillv { background: linear-gradient(0deg, rgba(255, 241, 193, 0.6), rgba(255, 241, 193, 0.2)); }
 .slot .cd { position: absolute; inset: 0; background: conic-gradient(rgba(0, 0, 0, 0.7) var(--p, 0deg), transparent 0); }
 .slot .cdnum { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 700; z-index: 2; text-shadow: 0 1px 2px #000; }
 .slot.ready .icon { color: var(--text); }
@@ -124,6 +135,11 @@ kbd {
 #reticle .cross { stroke: #fff; stroke-width: 1.6; stroke-linecap: round; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
 #reticle .dot { fill: #fff; }
 #reticle .roll { fill: rgba(255, 255, 255, 0.18); }
+#reticle .sweet { fill: none; stroke: #fff1c1; stroke-width: 2; opacity: 0; }
+#reticle.drawing .sweet { opacity: 0.18; stroke-dasharray: 8 146; transform: rotate(-96deg); }
+#reticle.perfect .sweet { opacity: 1; stroke-dasharray: none; filter: drop-shadow(0 0 4px #fff1c1); }
+#reticle.perfect .draw { stroke: #fff1c1; }
+#reticle.sway .draw { stroke: rgba(191, 248, 255, 0.55); }
 #reticle .roll.ready { fill: var(--player); }
 
 /* ---- Banner ---- */
@@ -150,6 +166,9 @@ kbd {
 .floater.crit { color: var(--player); font-size: 22px; }
 .floater.hurt { color: var(--danger); font-size: 19px; }
 .floater.heal { color: #a8ef8a; font-size: 14px; }
+.floater.perfect { color: #fff1c1; font-size: 26px; }
+.floater.weak { color: #ffd36b; font-size: 24px; }
+.floater.block { color: #b8c0c8; font-size: 14px; }
 
 .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 58%, rgba(255, 70, 20, 0.45)); opacity: 0; transition: opacity 0.2s; }
 
@@ -196,5 +215,50 @@ kbd {
 .summary tr.hl td:last-child { color: var(--player); }
 #restart { width: 100%; font-size: 14px; padding: 9px 12px; display: flex; justify-content: space-between; }
 
+#gameover .by { margin: -6px 0 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+/* ---- Developer chrome: hidden for players, F3 toggles it ---- */
+body:not(.dev) .fps, body:not(.dev) #styles { display: none; }
+
+/* ---- First-run warm-up and contextual hints ---- */
+#warmup {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  min-width: 420px;
+  padding: 10px 14px 9px;
+  text-align: center;
+  transition: opacity 0.3s, transform 0.3s;
+}
+#warmup.hidden { opacity: 0; transform: translate(-50%, 8px); }
+#warmup.tick { animation: tick 0.35s ease-out; }
+@keyframes tick { 0% { border-color: var(--player); box-shadow: 0 0 18px rgba(191, 248, 255, 0.45); } 100% { border-color: var(--edge); } }
+#warmup .pips { display: flex; gap: 5px; }
+#warmup .pips i { width: 16px; height: 4px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); }
+#warmup .pips i.now { background: #fff; }
+#warmup .pips i.done { background: var(--player); }
+#warmup .step { margin: 8px 0 7px; font-size: 19px; font-weight: 600; }
+#warmup .step kbd, #hint kbd { font-size: 13px; padding: 3px 6px 2px; margin: 0 5px 0 0; }
+#warmup .step kbd + kbd { margin-left: -2px; }
+#warmup .skip { font-size: 11px; font-weight: 600; color: var(--muted); }
+#warmup .skip kbd { margin: 0 6px 0 0; }
+#hint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 5px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid var(--edge-hi);
+  border-radius: 3px;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+#hint.show { opacity: 1; }
+
+body.shot #warmup, body.shot #hint { display: none; }
 body.shot #styles, body.shot #help, body.shot #gameover, body.shot #reticle, body.shot .fps { display: none; }
 body.nohud #hud { display: none; }

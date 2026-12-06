@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLADE_R } from './world.js';
+import { store } from './store.js';
 
 // Desktop HUD, laid out for mouse and keyboard:
 //   top left     : trial (wave, progress, remaining, run timer) + FPS
@@ -45,6 +46,11 @@ export class Hud {
           <div><span class="lbl">Kills</span><b id="kills">0</b></div>
           <div><span class="lbl">Accuracy</span><b id="acc">0%</b></div>
         </div>
+        <div class="panel focus" id="focus">
+          <div class="row"><span class="lbl">Focus</span><b id="focus-mult">x1</b></div>
+          <div class="pips">${'<i></i>'.repeat(5)}</div>
+          <div class="bar thin"><div class="fill" id="focus-fill"></div></div>
+        </div>
         <div class="best" id="best"></div>
       </section>
 
@@ -73,6 +79,7 @@ export class Hud {
         <svg viewBox="-32 -32 64 64">
           <circle class="track" r="20"/>
           <circle class="draw" id="ret-draw" r="20" transform="rotate(-90)"/>
+          <circle class="sweet" r="24.5" />
           <path class="tick" d="M0 -26v5M0 21v5M-26 0h5M21 0h5"/>
           <path class="cross" d="M-7 0h4M3 0h4M0 -7v4M0 3v4"/>
           <circle class="dot" r="1.4"/>
@@ -103,6 +110,7 @@ export class Hud {
             <tr><td>Dodge roll</td><td><kbd>Space</kbd> <kbd>Shift</kbd></td></tr>
             <tr><td>Show hitboxes</td><td><kbd>H</kbd></td></tr>
             <tr><td>Tuning panel</td><td><kbd>\`</kbd></td></tr>
+            <tr><td>Developer overlay</td><td><kbd>F3</kbd></td></tr>
             <tr><td>Art style</td><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td></tr>
           </table>
         </div>
@@ -116,6 +124,7 @@ export class Hud {
       bow: $('slot-bow'), bowFill: $('bow-fill'), bowTier: $('bow-tier'),
       roll: $('slot-roll'), rollCd: $('roll-cd'), rollNum: $('roll-num'),
       reticle: $('reticle'), retDraw: $('ret-draw'), retRoll: $('ret-roll'),
+      focus: $('focus'), focusMult: $('focus-mult'), focusFill: $('focus-fill'), focusPips: [...document.querySelectorAll('#focus .pips i')],
       banner: $('banner'), lowhp: $('lowhp'), floaters: $('floaters'), help: $('help'), pause: $('pause'),
     };
     this.ringLen = 2 * Math.PI * 20;
@@ -124,7 +133,7 @@ export class Hud {
     this.hpLag = 1;
     this.bannerT = 0;
     this.floaters = [];
-    this.best = +(localStorage.getItem('archer-best') || 0);
+    this.best = +(store.get('archer-best') || 0);
     this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
     this.lastScore = -1;
     this.v = new THREE.Vector3();
@@ -147,6 +156,18 @@ export class Hud {
 
   setPaused(p) {
     this.el.pause.classList.toggle('hidden', !p);
+  }
+
+  // Back to a fresh run without rebuilding the HUD.
+  reset() {
+    for (const f of this.floaters) f.d.remove();
+    this.floaters.length = 0;
+    this.hpLag = 1;
+    this.lastScore = -1;
+    this.bannerT = 0;
+    this.el.banner.classList.remove('show');
+    this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
+    this.setPaused(false);
   }
 
   floater(pos, text, kind = '') {
@@ -182,7 +203,7 @@ export class Hud {
       el.sub.textContent = `${left} remaining`;
     } else {
       el.fill.style.width = state.wave ? '100%' : '0%';
-      el.sub.textContent = state.over ? 'Trial ended' : `Next in ${Math.max(0, state.phaseT).toFixed(1)}s`;
+      el.sub.textContent = state.over ? 'Trial ended' : state.warmup ? 'Warm-up' : `Next in ${Math.max(0, state.phaseT).toFixed(1)}s`;
     }
 
     // Stats.
@@ -225,6 +246,17 @@ export class Hud {
     el.retDraw.style.strokeDashoffset = `${this.ringLen * (1 - dr)}`;
     el.reticle.classList.toggle('drawing', player.drawing);
     el.reticle.classList.toggle('full', dr >= 1);
+    const perfect = player.drawing && g.perfect();
+    el.reticle.classList.toggle('perfect', perfect);
+    el.reticle.classList.toggle('sway', player.drawing && dr >= 1 && !perfect);
+    el.bow.classList.toggle('perfect', perfect);
+
+    // Focus streak.
+    const mults = [1, 1.25, 1.5, 2, 2.5, 3];
+    el.focusMult.textContent = `x${mults[state.focus]}`;
+    el.focus.classList.toggle('on', state.focus > 0);
+    el.focusPips.forEach((p, i) => p.classList.toggle('on', i < state.focus));
+    el.focusFill.style.width = `${(state.focus ? state.focusT / 4 : 0) * 100}%`;
     el.retRoll.classList.toggle('ready', cd <= 0);
     el.reticle.classList.toggle('hidden', state.over || state.paused);
 
@@ -337,7 +369,7 @@ export class Hud {
   saveBest(score) {
     if (score > this.best) {
       this.best = score;
-      localStorage.setItem('archer-best', String(score));
+      store.set('archer-best', String(score));
       return true;
     }
     return false;
