@@ -181,7 +181,7 @@ export function buildWorld(scene, S, M, rng) {
     const sc = 1.15 + rng() * 0.6 + (r - GLADE_R) * 0.03;
     const species = speciesFor(kind, x, z);
     ring.add(species, x, z, sc, rng() * Math.PI * 2);
-    props.push({ x, z, r: 0.22 * sc, kind: 'ring', tree: species === 'pine' ? 'pine' : kind, scale: sc, ...treeCrown(species, sc) });
+    props.push({ x, z, r: 0.22 * sc, kind: 'ring', tree: species === 'pine' ? 'pine' : kind, scale: sc, ...treeCrown(species, sc, x, z) });
   }, 3000);
   // Edge bushes now come from the foliage module (they bend and fade). This pass
   // only reserves their spots and keeps the random sequence, so the layout of
@@ -218,7 +218,7 @@ export function buildWorld(scene, S, M, rng) {
     g.rotation.y = rng() * Math.PI * 2;
     root.add(g);
     colliders.push({ x, z, r: 0.42 * sc + 0.1, h: 5 });
-    canopies.push(crown);
+    canopies.push(g); // whole tree: tall trunks cut away too
     props.push({ x, z, r: 0.42 * sc + 0.1, kind: 'tree', tree: kind, scale: sc });
     mushCluster(x + 0.9, z + 0.4, 2);
     const ph = rng() * 10;
@@ -280,7 +280,7 @@ export function buildWorld(scene, S, M, rng) {
     applyCutaway(c, foliage.uniforms);
     addRustle(c);
   }
-  const ringTrees = ring.build(root);
+  const ringTrees = ring.build(root, foliage.uniforms);
   animated.push(ringTrees.update);
 
   // ---- Fireflies --------------------------------------------------------------

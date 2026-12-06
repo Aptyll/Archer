@@ -37,6 +37,8 @@ jobs:
         run: node tools/mechanics.mjs
       - name: Full-run check
         run: node tools/trial.mjs
+      - name: Launch check
+        run: node tools/launch.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

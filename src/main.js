@@ -17,6 +17,7 @@ import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './c
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { store } from './store.js';
+import { createCamZoom } from './camzoom.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
 
@@ -109,6 +110,7 @@ if (S.fog) scene.fog = new THREE.Fog(S.fog[0], S.fog[1], S.fog[2]);
 
 const VIEW = 9.5 / ZOOM;
 let viewMul = 1;
+let camZoom = null;
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
 const PITCH = THREE.MathUtils.degToRad(55);
 const YAW = THREE.MathUtils.degToRad(45);
@@ -126,7 +128,7 @@ function resize() {
   const h = innerHeight;
   const aspect = w / h;
   // Keep the arena framed on portrait screens too.
-  const v = (aspect < 1 ? VIEW / aspect : VIEW) * viewMul;
+  const v = (aspect < 1 ? VIEW / aspect : VIEW) * viewMul * (camZoom?.value ?? 1);
   camera.left = -v * aspect;
   camera.right = v * aspect;
   camera.top = v;
@@ -136,6 +138,8 @@ function resize() {
   post.setSize(w, h, DPR);
 }
 addEventListener('resize', resize);
+resize();
+camZoom = createCamZoom({ isBlocked: () => state.paused || state.over });
 resize();
 
 // ---------------------------------------------------------------------------
@@ -489,6 +493,7 @@ async function toggleGui() {
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
+  camZoom.gui(gui);
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
@@ -1460,10 +1465,11 @@ function updateCamera(dt) {
   camTarget.lerp(goal, expK(TUNE.camFollowK, dt));
 
   const wantView = 1 + TUNE.camWidenFull * (player.drawing ? player.draw : 0);
+  const zoomed = camZoom.update(dt);
   if (Math.abs(wantView - viewMul) > 1e-4) {
     viewMul += (wantView - viewMul) * expK(10, dt);
     resize();
-  }
+  } else if (zoomed) resize();
 
   state.shake = Math.max(0, state.shake - dt * 1.6);
   const sh = state.shake * state.shake;
