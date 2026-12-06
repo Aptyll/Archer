@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { segFor } from './styles.js';
 import { createSlime } from './slime.js';
+import { createBeast, BOAR } from './beasts.js';
 
 // Named guardians: hand-made mini-bosses that anchor the guardian waves.
 // Same enemy shape as enemies.js, plus { guardian: { name, title } } and weakNow().
@@ -8,7 +9,44 @@ import { createSlime } from './slime.js';
 
 export const GUARDIAN_TYPES = {
   gloop: { r: 1.55, hp: 40, speed: 0, color: 'slime', score: 400, kbResist: 25, contact: 20, label: 'Mother Gloop' },
+  widow: { r: 1.1, hp: 45, speed: 3.4, color: 'spitter', score: 600, kbResist: 8, contact: 15, label: 'Briar Widow' },
+  razortusk: { r: 1.15, hp: 38, speed: 3.0, color: 'wood', score: 700, kbResist: 30, contact: 15, label: 'Razortusk' },
+  ironbark: { r: 1.4, hp: 70, speed: 1.3, color: 'wood', score: 1000, kbResist: 60, contact: 20, label: 'Ironbark' },
   mossback: { r: 1.5, hp: 55, speed: 1.1, color: 'rock', score: 500, kbResist: 40, contact: 20, label: 'Old Mossback' },
+};
+
+export const BRIAR = {
+  keep: 7.5, // preferred distance from the archer
+  volleyWind: 0.55, // rears up, sac exposed (double damage)
+  volleyShots: 5,
+  volleySpread: 0.22, // radians between thorns
+  volleys: 2, // volleys per rear-up
+  volleyGap: 0.28,
+  biteRange: 3.2,
+  biteWind: 0.4,
+  biteDist: 4.2,
+  biteTime: 0.2,
+  biteDamage: 25,
+  cooldown: 1.5,
+};
+
+// Razortusk: the boar's charge, chained three times, faster and harder.
+export const RAZORTUSK = { ...BOAR, sight: 14, paw: 0.6, chainPaw: 0.4, chain: 3, speed: 17, maxDist: 15, damage: 30, stun: 2.2, recover: 0.35, cooldown: 2.0 };
+const RAZOR_SCALE = 1.65;
+
+export const IRONBARK = {
+  turn: 1.2,
+  sweepR: 4.2, // branch sweep: a wide cone in front
+  sweepArc: 2.2, // radians
+  sweepWind: 0.75,
+  sweepDamage: 25,
+  slamWind: 0.9, // phase two: overhead slam, ring around him
+  slamR: 3.4,
+  slamDamage: 30,
+  recover: 0.8,
+  cooldown: 1.2,
+  seeds: [0.66, 0.33], // health fractions that drop thorn spitters
+  crack: 0.5, // below this health the bark armor splits off (no more front block)
 };
 
 export const MOSSBACK = {
@@ -481,6 +519,406 @@ function makeMossback(S, M) {
   return e;
 }
 
+// ---------------------------------------------------------------------------
+// Briar Widow: a thorned spider that keeps its distance, strafing. It rears up
+// to fire thorn fans (its glowing sac is exposed: double damage) and bites
+// anyone who gets close. Pressure from range, punish window on the rear-up.
+// ---------------------------------------------------------------------------
+function makeWidow(S, M) {
+  const P = S.palette;
+  const seg = segFor(S);
+  const type = { ...GUARDIAN_TYPES.widow };
+  const shellMat = S.material(P.spitterLip);
+  shellMat.emissive = new THREE.Color(0xffffff);
+  shellMat.emissiveIntensity = 0;
+  const thornMat = S.material(P.leaf);
+  thornMat.emissive = new THREE.Color(0xffffff);
+  thornMat.emissiveIntensity = 0;
+  const sacMat = S.material(P.danger);
+  sacMat.emissive = new THREE.Color(P.danger);
+  sacMat.emissiveIntensity = 0.3;
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+
+  const thorax = new THREE.Mesh(new THREE.SphereGeometry(0.5, seg(14), seg(10)), shellMat);
+  thorax.scale.set(1, 0.7, 1.1);
+  thorax.position.set(0, 0.85, 0.35);
+  const abdomen = new THREE.Group();
+  abdomen.position.set(0, 1.0, -0.45);
+  const abd = new THREE.Mesh(new THREE.SphereGeometry(0.72, seg(16), seg(12)), shellMat);
+  abd.scale.set(1, 0.85, 1.15);
+  abd.position.z = -0.35;
+  // The sac: underside glow that faces the archer when she rears to fire.
+  const sac = new THREE.Mesh(new THREE.SphereGeometry(0.36, seg(12), seg(8)), sacMat);
+  sac.position.set(0, -0.35, -0.25);
+  sac.scale.set(1, 0.6, 1.2);
+  abdomen.add(abd, sac);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    const th = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.38, seg(5)), thornMat);
+    th.position.set(Math.cos(a) * 0.5, 0.35 + Math.sin(a * 2) * 0.1, -0.35 + Math.sin(a) * 0.55);
+    th.lookAt(th.position.clone().multiplyScalar(2).add(new THREE.Vector3(0, 0.5, -0.35)));
+    th.rotateX(Math.PI / 2);
+    abdomen.add(th);
+  }
+  const head = new THREE.Group();
+  head.position.set(0, 0.8, 0.85);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.28, seg(12), seg(8)), shellMat);
+  head.add(skull);
+  for (let i = 0; i < 4; i++) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, seg(6), seg(5)), M(P.danger));
+    eye.position.set((i % 2 ? 1 : -1) * (0.08 + (i > 1 ? 0.1 : 0)), 0.1 + (i > 1 ? -0.04 : 0.04), 0.24);
+    head.add(eye);
+  }
+  const fangs = [];
+  for (const sx of [-1, 1]) {
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.25, seg(5)), M(P.mushStem));
+    f.position.set(sx * 0.1, -0.18, 0.2);
+    f.rotation.x = Math.PI;
+    head.add(f);
+    fangs.push(f);
+  }
+  body.add(thorax, abdomen, head);
+  // Eight jointed legs.
+  const legs = [];
+  for (let i = 0; i < 8; i++) {
+    const sx = i < 4 ? -1 : 1;
+    const k = i % 4;
+    const hip = new THREE.Group();
+    hip.position.set(sx * 0.35, 0.85, 0.6 - k * 0.32);
+    hip.rotation.y = sx * (Math.PI / 2) + sx * (k - 1.5) * -0.35;
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.8, seg(5)), shellMat);
+    upper.rotation.x = Math.PI / 2 - 0.7;
+    upper.position.set(0, 0.25, 0.3);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.02, 1.1, seg(5)), shellMat);
+    lower.rotation.x = -0.45;
+    lower.position.set(0, 0.05, 0.85);
+    hip.add(upper, lower);
+    body.add(hip);
+    legs.push(hip);
+  }
+  shadow(group);
+
+  const biteMat = new THREE.MeshBasicMaterial({ color: P.danger, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const biteDecal = new THREE.Mesh(new THREE.PlaneGeometry(1.4, BRIAR.biteDist + 0.8), biteMat);
+  biteDecal.rotation.x = -Math.PI / 2;
+  biteDecal.position.set(0, 0.05, 0.6 + (BRIAR.biteDist + 0.8) / 2);
+  biteDecal.layers.set(1);
+  biteDecal.renderOrder = 4;
+  group.add(biteDecal);
+
+  const e = {
+    group, body, mats: [shellMat, thornMat], type, typeId: 'widow', r: type.r, hp: type.hp,
+    pos: group.position, kb: new THREE.Vector3(), flash: 0, spawn: 0, dead: false, yaw: 0,
+    state: 'skitter', t: 0, cd: 1.2, strafe: Math.random() < 0.5 ? 1 : -1, walk: 0, shots: 0,
+    guardian: { name: 'Briar Widow', title: 'She weaves the thorns' },
+  };
+  e.weakNow = () => e.state === 'rear';
+  e.barHeight = () => 2.1;
+  e.canHurt = () => e.spawn >= 1;
+  e.hurtbox = () => ({ r: 1.0, y0: 0, y1: 1.6 });
+
+  e.update = (dt, ctx) => {
+    e.spawn = Math.min(1, e.spawn + dt * 1.4);
+    e.t += dt;
+    const pl = ctx.player.pos;
+    const dx = pl.x - e.pos.x;
+    const dz = pl.z - e.pos.z;
+    const dist = Math.hypot(dx, dz) || 1e-6;
+    const want = Math.atan2(dx, dz);
+    let gait = 0;
+    let rearK = 0;
+    type.contact = 15;
+    if (e.spawn >= 1) e.cd -= dt;
+
+    if (e.state === 'skitter') {
+      // Hold range and circle: push in or out toward the keep distance, plus strafe.
+      const radial = THREE.MathUtils.clamp((dist - BRIAR.keep) / 3, -1, 1);
+      let mx = (dx / dist) * radial + (-dz / dist) * e.strafe * 0.85;
+      let mz = (dz / dist) * radial + (dx / dist) * e.strafe * 0.85;
+      const ml = Math.hypot(mx, mz) || 1;
+      mx /= ml;
+      mz /= ml;
+      const sp = e.spawn >= 1 ? type.speed : 0;
+      e.pos.x += mx * sp * dt;
+      e.pos.z += mz * sp * dt;
+      if (Math.hypot(e.pos.x, e.pos.z) > ctx.playR - type.r - 0.5) e.strafe *= -1;
+      gait = sp > 0 ? 1 : 0;
+      e.yaw += Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw)) * Math.min(1, dt * 8);
+      if (e.cd <= 0) {
+        e.state = dist < BRIAR.biteRange ? 'bite-wind' : 'rear';
+        e.t = 0;
+        e.shots = 0;
+        if (Math.random() < 0.4) e.strafe *= -1;
+      }
+    } else if (e.state === 'rear') {
+      rearK = Math.min(1, e.t / BRIAR.volleyWind);
+      e.yaw += Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw)) * Math.min(1, dt * 6);
+      sacMat.emissiveIntensity = 0.5 + rearK * 1.8;
+      const fireAt = BRIAR.volleyWind + e.shots * BRIAR.volleyGap;
+      if (e.t >= fireAt && e.shots < BRIAR.volleys) {
+        e.shots++;
+        const from = new THREE.Vector3(e.pos.x, 1.0, e.pos.z).addScaledVector(new THREE.Vector3(Math.sin(e.yaw), 0, Math.cos(e.yaw)), 0.9);
+        // Second volley is offset by half a gap so standing still between thorns fails.
+        const off = e.shots % 2 ? 0 : BRIAR.volleySpread / 2;
+        for (let i = 0; i < BRIAR.volleyShots; i++) {
+          const a = want + off + (i - (BRIAR.volleyShots - 1) / 2) * BRIAR.volleySpread;
+          ctx.spawnThorn(from.clone(), new THREE.Vector3(Math.sin(a), 0, Math.cos(a)));
+        }
+        ctx.onVolley?.(e);
+      }
+      if (e.shots >= BRIAR.volleys && e.t >= fireAt + 0.35) {
+        e.state = 'skitter';
+        e.cd = BRIAR.cooldown;
+      }
+    } else if (e.state === 'bite-wind') {
+      const k = Math.min(1, e.t / BRIAR.biteWind);
+      biteMat.opacity = 0.15 + k * 0.35;
+      for (const [i, f] of fangs.entries()) f.rotation.z = (i ? 1 : -1) * k * 0.6;
+      if (e.t < BRIAR.biteWind * 0.6) e.yaw += Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw)) * Math.min(1, dt * 10);
+      if (e.t >= BRIAR.biteWind) {
+        e.state = 'bite';
+        e.t = 0;
+      }
+    } else if (e.state === 'bite') {
+      type.contact = BRIAR.biteDamage;
+      const sp = BRIAR.biteDist / BRIAR.biteTime;
+      e.pos.x += Math.sin(e.yaw) * sp * dt;
+      e.pos.z += Math.cos(e.yaw) * sp * dt;
+      gait = 2;
+      if (e.t >= BRIAR.biteTime) {
+        biteMat.opacity = 0;
+        for (const f of fangs) f.rotation.z = 0;
+        e.state = 'skitter';
+        e.cd = BRIAR.cooldown * 0.8;
+      }
+    }
+    if (e.state !== 'rear') sacMat.emissiveIntensity = Math.max(0.3, sacMat.emissiveIntensity - dt * 4);
+
+    e.pos.addScaledVector(e.kb, dt);
+    e.kb.multiplyScalar(Math.pow(0.002, dt));
+    group.rotation.y = e.yaw;
+    e.walk += dt * 16 * gait;
+    for (const [i, l] of legs.entries()) {
+      l.rotation.x = Math.sin(e.walk + (i % 2) * Math.PI + (i < 4 ? 0 : Math.PI / 2)) * 0.25 * Math.min(1, gait) - rearK * (i % 4 < 2 ? 0.5 : 0);
+    }
+    // Rear up: front lifts, abdomen swings under to aim the sac.
+    body.rotation.x = -rearK * 0.5;
+    body.position.y = rearK * 0.3 + Math.abs(Math.sin(e.walk)) * 0.03;
+    abdomen.rotation.x = rearK * 0.9;
+    body.scale.setScalar(1 - Math.pow(1 - e.spawn, 3));
+    e.flash = Math.max(0, e.flash - dt * 6);
+    shellMat.emissiveIntensity = e.flash * 0.9;
+    thornMat.emissiveIntensity = e.flash * 0.9;
+  };
+  return e;
+}
+
+// ---------------------------------------------------------------------------
+// Ironbark: the last guardian, a walking ironwood. Bark armor blocks front hits
+// except perfect shots; the heartwood in his back takes triple. Sweeps a wide
+// branch cone in front. Below half health the armor splits: faster, no block,
+// and an overhead slam that rings him. Drops thorn spitters as he weakens.
+// ---------------------------------------------------------------------------
+function makeIronbark(S, M) {
+  const P = S.palette;
+  const seg = segFor(S);
+  const type = { ...GUARDIAN_TYPES.ironbark };
+  const bark = S.material(P.wood);
+  bark.emissive = new THREE.Color(0xffffff);
+  bark.emissiveIntensity = 0;
+  const armorMat = S.material(P.rock);
+  armorMat.emissive = new THREE.Color(0xffffff);
+  armorMat.emissiveIntensity = 0;
+  const leaf = S.material(P.leaf);
+  leaf.emissive = new THREE.Color(0xffffff);
+  leaf.emissiveIntensity = 0;
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.0, 2.4, seg(10)), bark);
+  trunk.position.y = 1.6;
+  const crown = new THREE.Group();
+  crown.position.y = 3.0;
+  for (const [x, y, z, r] of [[0, 0.4, 0, 1.0], [-0.7, 0.1, 0.2, 0.7], [0.7, 0.15, -0.1, 0.75], [0, 0.2, -0.6, 0.7]]) {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, S.detail > 1 ? 1 : 0), leaf);
+    b.position.set(x, y, z);
+    crown.add(b);
+  }
+  // Iron-grey bark plates on the front: the armor.
+  const armor = new THREE.Group();
+  for (let i = 0; i < 5; i++) {
+    const a = -0.9 + i * 0.45;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.9, 0.18), armorMat);
+    plate.position.set(Math.sin(a) * 0.92, 1.2 + (i % 2) * 0.55, Math.cos(a) * 0.92);
+    plate.rotation.y = a;
+    armor.add(plate);
+  }
+  // Heartwood: glowing core in the back.
+  const coreMat = S.material('#ffd36b');
+  coreMat.emissive = new THREE.Color('#ffd36b');
+  coreMat.emissiveIntensity = 1.2;
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, S.detail > 1 ? 1 : 0), coreMat);
+  core.position.set(0, 1.7, -0.85);
+  // Arms: two heavy branches.
+  const arms = [];
+  for (const sx of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(sx * 0.85, 2.3, 0);
+    const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 2.0, seg(7)), bark);
+    limb.position.y = -0.9;
+    const claw = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, seg(6)), bark);
+    claw.position.y = -2.0;
+    claw.rotation.x = Math.PI;
+    pivot.add(limb, claw);
+    pivot.rotation.z = sx * 0.35;
+    body.add(pivot);
+    arms.push(pivot);
+  }
+  // Root feet.
+  const feet = [];
+  for (const sx of [-1, 1]) {
+    const f = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 0.5, seg(7)), bark);
+    f.position.set(sx * 0.5, 0.25, 0);
+    body.add(f);
+    feet.push(f);
+  }
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, seg(8), seg(6)), M(P.danger));
+    eye.position.set(sx * 0.25, 2.45, 0.66);
+    body.add(eye);
+  }
+  body.add(trunk, crown, armor, core);
+  shadow(group);
+
+  const dMat = new THREE.MeshBasicMaterial({ color: P.danger, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const cone = new THREE.Mesh(new THREE.CircleGeometry(IRONBARK.sweepR, 40, Math.PI / 2 - IRONBARK.sweepArc / 2, IRONBARK.sweepArc), dMat);
+  cone.rotation.x = -Math.PI / 2;
+  cone.position.y = 0.05;
+  const ringMat = dMat.clone();
+  const ring = new THREE.Mesh(new THREE.RingGeometry(IRONBARK.slamR - 0.15, IRONBARK.slamR, 56), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.05;
+  for (const m of [cone, ring]) {
+    m.layers.set(1);
+    m.renderOrder = 4;
+  }
+  group.add(cone, ring);
+
+  const e = {
+    group, body, mats: [bark, armorMat, leaf], type, typeId: 'ironbark', r: type.r, hp: type.hp,
+    pos: group.position, kb: new THREE.Vector3(), flash: 0, spawn: 0, dead: false, yaw: 0,
+    state: 'walk', t: 0, cd: 1.5, walk: 0, seedsLeft: [...IRONBARK.seeds], cracked: false,
+    guardian: { name: 'Ironbark', title: 'The glade\'s last judge' },
+  };
+  e.weakBack = true;
+  e.shelled = true;
+  e.barHeight = () => 4.4;
+  e.canHurt = () => e.spawn >= 1;
+  e.hurtbox = () => ({ r: 1.2, y0: 0, y1: 3.2 });
+
+  e.update = (dt, ctx) => {
+    e.spawn = Math.min(1, e.spawn + dt * 1.0);
+    e.t += dt;
+    const pl = ctx.player.pos;
+    const dx = pl.x - e.pos.x;
+    const dz = pl.z - e.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const want = Math.atan2(dx, dz);
+    const speed = type.speed * (e.cracked ? 1.6 : 1);
+    let gait = 0;
+    let lift = 0;
+    let swing = 0;
+
+    if (!e.cracked && e.hp / type.hp <= IRONBARK.crack) {
+      e.cracked = true;
+      e.shelled = false;
+      armor.visible = false;
+      ctx.fx.burst(new THREE.Vector3(e.pos.x, 1.5, e.pos.z), ctx.P.rock, 26, { speed: 6, up: 5, size: 0.2, life: 0.8 });
+      ctx.banner?.('The bark splits<small>Ironbark is enraged</small>', 1.6);
+    }
+    while (e.seedsLeft.length && e.hp / type.hp <= e.seedsLeft[0] && e.hp > 0) {
+      e.seedsLeft.shift();
+      for (const sx of [-1, 1]) {
+        const a = e.yaw + sx * 2.2;
+        ctx.spawnAdd('spitter', e.pos.x + Math.sin(a) * 4, e.pos.z + Math.cos(a) * 4);
+      }
+    }
+
+    if (e.state === 'walk') {
+      const d = Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw));
+      e.yaw += Math.sign(d) * Math.min(Math.abs(d), IRONBARK.turn * (e.cracked ? 1.5 : 1) * dt);
+      if (e.spawn >= 1 && dist > 2.2) {
+        e.pos.x += Math.sin(e.yaw) * speed * dt;
+        e.pos.z += Math.cos(e.yaw) * speed * dt;
+        gait = 1;
+      }
+      if (e.spawn >= 1) e.cd -= dt;
+      if (e.cd <= 0 && dist < IRONBARK.sweepR + 0.5 && Math.abs(d) < 0.8) {
+        e.state = 'sweep';
+        e.t = 0;
+      } else if (e.cd <= 0 && e.cracked && dist < IRONBARK.slamR + 1) {
+        e.state = 'slam';
+        e.t = 0;
+      } else if (e.cd <= -2.5 && e.cracked) {
+        e.state = 'slam';
+        e.t = 0;
+      }
+    } else if (e.state === 'sweep') {
+      const k = Math.min(1, e.t / IRONBARK.sweepWind);
+      dMat.opacity = 0.1 + k * 0.32;
+      swing = -k;
+      if (e.t >= IRONBARK.sweepWind) {
+        dMat.opacity = 0;
+        // Hit if the archer is inside the cone.
+        const local = Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw));
+        if (dist < IRONBARK.sweepR + 0.3 && Math.abs(local) < IRONBARK.sweepArc / 2) ctx.hurtPlayer(IRONBARK.sweepDamage, e.pos.clone(), 'Ironbark');
+        ctx.fx.burst(new THREE.Vector3(e.pos.x + Math.sin(e.yaw) * 2.5, 0.4, e.pos.z + Math.cos(e.yaw) * 2.5), ctx.P.leaf, 18, { speed: 6, up: 2, size: 0.14, life: 0.5 });
+        ctx.onSweep?.();
+        e.state = 'recover';
+        e.t = 0;
+      }
+    } else if (e.state === 'slam') {
+      const k = Math.min(1, e.t / IRONBARK.slamWind);
+      ringMat.opacity = 0.4 + k * 0.6;
+      lift = k;
+      if (e.t >= IRONBARK.slamWind) {
+        ringMat.opacity = 0;
+        ctx.slamAt(new THREE.Vector3(e.pos.x, 0.1, e.pos.z), IRONBARK.slamR, IRONBARK.slamDamage, 'Ironbark');
+        e.state = 'recover';
+        e.t = 0;
+      }
+    } else if (e.state === 'recover') {
+      swing = Math.max(0, 1 - e.t / 0.3);
+      if (e.t >= IRONBARK.recover) {
+        e.state = 'walk';
+        e.cd = IRONBARK.cooldown * (e.cracked ? 0.75 : 1);
+      }
+    }
+
+    e.pos.addScaledVector(e.kb, dt);
+    e.kb.multiplyScalar(Math.pow(0.002, dt));
+    group.rotation.y = e.yaw;
+    e.walk += dt * 4 * gait * (e.cracked ? 1.5 : 1);
+    feet[0].position.z = Math.sin(e.walk) * 0.35 * gait;
+    feet[1].position.z = -Math.sin(e.walk) * 0.35 * gait;
+    body.rotation.z = Math.sin(e.walk) * 0.04 * gait;
+    arms[0].rotation.x = swing * 1.4 - lift * 2.6;
+    arms[1].rotation.x = -swing * 0.6 - lift * 2.6;
+    body.position.y = lift * 0.2;
+    crown.rotation.y = Math.sin(e.t * 0.6) * 0.1;
+    body.scale.setScalar(1 - Math.pow(1 - e.spawn, 3));
+    coreMat.emissiveIntensity = (e.cracked ? 1.6 : 1) + Math.sin(e.t * 5) * 0.3;
+    e.flash = Math.max(0, e.flash - dt * 6);
+    bark.emissiveIntensity = e.flash * 0.9;
+    leaf.emissiveIntensity = e.flash * 0.9;
+    armorMat.emissiveIntensity = Math.max(e.flash * 0.9, (e.blockT = Math.max(0, (e.blockT || 0) - dt * 5)) * 0.8);
+  };
+  return e;
+}
+
 function distToSeg(px, pz, ax, az, bx, bz) {
   const dx = bx - ax;
   const dz = bz - az;
@@ -498,9 +936,37 @@ function shadow(g) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Razortusk: a giant scarred boar. Three charges in a row, each with its lane;
+// ramming cover ends the chain with a long stun. Built on the boar.
+// ---------------------------------------------------------------------------
+function makeRazortusk(S, M) {
+  const e = createBeast(S, M, 'boar', RAZORTUSK);
+  const type = GUARDIAN_TYPES.razortusk;
+  Object.assign(e.type, type);
+  e.typeId = 'razortusk';
+  e.r = type.r;
+  e.hp = type.hp;
+  e.body.scale.setScalar(RAZOR_SCALE);
+  const bodyUpdate = e.update;
+  // The boar sets its own body scale for the spawn pop; re-apply the giant size after.
+  e.update = (dt, ctx) => {
+    bodyUpdate(dt, ctx);
+    e.body.scale.multiplyScalar(RAZOR_SCALE);
+    e.body.position.y *= RAZOR_SCALE;
+  };
+  e.barHeight = () => 2.6;
+  e.hurtbox = () => ({ r: 1.05, y0: 0, y1: 2.0 });
+  e.guardian = { name: 'Razortusk', title: 'Scarred lord of the boars' };
+  return e;
+}
+
 export function createGuardian(S, M, typeId) {
+  if (typeId === 'razortusk') return makeRazortusk(S, M);
   if (typeId === 'gloop') return makeGloop(S, M);
   if (typeId === 'mossback') return makeMossback(S, M);
+  if (typeId === 'widow') return makeWidow(S, M);
+  if (typeId === 'ironbark') return makeIronbark(S, M);
   return null;
 }
 

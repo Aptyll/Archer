@@ -13,6 +13,7 @@ npm run build    # production build in dist/
 npm run smoke    # build, boot in a headless browser, bot plays 60 simulated seconds
 npm run perf     # draw calls and triangles per frame (not frame rate)
 npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
+npm run trial    # the whole trial from wave one to the win card (structure, not difficulty)
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -21,8 +22,10 @@ gates the deploy. Run it before every push. It cannot judge feel or frame rate.
 
 `npm run perf` reports render cost that is the same on every machine. On 6 December
 the empty glade cost 538 draw calls and 438,000 triangles per frame before the foliage
-pass, and 561 draw calls and 1,273,000 triangles after it, with about 15 more draw
-calls per enemy. The scene is rendered three times
+pass, 714 draw calls and 1,300,000 triangles after foliage, canopy cutaway and the new
+ranger rig, and 377 draw calls once the static mushrooms, stumps and rocks were merged
+into one mesh per material (`bakeStatic` in `src/world.js`). The ranger is 78 meshes
+(about 230 draw calls), and each enemy adds about 15 draw calls. The scene is rendered three times
 per frame (4096 px shadow map, color pass, normal pass for the ink outlines), so every
 new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for anything
 repeated, and run `npm run perf` before and after adding world detail.
@@ -35,6 +38,13 @@ real draw-and-release input and compares the outcome with the design numbers. It
 on every pull request and gates the deploy together with the smoke check. When you add
 or change a mechanic on purpose, update its check in `tools/mechanics.mjs` in the same
 change.
+
+`npm run trial` plays the whole run in about ten seconds: the player is kept unharmed
+and each wave is cleared with `window.__killAll`, so it proves that ten waves start in
+order, every pack spawns, a guardian arrives on waves 4, 6, 8 and 10, wave ten wins the
+run, the win card shows and the clear is saved. It runs on every
+pull request and gates the deploy. It says nothing about difficulty; `tools/bots.mjs`
+measures that.
 
 ## Landing work
 
@@ -52,6 +62,10 @@ change.
 
 ## Decisions that bind all work
 
+- Finish line (Noah, 6 December): "Trial I, polished". One ten-wave trial with four
+  guardians, a win screen and records, tuned until Noah clears it and calls it fun.
+  Harder tiers, unlocks and new enemies wait until then. Before you build, ask whether
+  the change makes Trial I better.
 - Art style is toon with ink outlines. Competitive desktop game: precise mouse and
   keyboard, tight timings, dense but clean HUD. Not mobile-style.
 - Orange-red is reserved for danger (enemy shots, telegraphs, enemy eyes and cores).
@@ -65,27 +79,31 @@ change.
 | File | What it holds |
 | --- | --- |
 | `src/main.js` | Game loop, input, player, bow draw, waves, damage, camera, test hooks |
-| `src/styles.js` | Art styles: palettes, materials, lighting, post settings |
+| `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
 | `src/archer.js` | Ranger model and animation |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
+| `src/creature-parts.js` | Looks only for slimes, golem and spitter: merged, vertex painted meshes and their materials. View them at `/tools/creatures.html` under `npm run dev` |
 | `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
 | `src/combat.js` | Decided core combat rules: nock beat and snap shots, slime lunge, pack spawns, bodies fly, bounce preview |
 | `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
-| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary |
+| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for any new UI |
+| `src/guardians.js` | Named guardians and the guardian bar |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
+| `tools/trial.mjs` | Full-run check: wave one to the win card |
+| `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
-`?hud=0` hides the HUD, `?style=toon|lowpoly|pastel` picks the art style.
+`?hud=0` hides the HUD. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 

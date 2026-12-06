@@ -36,17 +36,33 @@ function shadowAll(obj, cast = true, receive = true) {
 
 
 // Merge every mesh under `group` into one mesh per material (world transforms
-// baked in). Used for the dense static forest ring so it costs a few draw calls.
+// baked in). Used for everything static (forest ring, mushrooms, stumps, rocks):
+// each separate mesh is drawn up to three times per frame (shadow map, color,
+// outline normals), so many small meshes cost far more than their triangles.
 function bakeStatic(group, parent) {
   group.updateMatrixWorld(true);
   const byMat = new Map();
+  const add = (mat, g) => {
+    if (!byMat.has(mat)) byMat.set(mat, []);
+    byMat.get(mat).push(g);
+  };
   group.traverse((o) => {
     if (!o.isMesh) return;
-    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
-    if (!byMat.has(o.material)) byMat.set(o.material, []);
-    byMat.get(o.material).push(g);
+    if (!Array.isArray(o.material)) return add(o.material, g);
+    // One material per geometry group (stump bark and top): split the vertex
+    // ranges so each part joins the merged mesh of its own material.
+    for (const { start, count, materialIndex } of g.groups) {
+      const part = new THREE.BufferGeometry();
+      for (const [k, at] of Object.entries(g.attributes)) {
+        const n = at.itemSize;
+        part.setAttribute(k, new THREE.BufferAttribute(at.array.slice(start * n, (start + count) * n), n));
+      }
+      add(o.material[materialIndex], part);
+    }
+    g.dispose();
   });
   for (const [mat, geos] of byMat) {
     const m = new THREE.Mesh(mergeGeometries(geos), mat);
@@ -185,7 +201,10 @@ export function buildWorld(scene, S, M, rng) {
     shadowAll(g);
     return g;
   };
-  const mushCluster = (x, z, n, parent = root) => {
+  // Static glade props (mushrooms, stumps, rocks) collect here and are baked into
+  // one mesh per material after placement.
+  const staticProps = new THREE.Group();
+  const mushCluster = (x, z, n, parent = staticProps) => {
     for (let i = 0; i < n; i++) {
       const m = makeMushroom(0.18 + rng() * 0.2);
       m.position.set(x + (rng() - 0.5) * 0.9, 0, z + (rng() - 0.5) * 0.9);
@@ -281,7 +300,7 @@ export function buildWorld(scene, S, M, rng) {
     }
     shadowAll(g);
     g.position.set(x, 0, z);
-    root.add(g);
+    staticProps.add(g);
     colliders.push({ x, z, r: s * 1.15, h: s * 1.2 });
     props.push({ x, z, r: s * 1.15, kind: 'stump' });
     mushCluster(x - s * 1.2, z + s * 0.6, 3);
@@ -301,10 +320,11 @@ export function buildWorld(scene, S, M, rng) {
     g.add(m, moss);
     shadowAll(g);
     g.position.set(x, 0, z);
-    root.add(g);
+    staticProps.add(g);
     colliders.push({ x, z, r: s * 1.15, h: s * 1.3 });
     props.push({ x, z, r: s * 1.15, kind: 'rock' });
   });
+  bakeStatic(staticProps, root);
 
   // ---- Foliage: ground, grass, flowers, ferns, bushes, vines, ambient life ----
   // Placement scales with GLADE_R, so a bigger arena only needs a new radius.

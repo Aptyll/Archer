@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { segFor } from './styles.js';
+import { slimeLook, slimeMaterial } from './creature-parts.js';
 
 export const SLIME_TYPES = {
   small: { r: 0.5, hp: 1, speed: 4.2, hop: 0.6, height: 0.8, color: 'slime', score: 10 },
@@ -7,61 +7,24 @@ export const SLIME_TYPES = {
   big: { r: 0.95, hp: 5, speed: 2.4, hop: 1.0, height: 0.9, color: 'slimeBig', score: 60 },
 };
 
-const geoCache = new Map();
-
-function slimeGeo(S, r) {
-  const key = S.id + r;
-  if (!geoCache.has(key)) {
-    const seg = segFor(S);
-    const g = new THREE.SphereGeometry(r, seg(22), seg(16));
-    // Flatten the underside a bit so it sits like a blob of jelly.
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i);
-      if (y < 0) p.setY(i, y * 0.55);
-    }
-    g.computeVertexNormals();
-    g.translate(0, r * 0.55, 0);
-    geoCache.set(key, g);
-  }
-  return geoCache.get(key);
-}
-
 export function createSlime(S, M, typeId) {
   const type = SLIME_TYPES[typeId];
   const P = S.palette;
-  const seg = segFor(S);
   const r = type.r;
 
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
 
-  const mat = S.material(P[type.color]);
-  mat.emissive = new THREE.Color(0xffffff);
-  mat.emissiveIntensity = 0;
-  const blob = new THREE.Mesh(slimeGeo(S, r), mat);
+  // Looks live in creature-parts.js: one merged body mesh (the slime's own
+  // flashing material) and one merged face mesh.
+  const look = slimeLook(S, typeId, r);
+  const mat = slimeMaterial(S, P[type.color]);
+  const blob = new THREE.Mesh(look.body, mat);
   blob.castShadow = true;
   blob.receiveShadow = true;
-  body.add(blob);
-
-  const eyeGeo = new THREE.SphereGeometry(r * 0.17, seg(10), seg(8));
-  const eyeMat = M(P.eye);
-  const shineGeo = new THREE.SphereGeometry(r * 0.045, 6, 4);
-  const shineMat = M('#ffffff');
-  for (const sx of [-1, 1]) {
-    const e = new THREE.Mesh(eyeGeo, eyeMat);
-    e.position.set(sx * r * 0.34, r * 1.0, r * 0.78);
-    e.scale.set(1, 1.35, 0.6);
-    const s = new THREE.Mesh(shineGeo, shineMat);
-    s.position.set(sx * r * 0.34 + r * 0.05, r * 1.08, r * 0.9);
-    body.add(e, s);
-  }
-  // A soft highlight blob on top makes it read as glossy jelly.
-  const hl = new THREE.Mesh(new THREE.SphereGeometry(r * 0.2, seg(10), seg(8)), shineMat);
-  hl.position.set(-r * 0.35, r * 1.3, r * 0.25);
-  hl.scale.set(1, 0.45, 0.7);
-  body.add(hl);
+  const face = new THREE.Mesh(look.face, look.faceMat);
+  body.add(blob, face);
 
   return {
     group,
