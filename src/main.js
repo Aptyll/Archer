@@ -4,8 +4,8 @@ import { Post } from './post.js';
 import { buildWorld, PLAY_R } from './world.js';
 import { createArcher } from './archer.js';
 import { createEnemy, makeThornMesh, ENEMY_TYPES } from './enemies.js';
-import { Hud } from './hud.js';
-import { Particles, DrawIndicator, Arrows, ARROW, HpBar, Afterimages } from './fx.js';
+import { Hud, fmtTime } from './hud.js';
+import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
 
 // ---------------------------------------------------------------------------
@@ -37,11 +37,14 @@ const TUNE = {
   releaseNudge: 0.4,
   drawTime: 0.85,
   minDraw: 0.12,
-  dashDist: 4,
-  dashTime: 0.14,
-  dashIframes: 0.12,
-  dashCooldown: 0.8,
-  dashBuffer: 0.15,
+  rollDist: 3.6,
+  rollTime: 0.38,
+  rollIframeStart: 0.02,
+  rollIframeEnd: 0.3,
+  rollCooldown: 0.75,
+  rollBuffer: 0.15,
+  rollEndLag: 0.06,
+  rollKeepsDraw: false,
   camFollowK: 8,
   camLook: 0.15,
   camLookFull: 0.25,
@@ -49,7 +52,8 @@ const TUNE = {
   camWidenFull: 0.04,
   maxHp: 100,
   invuln: 0.9,
-  playerR: 0.42,
+  playerR: 0.42, // body size for walls and cover
+  playerHurtR: 0.3, // smaller, forgiving hurtbox for damage
 };
 
 // ---------------------------------------------------------------------------
@@ -125,7 +129,7 @@ const arrows = new Arrows(scene, S, M);
 
 const archer = createArcher(S, M);
 scene.add(archer.root);
-const ghosts = new Afterimages(scene, archer.root, P.playerFx);
+
 
 const player = {
   pos: archer.root.position,
@@ -137,17 +141,20 @@ const player = {
   fullFlash: false,
   invuln: 0,
   stepT: 0,
-  dashT: 0,
+  rollT: 0,
   dashCd: 0,
-  dashDir: new THREE.Vector3(),
-  dashAge: 0,
-  dashEase: 0,
+  rollDir: new THREE.Vector3(),
+  rollAge: -1,
+  rollEase: 0,
+  endLag: 0,
+  hurtT: 0,
+  deadT: -1,
   releaseQueued: false,
   recoverT: 1,
   drawAge: 0,
   speedMul: 1,
   ghostT: 0,
-  bar: new HpBar(scene, { width: 1.3, height: 0.15, color: '#7be36b', sub: '#7fd3ff' }),
+  bar: new HpBar(scene, { width: 1.15, height: 0.11, color: '#7be36b', sub: '#bff8ff' }),
 };
 
 const enemies = [];
@@ -157,6 +164,11 @@ const state = {
   score: 0,
   wave: 0,
   waveTotal: 0,
+  kills: 0,
+  shots: 0,
+  hits: 0,
+  damageTaken: 0,
+  runTime: 0,
   phase: 'intermission',
   phaseT: 2.2,
   toSpawn: 0,
@@ -181,15 +193,18 @@ addEventListener('keydown', (e) => {
   if (!keys.has(k)) lastPress[k] = ++pressCounter;
   keys.add(k);
   if (k === ' ' || k === 'shift') {
-    if (!e.repeat) dashBufferT = TUNE.dashBuffer;
+    if (!e.repeat) dashBufferT = TUNE.rollBuffer;
     e.preventDefault();
   }
   if (k === '`') toggleGui();
-  if (k === 'r' && state.over) restart();
+  if (k === 'h') debug.hitboxes = !debug.hitboxes;
+  if (k === 'r' && (state.over || state.paused)) restart();
+  if (k === 'escape' && !state.over) setPaused(!state.paused);
   if (['1', '2', '3'].includes(k)) setStyle(['lowpoly', 'toon', 'pastel'][+k - 1]);
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => {
+  if (!state.over && !SHOT) setPaused(true);
   keys.clear();
   mouseDown = false;
 });
@@ -212,8 +227,56 @@ function setStyle(id) {
   location.href = u.toString();
 }
 document.getElementById('restart').addEventListener('click', () => restart());
+function setPaused(p) {
+  state.paused = p;
+  hud.setPaused(p);
+  if (p) {
+    mouseDown = false;
+    keys.clear();
+  }
+}
 function restart() {
   location.reload();
+}
+
+// ---------------------------------------------------------------------------
+// Hitbox debug view (H)
+// ---------------------------------------------------------------------------
+const debug = { hitboxes: false };
+const hbGeo = new THREE.CylinderGeometry(1, 1, 1, 24, 1, true);
+hbGeo.translate(0, 0.5, 0);
+const hbPool = [];
+const hbMats = {
+  player: new THREE.MeshBasicMaterial({ color: '#7fd3ff', wireframe: true, transparent: true, opacity: 0.8, depthTest: false, fog: false }),
+  enemy: new THREE.MeshBasicMaterial({ color: '#ffffff', wireframe: true, transparent: true, opacity: 0.7, depthTest: false, fog: false }),
+  cover: new THREE.MeshBasicMaterial({ color: '#c9b37a', wireframe: true, transparent: true, opacity: 0.5, depthTest: false, fog: false }),
+};
+function drawHitboxes() {
+  let n = 0;
+  const put = (x, z, r, y0, y1, mat) => {
+    let m = hbPool[n];
+    if (!m) {
+      m = new THREE.Mesh(hbGeo, mat);
+      m.layers.set(1);
+      m.renderOrder = 30;
+      scene.add(m);
+      hbPool.push(m);
+    }
+    m.material = mat;
+    m.visible = true;
+    m.position.set(x, y0, z);
+    m.scale.set(r, Math.max(0.02, y1 - y0), r);
+    n++;
+  };
+  if (debug.hitboxes) {
+    put(player.pos.x, player.pos.z, TUNE.playerHurtR, 0, 1.6, hbMats.player);
+    for (const e of enemies) {
+      const hb = e.hurtbox();
+      put(e.pos.x, e.pos.z, hb.r, hb.y0, hb.y1, hbMats.enemy);
+    }
+    for (const c of world.colliders) put(c.x, c.z, c.r, 0, c.h, hbMats.cover);
+  }
+  for (let i = n; i < hbPool.length; i++) hbPool[i].visible = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +297,8 @@ async function toggleGui() {
   };
   f('Locomotion', [['topSpeed', 2, 12, 0.1], ['accelK', 1, 60, 1], ['decelK', 1, 60, 1], ['reverseK', 1, 80, 1], ['turnMoveK', 1, 60, 1], ['turnAimK', 1, 60, 1]]);
   f('Bow', [['drawTime', 0.2, 2, 0.05], ['drawSlow', 0.1, 1, 0.01], ['drawSlowFull', 0.1, 1, 0.01], ['drawSlowIn', 0, 0.5, 0.01], ['releaseRecover', 0, 0.6, 0.01], ['releaseNudge', 0, 2, 0.05]]);
-  f('Dash', [['dashDist', 1, 8, 0.1], ['dashTime', 0.05, 0.4, 0.01], ['dashIframes', 0, 0.4, 0.01], ['dashCooldown', 0.1, 3, 0.05], ['dashBuffer', 0, 0.4, 0.01]]);
+  f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01]]).add(TUNE, 'rollKeepsDraw');
+  gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
 }
 
@@ -243,6 +307,8 @@ async function toggleGui() {
 // ---------------------------------------------------------------------------
 const hud = new Hud(S);
 const banner = (html, t) => hud.banner(html, t);
+document.getElementById('restart2').addEventListener('click', () => restart());
+document.getElementById('resume').addEventListener('click', () => setPaused(false));
 document.querySelectorAll('#styles button').forEach((b) => {
   b.classList.toggle('active', b.dataset.style === styleId);
   b.addEventListener('click', () => setStyle(b.dataset.style));
@@ -278,7 +344,7 @@ function collideCircle(pos, r) {
 function spawnEnemy(typeId, x, z) {
   const e = createEnemy(S, M, typeId);
   e.pos.set(x, 0, z);
-  e.bar = new HpBar(scene, { width: Math.max(0.8, e.r * 1.6), height: 0.11, color: '#e9e4f0' });
+  e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
   scene.add(e.group);
   enemies.push(e);
   fx.burst(tmp.set(x, 0.2, z), typeId === 'spitter' ? P.leaf : P.dust, 10 + e.r * 8, { speed: 2.5, up: 2.5, size: 0.14, life: 0.6 });
@@ -313,21 +379,33 @@ function spawnPoint(typeId) {
 }
 
 function killEnemy(e) {
-  e.dead = true;
+  // Score now; the body inflates for a beat and then pops (see updateEnemies).
+  e.dying = 0;
   state.score += e.type.score;
+  state.kills++;
+  hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), `+${e.type.score}`, 'heal');
+  state.hitStop = 0.05;
+}
+
+function popEnemy(e) {
+  e.dead = true;
   const c = P[e.type.color];
   const p = tmp.set(e.pos.x, e.body.position.y + e.r * 0.8, e.pos.z);
-  hud.floater(p, `+${e.type.score}`, 'heal');
   fx.burst(p, c, 14 + Math.round(e.r * 14), { speed: 4 + e.r * 2, up: 4, size: 0.12 + e.r * 0.12, life: 0.75 });
   if (e.typeId === 'golem') fx.burst(p, P.moss, 12, { speed: 4, up: 4, size: 0.18, life: 0.8 });
+  if (e.typeId === 'spitter') fx.burst(p, P.leaf, 10, { speed: 3, up: 3, size: 0.12, life: 0.7 });
   fx.burst(p, '#ffffff', 6, { speed: 3, up: 3, size: 0.08, life: 0.4 });
-  state.hitStop = 0.045;
   state.shake = Math.max(state.shake, 0.12 + e.r * 0.1);
 }
 
 function hitEnemy(e, arrow) {
   e.hp -= arrow.dmg;
   e.flash = 1;
+  e.hitT = 1;
+  if (!arrow.counted) {
+    arrow.counted = true;
+    state.hits++;
+  }
   e.bar.set(e.hp / e.type.hp);
   tmp.copy(arrow.vel).setY(0).normalize();
   e.kb.addScaledVector(tmp, (4 + arrow.power * 8) / e.r / (e.type.kbResist || 1));
@@ -349,10 +427,11 @@ function updateThorns(dt) {
   for (let i = thorns.length - 1; i >= 0; i--) {
     const t = thorns[i];
     t.age += dt;
+    const p0 = t.pos.clone();
     t.pos.addScaledVector(t.vel, dt);
     t.mesh.rotateZ(dt * 12);
     let gone = t.age > 2.6;
-    if (!gone && Math.hypot(t.pos.x - player.pos.x, t.pos.z - player.pos.z) < TUNE.playerR + 0.25) {
+    if (!gone && segCircle(p0, t.pos, player.pos.x, player.pos.z, TUNE.playerHurtR + 0.1) >= 0) {
       damagePlayer(15, t.pos);
       gone = true;
     }
@@ -372,7 +451,7 @@ function golemSlam(e, radius) {
   fx.burst(p, P.rock, 10, { speed: 5, up: 5, size: 0.14, life: 0.7 });
   shockwave(p, radius);
   state.shake = Math.max(state.shake, 0.3);
-  if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerR) damagePlayer(30, p);
+  if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(30, p);
 }
 
 const waves = [];
@@ -405,14 +484,15 @@ function updateShockwaves(dt) {
 }
 
 function damagePlayer(amount, from) {
-  if (player.invuln > 0 || state.over) return;
-  if (player.dashT > 0 && player.dashAge < TUNE.dashIframes) return;
+  if (player.invuln > 0 || state.over || rollIframes()) return;
+  state.damageTaken += Math.min(amount, player.hp);
   player.hp = Math.max(0, player.hp - amount);
   player.invuln = TUNE.invuln;
   player.bar.set(player.hp / TUNE.maxHp);
   hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `-${amount}`, 'hurt');
   tmp.set(player.pos.x - from.x, 0, player.pos.z - from.z).normalize();
   player.vel.addScaledVector(tmp, 12);
+  player.hurtT = 1;
   state.shake = 0.35;
   fx.burst(tmp.set(player.pos.x, 1, player.pos.z), '#ff6b6b', 10, { speed: 3, up: 3, size: 0.1, life: 0.5 });
   if (player.hp <= 0) gameOver();
@@ -421,9 +501,33 @@ function damagePlayer(amount, from) {
 function gameOver() {
   state.over = true;
   player.drawing = false;
+  player.deadT = 0;
+  player.rollAge = -1;
   archer.root.visible = true;
   const best = hud.saveBest(state.score);
-  document.getElementById('go-stats').textContent = `You held out until wave ${state.wave} with ${state.score.toLocaleString()} renown.` + (best ? ' A new best.' : '');
+  const acc = state.shots ? Math.round((state.hits / state.shots) * 100) : 0;
+  const rows = [
+    ['Wave reached', state.wave],
+    ['Time survived', fmtTime(state.runTime)],
+    ['Creatures felled', state.kills],
+    ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
+    ['Damage taken', Math.round(state.damageTaken)],
+    ['Score', state.score.toLocaleString(), true],
+    ['Best', best ? 'New best' : hud.best.toLocaleString()],
+  ];
+  const t = document.getElementById('go-stats');
+  t.replaceChildren(
+    ...rows.map(([k, v, hl]) => {
+      const tr = document.createElement('tr');
+      if (hl) tr.className = 'hl';
+      const a = document.createElement('td');
+      a.textContent = k;
+      const b = document.createElement('td');
+      b.textContent = String(v);
+      tr.append(a, b);
+      return tr;
+    })
+  );
   setTimeout(() => document.getElementById('gameover').classList.remove('hidden'), 700);
 }
 
@@ -449,11 +553,17 @@ function fireArrow() {
   origin.y = ARROW.height;
   origin.addScaledVector(aimDir, 0.4);
   arrows.fire(origin, aimDir, player.draw);
+  state.shots++;
+  archer.release();
   if (player.draw >= 1) state.shake = Math.max(state.shake, 0.12);
   // Small recoil nudge opposite the shot, then speed recovers.
   player.vel.addScaledVector(aimDir, -TUNE.releaseNudge);
   player.recoverT = 0;
 }
+
+const rolling = () => player.rollAge >= 0;
+const rollIframes = () => rolling() && player.rollAge >= TUNE.rollIframeStart && player.rollAge <= TUNE.rollIframeEnd;
+const easeOutQuad = (x) => 1 - (1 - x) * (1 - x);
 
 function updatePlayer(dt) {
   // Aim at the mouse projected onto the arrow-height plane.
@@ -471,36 +581,41 @@ function updatePlayer(dt) {
   if (move.lengthSq() > 0) move.normalize();
   const facing = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
 
-  // ---- Dash: one charge, buffered input, ease-out cubic, no steering. ----
+  // ---- Dodge roll: one charge, buffered, eased, no steering. ----
   player.dashCd = Math.max(0, player.dashCd - dt);
   dashBufferT = Math.max(0, dashBufferT - dt);
-  if (dashBufferT > 0 && player.dashCd <= 0 && player.dashT <= 0 && !state.over) {
+  player.endLag = Math.max(0, player.endLag - dt);
+  if (dashBufferT > 0 && player.dashCd <= 0 && !rolling() && !state.over) {
     dashBufferT = 0;
-    player.dashT = TUNE.dashTime;
-    player.dashAge = 0;
-    player.dashEase = 0;
-    player.dashCd = TUNE.dashCooldown;
-    player.dashDir.copy(move.lengthSq() > 0 ? move : facing);
-    player.ghostT = 0;
-    fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 8, { speed: 3, up: 1.2, size: 0.13, life: 0.45 });
+    player.rollAge = 0;
+    player.rollEase = 0;
+    player.dashCd = TUNE.rollCooldown;
+    player.rollDir.copy(move.lengthSq() > 0 ? move : facing);
+    player.yaw = Math.atan2(player.rollDir.x, player.rollDir.z);
+    if (!TUNE.rollKeepsDraw && player.drawing) {
+      player.drawing = false;
+      player.draw = 0;
+    }
+    fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 9, { speed: 2.6, up: 1.4, size: 0.13, life: 0.45 });
   }
 
-  if (player.dashT > 0) {
-    player.dashAge = Math.min(TUNE.dashTime, player.dashAge + dt);
-    const e = easeOutCubic(player.dashAge / TUNE.dashTime);
-    const step = (e - player.dashEase) * TUNE.dashDist;
-    player.dashEase = e;
-    player.pos.addScaledVector(player.dashDir, step);
-    player.dashT -= dt;
-    player.ghostT -= dt;
-    if (player.ghostT <= 0) {
-      ghosts.spawn();
-      player.ghostT = 0.025;
+  if (rolling()) {
+    player.rollAge = Math.min(TUNE.rollTime, player.rollAge + dt);
+    const k = player.rollAge / TUNE.rollTime;
+    const e = easeOutQuad(k);
+    player.pos.addScaledVector(player.rollDir, (e - player.rollEase) * TUNE.rollDist);
+    player.rollEase = e;
+    player.vel.copy(player.rollDir).multiplyScalar(TUNE.rollDist / TUNE.rollTime);
+    player.stepT -= dt;
+    if (player.stepT <= 0) {
+      player.stepT = 0.06;
+      fx.burst(tmp.set(player.pos.x, 0.08, player.pos.z), P.dust, 2, { speed: 1, up: 0.9, size: 0.1, life: 0.4 });
     }
-    fx.burst(tmp.set(player.pos.x, 0.6 + Math.random() * 0.6, player.pos.z), P.playerFx, 1, { speed: 0.4, up: 0.3, size: 0.08, life: 0.35, gravity: 0 });
-    if (player.dashT <= 0) {
-      // Exit at top speed in the held direction.
-      player.vel.copy(move).multiplyScalar(TUNE.topSpeed);
+    if (k >= 1) {
+      player.rollAge = -1;
+      player.endLag = TUNE.rollEndLag;
+      player.vel.copy(move).multiplyScalar(TUNE.topSpeed * 0.8);
+      fx.burst(tmp.set(player.pos.x, 0.1, player.pos.z), P.dust, 6, { speed: 2, up: 1.2, size: 0.12, life: 0.4 });
       if (player.releaseQueued) {
         player.releaseQueued = false;
         fireArrow();
@@ -519,6 +634,7 @@ function updatePlayer(dt) {
     } else {
       mul = THREE.MathUtils.lerp(player.speedMul, 1, player.recoverT);
     }
+    if (player.endLag > 0 || player.deadT >= 0) mul = 0;
     player.speedMul = mul;
     const target = move.clone().multiplyScalar(TUNE.topSpeed * mul);
     let k = TUNE.accelK;
@@ -535,12 +651,13 @@ function updatePlayer(dt) {
   // ---- Facing: toward movement normally, toward the cursor while drawing. ----
   let wantDir = null;
   let turnK = TUNE.turnMoveK;
-  if (player.drawing) {
+  if (rolling()) {
+    wantDir = player.rollDir;
+    turnK = 60;
+  } else if (player.drawing) {
     wantDir = aimDir;
     turnK = TUNE.turnAimK;
-  } else if (player.dashT > 0) {
-    wantDir = player.dashDir;
-  } else if (move.lengthSq() > 0) {
+  } else if (move.lengthSq() > 0 && player.deadT < 0) {
     wantDir = move;
   }
   if (wantDir) {
@@ -550,8 +667,9 @@ function updatePlayer(dt) {
   }
   archer.root.rotation.y = player.yaw;
 
-  // ---- Bow draw: survives and keeps charging through a dash. ----
-  if (mouseDown && !state.over) {
+  // ---- Bow draw ----
+  const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw);
+  if (mouseDown && canDraw) {
     if (!player.drawing) {
       player.drawing = true;
       player.draw = 0;
@@ -567,8 +685,8 @@ function updatePlayer(dt) {
       fx.burst(bp, P.playerFx, 10, { speed: 2.5, up: 1.5, size: 0.08, life: 0.4, gravity: 0 });
     }
   } else if (player.drawing) {
-    if (player.dashT > 0) {
-      // Release during a dash fires on the dash's last frame.
+    if (rolling()) {
+      // Only reachable with rollKeepsDraw: release during a roll fires as it ends.
       player.releaseQueued = player.draw >= TUNE.minDraw;
       if (!player.releaseQueued) {
         player.drawing = false;
@@ -582,9 +700,18 @@ function updatePlayer(dt) {
   }
   archer.setDraw(player.draw, player.drawing);
 
-  const spd = player.dashT > 0 ? TUNE.dashDist / TUNE.dashTime : Math.hypot(player.vel.x, player.vel.z);
-  archer.animate(dt, spd, player.drawing, state.time);
-  if (spd > 1 && player.dashT <= 0) {
+  player.hurtT = Math.max(0, player.hurtT - dt * 3.5);
+  if (player.deadT >= 0) player.deadT += dt;
+  const spd = rolling() ? 0 : Math.hypot(player.vel.x, player.vel.z);
+  archer.animate(dt, {
+    speed: spd,
+    drawing: player.drawing,
+    roll: rolling() ? player.rollAge / TUNE.rollTime : -1,
+    hurt: player.hurtT,
+    dead: player.deadT,
+    t: state.time,
+  });
+  if (spd > 1 && !rolling()) {
     player.stepT -= dt;
     if (player.stepT <= 0) {
       player.stepT = 0.28;
@@ -594,7 +721,7 @@ function updatePlayer(dt) {
 
   player.invuln = Math.max(0, player.invuln - dt);
   if (!state.over) archer.root.visible = player.invuln <= 0 || Math.floor(player.invuln * 14) % 2 === 0;
-  player.bar.setSub(1 - player.dashCd / TUNE.dashCooldown);
+  player.bar.setSub(1 - player.dashCd / TUNE.rollCooldown);
   player.bar.update(dt, player.pos, 2.35, camera);
 
   indicator.update(dt, state.time, player.pos, player.yaw, aimDir, player.draw, ARROW.range(Math.max(player.draw, TUNE.minDraw)), player.drawing);
@@ -610,7 +737,23 @@ function updateEnemies(dt) {
       enemies.splice(i, 1);
       continue;
     }
+    if (e.dying >= 0) {
+      e.dying += dt;
+      const k = e.dying / 0.09;
+      e.group.scale.set(1 + k * 0.35, 1 + k * 0.2, 1 + k * 0.35);
+      for (const m of e.mats) m.emissiveIntensity = 1;
+      if (k >= 1) popEnemy(e);
+      continue;
+    }
     e.update(dt, enemyCtx);
+    // Hit reaction: a quick squash that springs back.
+    if (e.hitT > 0) {
+      e.hitT = Math.max(0, e.hitT - dt * 7);
+      const h = Math.sin(e.hitT * Math.PI) * e.hitT;
+      e.group.scale.x *= 1 + h * 0.22;
+      e.group.scale.z *= 1 + h * 0.22;
+      e.group.scale.y *= 1 - h * 0.2;
+    }
   }
   // Separation and world collision.
   for (let i = 0; i < enemies.length; i++) {
@@ -634,7 +777,9 @@ function updateEnemies(dt) {
     a.bar.update(dt, a.pos, a.barHeight(), camera);
     const dx = player.pos.x - a.pos.x;
     const dz = player.pos.z - a.pos.z;
-    if (dx * dx + dz * dz < (a.r + TUNE.playerR) ** 2 && a.canHurt()) damagePlayer(a.type.contact, a.pos);
+    // Contact uses a slightly shrunk enemy hurtbox against the small player hurtbox.
+    const reach = a.hurtbox().r * 0.85 + TUNE.playerHurtR;
+    if (!(a.dying >= 0) && dx * dx + dz * dz < reach * reach && a.canHurt()) damagePlayer(a.type.contact, a.pos);
   }
 }
 
@@ -749,7 +894,10 @@ camTarget.copy(player.pos);
 function frame() {
   requestAnimationFrame(frame);
   timer.update();
-  let dt = Math.min(timer.getDelta(), 1 / 30);
+  const realDt = timer.getDelta();
+  hud.frame(realDt);
+  let dt = Math.min(realDt, 1 / 30);
+  if (state.paused) dt = 0;
   if (SHOT) dt = frames < 40 ? 1 / 60 : 0;
   frames++;
 
@@ -763,14 +911,14 @@ function frame() {
     // Freeze gameplay but keep the scene alive for a few frames.
     world.update(state.time + 4);
     archer.setDraw(player.draw, true);
-    archer.animate(1 / 60, 0, true, state.time);
+    archer.animate(1 / 60, { speed: 0, drawing: true, roll: -1, hurt: 0, dead: -1, t: state.time });
     raycaster.setFromCamera(mouse, camera);
     updatePlayerAimOnly();
     for (const e of enemies) {
       e.update(dt * 0.5, { ...enemyCtx, spawnThorn() {}, onSlam() {} });
       e.bar.update(1, e.pos, e.barHeight(), camera);
     }
-    player.bar.setSub(1 - player.dashCd / TUNE.dashCooldown);
+    player.bar.setSub(1 - player.dashCd / TUNE.rollCooldown);
     player.bar.update(1, player.pos, 2.35, camera);
     fx.update(dt);
     updateCamera(1);
@@ -786,6 +934,7 @@ function frame() {
 }
 
 function step(dt) {
+  if (!state.over && state.wave > 0) state.runTime += dt;
   world.update(state.time);
   updatePlayer(dt);
   updateEnemies(dt);
@@ -794,9 +943,9 @@ function step(dt) {
   updateShockwaves(dt);
   arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P });
   fx.update(dt);
-  ghosts.update(dt);
   updateCamera(dt);
   hud.update(dt, hudCtx);
+  drawHitboxes();
 }
 
 // Test hook: advance the simulation without rendering (used by tools/playtest.mjs).

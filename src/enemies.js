@@ -43,7 +43,9 @@ function makeSlime(S, M, typeId) {
   s.type = { ...s.type, contact: 15, kbResist: 1 };
   s.barHeight = () => s.body.position.y + s.r * 1.5 * s.body.scale.y + 0.35;
   s.canHurt = () => s.body.position.y < 0.8;
+  s.hurtbox = () => ({ r: s.r * 0.95, y0: s.body.position.y, y1: s.body.position.y + s.r * 1.15 * s.body.scale.y });
   s.update = (dt, ctx) => {
+    s.group.scale.setScalar(1);
     const landed = updateSlime(s, dt, ctx.player.pos);
     if (landed) ctx.fx.burst(new THREE.Vector3(s.pos.x, 0.05, s.pos.z), ctx.P.dust, 3, { speed: 1.2 + s.r, up: 0.6, size: 0.08 + s.r * 0.05, life: 0.35 });
   };
@@ -134,6 +136,7 @@ function makeGolem(S, M) {
   };
   e.barHeight = () => 2.35;
   e.canHurt = () => true;
+  e.hurtbox = () => ({ r: 0.82, y0: 0, y1: 2.0 });
   e.update = (dt, ctx) => {
     e.spawn = Math.min(1, e.spawn + dt * 1.5);
     const pl = ctx.player.pos;
@@ -178,6 +181,7 @@ function makeGolem(S, M) {
     legs[1].position.y = 0.28 + Math.max(0, -Math.cos(e.walk)) * 0.1;
     if (e.slam <= 0) arms.forEach((a, i) => (a.rotation.x += ((i ? -1 : 1) * Math.sin(e.walk) * 0.4 - a.rotation.x) * Math.min(1, dt * 8)));
     body.position.y = Math.abs(Math.sin(e.walk)) * 0.06;
+    body.rotation.x -= (e.hitT || 0) * 0.3; // stagger on hit
     body.rotation.z = Math.sin(e.walk) * 0.05;
 
     e.pos.addScaledVector(e.kb, dt);
@@ -256,6 +260,7 @@ function makeSpitter(S, M) {
   };
   e.barHeight = () => 1.75;
   e.canHurt = () => true;
+  e.hurtbox = () => ({ r: 0.48, y0: 0, y1: 1.45 });
   e.update = (dt, ctx) => {
     e.spawn = Math.min(1, e.spawn + dt * 1.6);
     e.t += dt;

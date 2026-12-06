@@ -278,7 +278,7 @@ export class Arrows {
   }
 
   update(dt, ctx) {
-    const { slimes, colliders, islandR, fx, onHit, P } = ctx;
+    const { slimes: enemies, colliders, fx, onHit, P } = ctx;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const a = this.list[i];
       if (a.stuck) {
@@ -294,35 +294,47 @@ export class Arrows {
         continue;
       }
       a.age += dt;
+      // Swept hit test: the arrow tip travels from p0 to p1 this frame, so fast
+      // full-draw shots can never tunnel through a small slime.
+      const p0 = tipOf(a, _p0);
       a.vel.y -= ARROW.gravity * dt;
       a.pos.addScaledVector(a.vel, dt);
       a.mesh.position.copy(a.pos);
       a.mesh.lookAt(this.tmp.copy(a.pos).add(a.vel));
+      const p1 = tipOf(a, _p1);
       if (a.pierce && Math.random() < 0.9) fx.burst(a.pos, P.playerFx, 1, { speed: 0.3, up: 0.2, size: 0.07, life: 0.35, gravity: 0 });
 
+      // Collect every enemy the segment crosses, nearest first (matters for piercing).
+      const hits = [];
+      for (const e of enemies) {
+        if (e.dead || e.dying >= 0 || a.hit.has(e)) continue;
+        const hb = e.hurtbox();
+        const t = segCircle(p0, p1, e.pos.x, e.pos.z, hb.r + ARROW_R);
+        if (t < 0) continue;
+        const y = p0.y + (p1.y - p0.y) * t;
+        if (y < hb.y0 - ARROW_R || y > hb.y1 + ARROW_R) continue;
+        hits.push([t, e]);
+      }
+      hits.sort((x, y) => x[0] - y[0]);
       let gone = false;
-      for (const s of slimes) {
-        if (s.dead || a.hit.has(s)) continue;
-        const dx = s.pos.x - a.pos.x;
-        const dz = s.pos.z - a.pos.z;
-        const top = s.body.position.y + s.r * 1.3;
-        if (dx * dx + dz * dz < (s.r + 0.15) ** 2 && a.pos.y < top + 0.2) {
-          a.hit.add(s);
-          onHit(s, a);
-          if (!a.pierce) {
-            fx.burst(a.pos, P.arrow, 5, { speed: 2.5, up: 2, size: 0.06, life: 0.4 });
-            this.remove(i);
-            gone = true;
-            break;
-          }
+      for (const [, e] of hits) {
+        a.hit.add(e);
+        onHit(e, a);
+        if (!a.pierce) {
+          fx.burst(a.pos, P.arrow, 5, { speed: 2.5, up: 2, size: 0.06, life: 0.4 });
+          this.remove(i);
+          gone = true;
+          break;
         }
       }
       if (gone) continue;
 
       for (const c of colliders) {
-        const dx = c.x - a.pos.x;
-        const dz = c.z - a.pos.z;
-        if (dx * dx + dz * dz < c.r * c.r && a.pos.y < c.h) {
+        const t = segCircle(p0, p1, c.x, c.z, c.r);
+        if (t >= 0 && p0.y + (p1.y - p0.y) * t < c.h) {
+          // Stick where the tip met the surface.
+          a.pos.addScaledVector(a.vel, -dt * (1 - t));
+          a.mesh.position.copy(a.pos);
           a.stuck = true;
           fx.burst(a.pos, P.wood, 4, { speed: 2, up: 1.5, size: 0.06, life: 0.4 });
           break;
@@ -331,14 +343,6 @@ export class Arrows {
       if (a.stuck) continue;
 
       if (a.pos.y <= 0.08) {
-        const r = Math.hypot(a.pos.x, a.pos.z);
-        if (r > islandR) {
-          if (a.pos.y < -1.9) {
-            fx.burst(new THREE.Vector3(a.pos.x, -1.9, a.pos.z), P.foam, 8, { speed: 1.5, up: 3, size: 0.1, life: 0.5 });
-            this.remove(i);
-          }
-          continue;
-        }
         a.pos.y = 0.08;
         a.mesh.position.copy(a.pos);
         a.stuck = true;
@@ -349,6 +353,32 @@ export class Arrows {
   }
 }
 
+const ARROW_R = 0.06;
+const _p0 = new THREE.Vector3();
+const _p1 = new THREE.Vector3();
+const _d = new THREE.Vector3();
+function tipOf(a, out) {
+  _d.copy(a.vel).normalize();
+  return out.copy(a.pos).addScaledVector(_d, 0.55);
+}
+
+// First parameter t in [0,1] where segment p0->p1 (in XZ) enters a circle, else -1.
+export function segCircle(p0, p1, cx, cz, r) {
+  const dx = p1.x - p0.x;
+  const dz = p1.z - p0.z;
+  const fx = p0.x - cx;
+  const fz = p0.z - cz;
+  const c = fx * fx + fz * fz - r * r;
+  if (c <= 0) return 0; // already inside
+  const a = dx * dx + dz * dz;
+  if (a < 1e-9) return -1;
+  const b = 2 * (fx * dx + fz * dz);
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return -1;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t >= 0 && t <= 1 ? t : -1;
+}
+
 // ---------------------------------------------------------------------------
 // Floating HP bar that always faces the camera. Drawn on layer 1 (no outline).
 // ---------------------------------------------------------------------------
@@ -356,7 +386,7 @@ const barBgGeo = new THREE.PlaneGeometry(1, 1);
 const barFillGeo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
 
 export class HpBar {
-  constructor(parentScene, { width = 1, height = 0.13, color = '#7be36b', back = '#1e1b2e', sub = null } = {}) {
+  constructor(parentScene, { width = 1, height = 0.1, color = '#7be36b', back = '#0b0d12', lagColor = '#f3e6d4', sub = null } = {}) {
     this.group = new THREE.Group();
     this.group.renderOrder = 20;
     const mk = (geo, c, z) => {
@@ -370,8 +400,8 @@ export class HpBar {
     this.w = width;
     this.h = height;
     this.bg = mk(barBgGeo, back, 0);
-    this.bg.scale.set(width + 0.08, height + 0.08, 1);
-    this.lag = mk(barFillGeo, '#ffffff', 0.001);
+    this.bg.scale.set(width + 0.05, height + 0.05, 1);
+    this.lag = mk(barFillGeo, lagColor, 0.001);
     this.fill = mk(barFillGeo, color, 0.002);
     for (const m of [this.lag, this.fill]) {
       m.position.x = -width / 2;
@@ -380,11 +410,11 @@ export class HpBar {
     this.lag.material.opacity = 0.85;
     if (sub) {
       this.subBg = mk(barBgGeo, back, 0);
-      this.subBg.scale.set(width + 0.08, 0.1, 1);
-      this.subBg.position.y = -height / 2 - 0.08;
+      this.subBg.scale.set(width + 0.05, 0.075, 1);
+      this.subBg.position.y = -height / 2 - 0.06;
       this.sub = mk(barFillGeo, sub, 0.002);
-      this.sub.position.set(-width / 2, -height / 2 - 0.08, 0.002);
-      this.sub.scale.set(width, 0.05, 1);
+      this.sub.position.set(-width / 2, -height / 2 - 0.06, 0.002);
+      this.sub.scale.set(width, 0.035, 1);
     }
     this.frac = 1;
     this.lagFrac = 1;
@@ -412,67 +442,5 @@ export class HpBar {
   dispose(scene) {
     scene.remove(this.group);
     this.group.traverse((o) => o.material && o.material.dispose());
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Dash afterimages: translucent silhouettes of the archer that fade out.
-// ---------------------------------------------------------------------------
-export class Afterimages {
-  constructor(scene, source, color) {
-    this.scene = scene;
-    this.items = [];
-    this.pool = [];
-    this.source = source;
-    this.color = color;
-  }
-
-  spawn() {
-    let g = this.pool.pop();
-    if (!g) {
-      g = this.source.clone(true);
-      const mat = new THREE.MeshBasicMaterial({ color: this.color, transparent: true, depthWrite: false, fog: false });
-      g.traverse((o) => {
-        if (o.isMesh) {
-          o.material = mat;
-          o.castShadow = false;
-          o.layers.set(1);
-        }
-      });
-      g.userData.mat = mat;
-    }
-    // Copy the live pose.
-    g.position.copy(this.source.position);
-    g.quaternion.copy(this.source.quaternion);
-    const src = [];
-    this.source.traverse((o) => src.push(o));
-    let i = 0;
-    g.traverse((o) => {
-      const s = src[i++];
-      if (s && o !== g) {
-        o.position.copy(s.position);
-        o.quaternion.copy(s.quaternion);
-        o.scale.copy(s.scale);
-        o.visible = s.visible;
-      }
-    });
-    g.userData.mat.opacity = 0.55;
-    this.scene.add(g);
-    this.items.push({ g, age: 0 });
-  }
-
-  update(dt) {
-    for (let k = this.items.length - 1; k >= 0; k--) {
-      const it = this.items[k];
-      it.age += dt;
-      const t = it.age / 0.3;
-      if (t >= 1) {
-        this.scene.remove(it.g);
-        this.pool.push(it.g);
-        this.items.splice(k, 1);
-        continue;
-      }
-      it.g.userData.mat.opacity = 0.55 * (1 - t);
-    }
   }
 }
