@@ -76,6 +76,7 @@ const TUNE = {
 // is an experiment that can be compared against the current build while playing.
 const LAB_BUILD = import.meta.env && import.meta.env.VITE_LAB === '1';
 initLab(params, LAB_BUILD);
+if (LAB_BUILD || params.has('lab')) toggleLabPanel(true);
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, camera
