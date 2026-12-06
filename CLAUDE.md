@@ -33,7 +33,7 @@ repeated, and run `npm run perf` before and after adding world detail.
 
 `npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
 perfect window, steady hold, pierce, weak points, ricochet, wall slam, snap shots, nock
-beat, bodies fly, slime lunge, focus, beetle shell, boar charge, fog of war) through the
+beat, bodies fly, slime lunge, focus, beetle shell, boar charge, fog of war, lead aim) through the
 real draw-and-release input and compares the outcome with the design numbers. It needs
 `window.__g` and a spawn helper (`g.spawn` or `window.__spawn`) under `?test=1`. It runs
 on every pull request and gates the deploy together with the smoke check. When you add
