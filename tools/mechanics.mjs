@@ -553,6 +553,70 @@ function suite() {
     note('Tusk boar checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
   }
 
+  // ---- 11b. Creatures lead their aim (builds where it is a default rule) -----------
+  if (g.COMBAT && g.COMBAT.lead > 0 && !(g.LAB && 'lead' in g.LAB)) {
+    const deg = (ax, az, bx, bz) => (Math.acos(Math.max(-1, Math.min(1, (ax * bx + az * bz) / ((Math.hypot(ax, az) || 1) * (Math.hypot(bx, bz) || 1))))) * 180) / Math.PI;
+    const f = g.camFwd;
+    try {
+      // Thorn: the archer runs across the spitter's view; the thorn is aimed ahead of them.
+      reset();
+      aim = null;
+      const sp = place('spitter', f.x * 8, f.z * 8, { cd: 0 });
+      keys.add('d');
+      let th = null;
+      let seen = null;
+      for (let i = 0; i < 240 && !th; i++) {
+        const before = { px: player.pos.x, pz: player.pos.z, vx: player.vel.x, vz: player.vel.z };
+        const n = thorns.length;
+        tick();
+        if (thorns.length > n) {
+          th = thorns[thorns.length - 1];
+          seen = before;
+        }
+      }
+      keys.clear();
+      if (!th) check('Thorn aims ahead of a running archer', false, 'the spitter never fired');
+      else {
+        const dx = seen.px - sp.pos.x;
+        const dz = seen.pz - sp.pos.z;
+        const ahead = (Math.hypot(dx, dz) / Math.hypot(th.vel.x, th.vel.z)) * g.COMBAT.lead;
+        const off = deg(th.vel.x, th.vel.z, dx + seen.vx * ahead, dz + seen.vz * ahead);
+        const lean = deg(th.vel.x, th.vel.z, dx, dz);
+        check('Thorn aims ahead of a running archer', off < 4 && lean > 5, `${round(lean, 1)} degrees ahead of the archer, ${round(off, 1)} degrees off the design aim (lead ${g.COMBAT.lead})`);
+      }
+      // Boar: the lane it locks points ahead of an archer who keeps running.
+      reset();
+      aim = null;
+      const b = place('boar', f.x * 8, f.z * 8, { yaw: Math.atan2(-f.x, -f.z), cd: 0 });
+      keys.add('d');
+      let charged = false;
+      for (let i = 0; i < 300 && !charged; i++) {
+        tick();
+        charged = b.state === 'charge';
+      }
+      const tx = player.pos.x - b.pos.x;
+      const tz = player.pos.z - b.pos.z;
+      const lean = deg(b.dir.x, b.dir.z, tx, tz);
+      // Ahead means the lane sits on the side the archer is running toward.
+      const side = (b.dir.x - tx / Math.hypot(tx, tz)) * player.vel.x + (b.dir.z - tz / Math.hypot(tx, tz)) * player.vel.z;
+      keys.clear();
+      check('Boar charge aims ahead of a running archer', charged && side > 0 && lean > 5, charged ? `lane points ${round(lean, 1)} degrees ${side > 0 ? 'ahead of' : 'behind'} the archer at the start of the charge` : 'the boar never charged');
+      // A standing archer still gets a lane straight at them.
+      reset();
+      const b2 = place('boar', f.x * 8, f.z * 8, { yaw: Math.atan2(-f.x, -f.z), cd: 0 });
+      let charged2 = false;
+      for (let i = 0; i < 300 && !charged2; i++) {
+        tick();
+        charged2 = b2.state === 'charge';
+      }
+      const still = deg(b2.dir.x, b2.dir.z, player.pos.x - b2.pos.x, player.pos.z - b2.pos.z);
+      check('Boar charge goes straight at a standing archer', charged2 && still < 3, charged2 ? `${round(still, 1)} degrees off the archer` : 'the boar never charged');
+    } catch (err) {
+      keys.clear();
+      note('Lead aim checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+    }
+  }
+
   // ---- 12. Hit reactions never grow an enemy ----------------------------------
   // Noah saw Mother Gloop swell past the screen: the hit squash compounded on enemies
   // whose update does not reset their scale (guardians, anything stunned).
@@ -579,6 +643,30 @@ function suite() {
       if (peak > 1.35 || settled > 1.05) grown.push(`${type}: peak ${round(peak)}, after ${round(settled)}`);
     }
     check('Hit reactions never grow an enemy (20 s of hits)', grown.length === 0, grown.length ? grown.join('; ') : 'all guardians and a stunned slime stayed within 1.35x and settled back to 1x');
+  }
+
+  // ---- Fog of war: creatures are drawn only where the hunter can see ---------
+  if (g.vision) {
+    const hid = (e) => !!e.group.userData.fogHidden;
+    reset(0, 0);
+    const near = place('small', 4, 0);
+    const far = place('small', 14, 0);
+    tick(2);
+    check('Fog of war: a creature 4 m away is drawn', !hid(near) && near.bar.group.visible, `hidden=${hid(near)}, bar shown=${near.bar.group.visible}`);
+    check('Fog of war: a creature 14 m away is hidden, bar included', hid(far) && !far.bar.group.visible, `hidden=${hid(far)}, bar shown=${far.bar.group.visible}`);
+    const c = world.colliders.find((k) => (k.sight !== undefined ? k.sight : k.h > 0.9) && Math.hypot(k.x, k.z) < 11);
+    if (!c) check('Fog of war: tall cover blocks sight', false, 'no sight-blocking cover was found');
+    else {
+      // Hunter 3 m in front of the cover, one creature straight behind it, one beside it.
+      const n = Math.hypot(c.x, c.z) || 1;
+      const ux = c.x / n;
+      const uz = c.z / n;
+      reset(c.x - ux * (c.r + 3), c.z - uz * (c.r + 3));
+      const behind = place('small', c.x + ux * (c.r + 1.6), c.z + uz * (c.r + 1.6));
+      const beside = place('small', c.x - uz * (c.r + 2.5), c.z + ux * (c.r + 2.5));
+      tick(2);
+      check('Fog of war: tall cover hides what is behind it, not what is beside it', hid(behind) && !hid(beside), `behind hidden=${hid(behind)}, beside hidden=${hid(beside)} (cover radius ${round(c.r)})`);
+    }
   }
 
   // ---- Movement momentum: run, roll and slide chain without losing speed. ----

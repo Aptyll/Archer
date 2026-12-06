@@ -14,14 +14,17 @@
       ink outline pass. Served by `npm run dev` at /tools/creatures.html; it is not part
       of the production build.
 
-      ?types=small,purple,big,golem,spitter   which creatures, left to right
+      ?types=small,purple,big,golem,spitter   which creatures, left to right. Any
+                     creature works: boar, beetle, gloop, mossback, widow, razortusk, ironbark
+      ?items=boar@25,boar@205   one row, each creature with its own yaw
       ?rot=25        yaw of every creature in degrees (0 faces the camera)
       ?rots=0,90,180 several yaws: one row per creature, one column per yaw
       ?half=2.2      half height of the view in meters (the game uses 9.5)
       ?pitch=55      camera elevation in degrees (the game uses 55)
       ?t=0.4         extra seconds of animation after the spawn pop
-      ?set=wind:0.2  set fields on each creature, then step once (spitter wind-up,
-                     golem slam:0.3, recover:0.5)
+      ?set=wind:0.2  set fields on each creature, then step (spitter wind-up, golem
+                     slam:0.3, recover:0.5, or a state such as state:paw,t:0.1)
+      ?hold=12       how many steps to run after ?set (default 1)
       ?gap=2.2       spacing in meters
       Sets window.__ready when the frame is drawn.
     -->
@@ -30,6 +33,8 @@
       import { STYLES, matCache } from '../src/styles.js';
       import { Post } from '../src/post.js';
       import { createEnemy } from '../src/enemies.js';
+      import { createBeast } from '../src/beasts.js';
+      import { createGuardian } from '../src/guardians.js';
 
       const q = new URLSearchParams(location.search);
       const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
@@ -73,25 +78,32 @@
       ground.receiveShadow = true;
       scene.add(ground);
 
-      const grid = rots.length > 1;
-      const cols = grid ? rots.length : types.length;
+      const items = q.has('items') ? q.get('items').split(',').map((t) => t.split('@')) : null;
+      const grid = !items && rots.length > 1;
+      const cols = items ? items.length : grid ? rots.length : types.length;
       const rows = grid ? types.length : 1;
       const made = [];
+      const noop = new Proxy({}, { get: () => () => {} });
       const ctxFor = (e, x, z) => ({
-        player: { pos: new THREE.Vector3(x, 0, z + 30) },
-        fx: { burst() {}, ring() {}, spark() {} },
+        player: { pos: new THREE.Vector3(x, 0, z + 30), vel: new THREE.Vector3(), r: 0.4 },
+        fx: noop,
         P,
         lungers: false,
-        spawnThorn() {},
-        onSlam() {},
+        colliders: [],
+        playR: 60,
+        lead: 0,
+        slamAt() {}, spawnAdd() {}, hurtPlayer() {}, spawnThorn() {}, onSlam() {}, onVolley() {}, onSweep() {}, onBoarRam() {}, onBoarCharge() {}, banner() {},
       });
+      const make = (id) => {
+        return createGuardian(S, M, id) || createBeast(S, M, id) || createEnemy(S, M, id);
+      };
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          const typeId = grid ? types[r] : types[c];
-          const yaw = ((grid ? rots[c] : rots[0]) * Math.PI) / 180;
+          const typeId = items ? items[c][0] : grid ? types[r] : types[c];
+          const yaw = ((items ? Number(items[c][1] || 25) : grid ? rots[c] : rots[0]) * Math.PI) / 180;
           const x = (c - (cols - 1) / 2) * gap;
           const z = (r - (rows - 1) / 2) * gap * 1.15;
-          const e = createEnemy(S, M, typeId);
+          const e = make(typeId);
           e.practice = true;
           const holder = new THREE.Group();
           holder.position.set(x, 0, z);
@@ -101,18 +113,24 @@
           // Run the real update so the spawn pop finishes, then pin it in place.
           const ctx = ctxFor(e, 0, 0);
           const steps = Math.round((1.2 + num('t', 0)) * 60);
-          for (let i = 0; i < steps; i++) {
-            e.update(1 / 60, ctx);
-            e.pos.set(0, 0, 0);
-          }
+          try {
+            for (let i = 0; i < steps; i++) {
+              e.update(1 / 60, ctx);
+              e.pos.set(0, 0, 0);
+            }
+          } catch (err) { console.error(typeId + ': ' + err.message); }
           // ?set=wind:0.2 or ?set=slam:0.3 poses a wind-up: set fields, then one more step.
           if (q.has('set')) {
             for (const kv of q.get('set').split(',')) {
               const [k, v] = kv.split(':');
-              if (k in e) e[k] = parseFloat(v);
+              if (k in e) e[k] = Number.isNaN(parseFloat(v)) ? v : parseFloat(v);
             }
-            e.update(1 / 60, ctx);
-            e.pos.set(0, 0, 0);
+            try {
+              for (let i = 0; i < num('hold', 1); i++) {
+                e.update(1 / 60, ctx);
+                e.pos.set(0, 0, 0);
+              }
+            } catch (err) { console.error(typeId + ': ' + err.message); }
           }
           made.push(e);
         }

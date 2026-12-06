@@ -117,6 +117,7 @@ export class Hud {
             <tr><td>Draw and release</td><td><kbd>Hold LMB</kbd></td></tr>
             <tr><td>Dodge roll</td><td><kbd>Space</kbd></td></tr>
             <tr><td>Slide (keeps momentum, can shoot)</td><td><kbd>Shift</kbd></td></tr>
+            <tr><td>Zoom the view in or out</td><td><kbd>Wheel</kbd></td></tr>
             <tr><td>Wardrobe</td><td><kbd>C</kbd></td></tr>
             <tr><td>Mute</td><td><kbd>M</kbd></td></tr>
             <tr class="devonly"><td>Show hitboxes</td><td><kbd>H</kbd></td></tr>

@@ -161,12 +161,10 @@ export function buildWorld(scene, S, M, rng) {
   // Static glade props (mushrooms, stumps, rocks) collect here and are baked into
   // one mesh per material after placement.
   const staticProps = new THREE.Group();
-  const mushCluster = (x, z, n, parent = staticProps) => {
-    for (let i = 0; i < n; i++) {
-      const m = makeMushroom(0.18 + rng() * 0.2);
-      m.position.set(x + (rng() - 0.5) * 0.9, 0, z + (rng() - 0.5) * 0.9);
-      parent.add(m);
-    }
+  // Mushrooms are gone (Noah, 12/6: decor is flowers and lilies only). Clusters
+  // still consume their random numbers so the rest of the layout keeps its place.
+  const mushCluster = (x, z, n) => {
+    for (let i = 0; i < n * 6; i++) rng();
   };
 
 
