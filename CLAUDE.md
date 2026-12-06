@@ -15,6 +15,7 @@ npm run perf     # draw calls and triangles per frame (not frame rate)
 npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
 npm run trial    # the whole trial from wave one to the win card (structure, not difficulty)
 npm run launch   # a fresh visit with no test hook reaches wave 1 (title, warm-up, first wave)
+npm run layout   # checks the hand-placed cover against its rules, scores it, draws it top-down
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -91,6 +92,7 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping |
 | `src/atmosphere.js` | The glade's light: one warm low sun with soft shadows, cool sky fill, split-tone grade. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
+| `src/layout.js` | The hand-placed cover table: where each tree, stump and boulder stands and what it is for. Data only. Run `npm run layout` after editing it |
 | `src/archer.js` | Ranger model and animation |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
 | `src/creature-parts.js` | Looks only for slimes, golem and spitter: merged, vertex painted meshes and their materials. View them at `/tools/creatures.html` under `npm run dev` |
@@ -109,6 +111,7 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
+| `tools/layout.mjs` | Checks the layout rules, scores the cover for the plays it offers and draws it top-down (no browser needed for the numbers) |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |

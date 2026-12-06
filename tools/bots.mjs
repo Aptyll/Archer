@@ -95,21 +95,23 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, coverSen
       }
     }
     if (coverSense) {
-      // Do not run into cover, and walk around it when the only target hides behind it.
-      for (const c of cover) {
-        const dx = player.pos.x - c.x;
-        const dz = player.pos.z - c.z;
-        const d = Math.max(0.1, Math.hypot(dx, dz) - c.r);
-        if (d < 1.6) { fx += (dx / (d + c.r)) * (1.6 - d) * 0.6; fz += (dz / (d + c.r)) * (1.6 - d) * 0.6; }
-      }
+      // Nothing in the clear: walk at the hidden target. Cover in the way is passed on its left.
       if (hidden) {
         const dx = hidden.pos.x - player.pos.x;
         const dz = hidden.pos.z - player.pos.z;
         const d = Math.hypot(dx, dz) || 1;
-        // Sidestep toward the middle of the glade until the shot opens up.
-        const side = -dz * -player.pos.x + dx * -player.pos.z >= 0 ? 1 : -1;
-        fx += (-dz / d) * side;
-        fz += (dx / d) * side;
+        fx += dx / d;
+        fz += dz / d;
+      }
+      // Do not run into cover: pushed away from it, and around it when walking at a target.
+      for (const c of cover) {
+        const dx = player.pos.x - c.x;
+        const dz = player.pos.z - c.z;
+        const d = Math.max(0.1, Math.hypot(dx, dz) - c.r);
+        if (d >= 2) continue;
+        const k = ((2 - d) / (d + c.r)) * (hidden ? 1.2 : 0.5);
+        fx += dx * k - (hidden ? dz * k : 0);
+        fz += dz * k + (hidden ? dx * k : 0);
       }
     }
     const r = Math.hypot(player.pos.x, player.pos.z);

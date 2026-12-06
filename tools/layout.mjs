@@ -1,14 +1,15 @@
 // Scores a cover layout for the plays it offers, and draws it top-down.
-//   node tools/layout.mjs [outDir=tools/out]
-// Prints one row per measure for the old random layout and for src/layout.js, and
-// writes layout.svg (and layout.png when Playwright is installed).
+//   node tools/layout.mjs [outDir=tools/out]      (npm run layout)
+// Checks the layout rules of src/layout.js (exits 1 when one is broken), prints one
+// row per measure for the old random layout and for the table, and writes
+// layout.svg (and layout.png when Playwright is installed).
 //
 // The numbers are geometry only: no browser, no bots, the same on every machine.
 // They say how often a play is on offer from where an archer usually stands, not
 // how hard the game is. Use tools/bots.mjs for that.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { COVER, ZONES, coverPieces, stage } from '../src/layout.js';
+import { COVER, ZONES, SUN, TREE_SHAPE, coverPieces, stage } from '../src/layout.js';
 
 export const PLAY_R = 15.6;
 export const GLADE_R = 17;
@@ -251,6 +252,50 @@ export function score(cols) {
   return m;
 }
 
+// ---- Rules --------------------------------------------------------------------
+// World x, z back to stage u, v (screen right, screen up).
+const toStage = (x, z) => ({ u: (x - z) * Math.SQRT1_2, v: (-x - z) * Math.SQRT1_2 });
+
+// Where a tree's crown shadow lands, in stage coordinates: a capsule from a to b.
+export function crownShadow(c) {
+  const { u, v } = toStage(c.x, c.z);
+  const scale = c.size || 1.3;
+  const reach = (TREE_SHAPE.height * scale) / Math.tan((SUN.elevation * Math.PI) / 180);
+  const du = Math.cos((SUN.azimuth * Math.PI) / 180);
+  const dv = -Math.sin((SUN.azimuth * Math.PI) / 180);
+  const k0 = reach * TREE_SHAPE.crownFrom;
+  return { a: { u: u + du * k0, v: v + dv * k0 }, b: { u: u + du * reach, v: v + dv * reach }, r: TREE_SHAPE.crownR * scale };
+}
+
+// The layout rules from src/layout.js as checks. Returns one line per broken rule.
+export function rules(cols) {
+  const out = [];
+  const name = (c, i) => c.id || `${c.kind} ${i + 1}`;
+  cols.forEach((c, i) => {
+    const { u, v } = toStage(c.x, c.z);
+    const d = Math.hypot(c.x, c.z);
+    if (d - c.r < 4.6) out.push(`${name(c, i)} stands on the stage (${(d - c.r).toFixed(1)} m from the center)`);
+    if (d + c.r > PLAY_R - 1.8) out.push(`${name(c, i)} leaves less than 1.8 m between it and the rim`);
+    if (Math.abs(v) - c.r < 1.5) out.push(`${name(c, i)} stands in the open left to right lane`);
+    if (v < -8) out.push(`${name(c, i)} sits under the front tree line (v ${v.toFixed(1)})`);
+    if (c.kind === 'tree') {
+      if (v < 2) out.push(`${name(c, i)} is a tall tree in the front half (v ${v.toFixed(1)})`);
+      // Distance from the center to the shadow capsule.
+      const s = crownShadow(c);
+      const abu = s.b.u - s.a.u;
+      const abv = s.b.v - s.a.v;
+      const t = Math.max(0, Math.min(1, -(s.a.u * abu + s.a.v * abv) / (abu * abu + abv * abv)));
+      const near = Math.hypot(s.a.u + abu * t, s.a.v + abv * t) - s.r;
+      if (near < 4.5) out.push(`${name(c, i)} throws its crown shadow on the stage (${Math.max(0, near).toFixed(1)} m from the center)`);
+    }
+    for (let j = i + 1; j < cols.length; j++) {
+      const gap = Math.hypot(c.x - cols[j].x, c.z - cols[j].z) - c.r - cols[j].r;
+      if (gap < 1.7) out.push(`${name(c, i)} and ${name(cols[j], j)} are ${gap.toFixed(1)} m apart: too tight for a golem (1.7 m)`);
+    }
+  });
+  return out;
+}
+
 export const ROWS = [
   ['pieces', 'Cover pieces', (v) => String(v)],
   ['clearCenterRadius', 'Clear stage radius', (v) => v.toFixed(1) + ' m'],
@@ -281,8 +326,6 @@ export function table(named) {
 }
 
 // ---- Drawing -----------------------------------------------------------------
-// World x, z back to stage u, v (screen right, screen up).
-const toStage = (x, z) => ({ u: (x - z) * Math.SQRT1_2, v: (-x - z) * Math.SQRT1_2 });
 
 export function drawPlan(cols, { title = '', size = 760, labels = true, extras = '', zones = [] } = {}) {
   const k = (size / 2 - 30) / (GLADE_R + 2.5);
@@ -295,6 +338,12 @@ export function drawPlan(cols, { title = '', size = 760, labels = true, extras =
   out.push(`<circle cx="${size / 2}" cy="${size / 2}" r="${PLAY_R * k}" fill="#5a8a55" stroke="#d8b46a" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6 6"/>`);
   out.push(`<circle cx="${size / 2}" cy="${size / 2}" r="${5 * k}" fill="#6f9f62" stroke="#e9e2c8" stroke-opacity="0.5" stroke-width="1.2"/>`);
   out.push(extras);
+  // Crown shadows of the cover trees: long, and thrown to the right and down.
+  for (const c of cols) {
+    if (c.kind !== 'tree') continue;
+    const sh = crownShadow(c);
+    out.push(`<line x1="${X(sh.a.u)}" y1="${Y(sh.a.v)}" x2="${X(sh.b.u)}" y2="${Y(sh.b.v)}" stroke="#12251a" stroke-opacity="0.38" stroke-width="${(sh.r * 2 * k).toFixed(1)}" stroke-linecap="round"/>`);
+  }
   const sorted = cols.map((c, i) => ({ ...c, n: i + 1, ...toStage(c.x, c.z) })).sort((a, b) => b.v - a.v);
   for (const c of sorted) {
     const cx = X(c.u);
@@ -342,12 +391,15 @@ export async function toPng(svgPath, pngPath, w, h) {
 }
 
 // ---- Command line ------------------------------------------------------------
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const out = process.argv[2] || 'tools/out';
   fs.mkdirSync(out, { recursive: true });
   const now = coverPieces(COVER);
   const { text } = table({ 'random (old)': LEGACY, 'hand placed': now });
   console.log(text);
+  const broken = rules(now);
+  console.log(broken.length ? '\nRules broken:\n  ' + broken.join('\n  ') : '\nRules: all kept.');
+  if (broken.length) process.exitCode = 1;
   console.log('\nPieces (stage u right, v up; world x, z; collider radius):');
   now.forEach((c, i) => console.log(`${String(i + 1).padStart(2)}  ${c.id.padEnd(14)} ${c.kind.padEnd(6)} u ${c.u.toFixed(1).padStart(6)} v ${c.v.toFixed(1).padStart(6)}   x ${c.x.toFixed(2).padStart(6)} z ${c.z.toFixed(2).padStart(6)}   r ${c.r.toFixed(2)}  ${c.job}`));
   const size = 760;
