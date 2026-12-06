@@ -57,7 +57,7 @@ export function rangerMaterials(S) {
   const all = [];
   const make = (color, opts = {}) => {
     const m = S.material(color);
-    if (S.id === 'toon' && opts.rim !== 0) addRim(m, opts.rim ?? 0.5);
+    if (S.id === 'toon' && opts.rim !== 0) addRim(m, opts.rim ?? 0.4);
     if (opts.side !== undefined) m.side = opts.side;
     if (opts.map) {
       m.map = opts.map;
@@ -151,9 +151,11 @@ export function buildHead(S, mat, look) {
 
   const face = new THREE.Mesh(new THREE.SphereGeometry(0.24, seg(20), seg(14)), mat(look.skin));
   face.scale.set(1, 0.98, 0.96);
+  face.userData.noShadow = true; // the hood would put the whole face in shade
   g.add(face);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.25, seg(16), seg(8), 0, Math.PI * 2, 0, 0.8), mat(HAIR));
-  hair.rotation.x = 0.28;
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.248, seg(16), seg(8), 0, Math.PI * 2, 0, 0.72), mat(HAIR));
+  hair.rotation.x = 0.2;
+  hair.userData.noShadow = true;
   hair.position.set(0, 0.0, -0.005);
   g.add(hair);
   const eyeGeo = new THREE.SphereGeometry(0.038, seg(10), seg(8));
@@ -177,7 +179,7 @@ export function buildHead(S, mat, look) {
 
   // Pull the crown back into a point (or a soft bump) by blending toward a tip.
   const tips = {
-    wayfarer: { at: [0, 0.26, -0.68], sharp: 15, amount: 0.97 },
+    wayfarer: { at: [0, 0.25, -0.62], sharp: 15, amount: 0.97 },
     feather: { at: [0, 0.26, -0.47], sharp: 9, amount: 0.9 },
     fox: { at: [0, 0.18, -0.4], sharp: 6, amount: 0.6 },
     stag: { at: [0, 0.2, -0.42], sharp: 7, amount: 0.7 },
@@ -213,8 +215,9 @@ export function buildHead(S, mat, look) {
 
   if (style === 'cowl') {
     // Scarf over the mouth and nose.
-    const scarf = new THREE.Mesh(new THREE.SphereGeometry(0.252, seg(18), seg(8), 0, Math.PI * 2, Math.PI * 0.56, Math.PI * 0.44), mat(tone(look.cloak, 0.35)));
+    const scarf = new THREE.Mesh(new THREE.SphereGeometry(0.252, seg(18), seg(8), 0, Math.PI * 2, Math.PI * 0.56, Math.PI * 0.44), mat(luminance(look.cloak) > 0.5 ? darken(look.cloak, 0.3) : lighten(look.cloak, 0.34)));
     scarf.scale.set(1, 1, 0.99);
+    scarf.userData.noShadow = true;
     g.add(scarf);
   }
   if (style === 'feather') {
@@ -225,23 +228,30 @@ export function buildHead(S, mat, look) {
     sh.quadraticCurveTo(-0.07, 0.14, 0, 0);
     const fg = new THREE.ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: false, curveSegments: 8 });
     const feather = new THREE.Mesh(fg, mat(look.fletch));
-    feather.position.set(-0.27, 0.12, 0.02);
-    feather.rotation.set(-0.95, -1.35, 0.1);
+    feather.position.set(-0.275, 0.1, 0.0);
+    {
+      // Length runs up and back from the brow; the flat of the vane faces outward.
+      const y = new THREE.Vector3(-0.22, 0.78, -0.58).normalize();
+      const z = new THREE.Vector3(-1, 0, 0);
+      z.addScaledVector(y, -z.dot(y)).normalize();
+      const x = new THREE.Vector3().crossVectors(y, z);
+      feather.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+    }
     const quill = segMesh(mat(BONE), [0, -0.02, 0.006], [0.005, 0.36, 0.006], 0.012, 0.004, 5);
     feather.add(quill);
     const band = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), trim);
-    band.position.set(-0.275, 0.13, 0.03);
+    band.position.set(-0.275, 0.1, 0.0);
     hood.add(feather, band);
   }
   if (style === 'fox') {
     for (const sx of [1, -1]) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.26, seg(4), 1), cloak);
-      ear.position.set(sx * 0.19, 0.3, -0.06);
-      ear.rotation.set(-0.2, sx * 0.5, -sx * 0.42);
-      ear.scale.z = 0.62;
-      const innerEar = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.17, seg(4), 1), mat(lighten(look.cloak, 0.55)));
-      innerEar.position.set(0, -0.025, 0.045);
-      innerEar.scale.z = 0.4;
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.27, seg(10), 1), cloak);
+      ear.position.set(sx * 0.185, 0.3, -0.05);
+      ear.rotation.set(-0.12, 0, -sx * 0.4);
+      ear.scale.z = 0.66;
+      const innerEar = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.18, seg(10), 1), mat(lighten(look.cloak, 0.6)));
+      innerEar.position.set(0, -0.03, 0.062);
+      innerEar.scale.z = 0.35;
       ear.add(innerEar);
       hood.add(ear);
     }
@@ -250,14 +260,14 @@ export function buildHead(S, mat, look) {
     const bone = mat(BONE);
     for (const sx of [1, -1]) {
       const a = new THREE.Group();
-      a.add(segMesh(bone, [0, 0, 0], [0.07, 0.17, -0.02], 0.034, 0.028));
-      a.add(segMesh(bone, [0.07, 0.17, -0.02], [0.2, 0.32, -0.05], 0.028, 0.02));
-      a.add(segMesh(bone, [0.2, 0.32, -0.05], [0.22, 0.46, -0.02], 0.02, 0.008));
-      a.add(segMesh(bone, [0.07, 0.17, -0.02], [0.03, 0.31, 0.04], 0.022, 0.008)); // brow tine
-      a.add(segMesh(bone, [0.2, 0.32, -0.05], [0.32, 0.36, -0.08], 0.018, 0.007)); // outer tine
-      a.add(new THREE.Mesh(new THREE.SphereGeometry(0.03, 7, 5), bone)).position.set(0.07, 0.17, -0.02);
-      a.add(new THREE.Mesh(new THREE.SphereGeometry(0.022, 7, 5), bone)).position.set(0.2, 0.32, -0.05);
-      a.position.set(sx * 0.14, 0.27, -0.06);
+      a.add(segMesh(bone, [0, 0, 0], [0.06, 0.13, -0.02], 0.04, 0.034));
+      a.add(segMesh(bone, [0.06, 0.13, -0.02], [0.17, 0.24, -0.05], 0.034, 0.026));
+      a.add(segMesh(bone, [0.17, 0.24, -0.05], [0.19, 0.35, -0.02], 0.026, 0.01));
+      a.add(segMesh(bone, [0.06, 0.13, -0.02], [0.02, 0.24, 0.04], 0.028, 0.01)); // brow tine
+      a.add(segMesh(bone, [0.17, 0.24, -0.05], [0.27, 0.28, -0.08], 0.024, 0.009)); // outer tine
+      a.add(new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 5), bone)).position.set(0.06, 0.13, -0.02);
+      a.add(new THREE.Mesh(new THREE.SphereGeometry(0.028, 7, 5), bone)).position.set(0.17, 0.24, -0.05);
+      a.position.set(sx * 0.15, 0.27, -0.06);
       a.scale.x = sx;
       hood.add(a);
     }
@@ -313,20 +323,19 @@ export function buildBow(S, mat, look) {
     if (look.bow === 'antler') {
       const bone = mat(BONE);
       const t = tipAt;
-      limb.add(segMesh(bone, [0, t.y - 0.03, t.z + 0.01], [0, t.y + 0.1, t.z + 0.09], 0.022, 0.006, 6));
-      limb.add(segMesh(bone, [0, t.y - 0.03, t.z + 0.01], [0, t.y + 0.11, t.z - 0.06], 0.022, 0.006, 6));
-      limb.add(segMesh(bone, [0, t.y - 0.14, t.z + 0.07], [0, t.y - 0.08, t.z + 0.17], 0.018, 0.005, 6));
+      limb.add(segMesh(bone, [0, t.y - 0.03, t.z + 0.01], [0, t.y + 0.07, t.z + 0.06], 0.026, 0.01, 6));
+      limb.add(segMesh(bone, [0, t.y - 0.03, t.z + 0.01], [0, t.y + 0.08, t.z - 0.04], 0.026, 0.01, 6));
+      limb.add(segMesh(bone, [0, t.y - 0.13, t.z + 0.06], [0, t.y - 0.09, t.z + 0.13], 0.022, 0.009, 6));
     }
     if (look.bow === 'moon') {
-      // A leaf-shaped blade along the back of the limb.
+      // A leaf-shaped blade along the back of the limb (shape X runs along the limb).
       const sh = new THREE.Shape();
-      sh.moveTo(0.1, 0.012);
-      sh.quadraticCurveTo(0.3, 0.1, 0.5, -0.1);
-      sh.quadraticCurveTo(0.34, -0.02, 0.1, -0.03);
+      sh.moveTo(0.1, 0.0);
+      sh.quadraticCurveTo(0.32, 0.11, 0.53, -0.24);
+      sh.quadraticCurveTo(0.34, -0.06, 0.1, -0.02);
       const blade = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.014, bevelEnabled: false, curveSegments: 8 }), mat('#bfeaf5'));
-      blade.rotation.y = -Math.PI / 2; // shape X -> +Z... then swap so shape X runs along Y
-      blade.rotation.set(0, -Math.PI / 2, Math.PI / 2);
-      blade.position.set(0.007, 0, 0.03);
+      blade.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)));
+      blade.position.x = -0.007;
       limb.add(blade);
     }
     limb.scale.y = sy;
@@ -536,8 +545,8 @@ export function paintCape(canvas, look) {
     }
   } else if (pat === 'leaf') {
     c.save();
-    c.translate(W / 2, H * 0.36);
-    const s = W * 0.3;
+    c.translate(W * 0.47, H * 0.5);
+    const s = W * 0.27;
     c.fillStyle = trim;
     c.beginPath();
     c.moveTo(0, -s);
@@ -565,8 +574,8 @@ export function paintCape(canvas, look) {
     c.restore();
   } else if (pat === 'antler') {
     c.save();
-    c.translate(W / 2, H * 0.4);
-    const s = W * 0.3;
+    c.translate(W * 0.47, H * 0.5);
+    const s = W * 0.26;
     c.strokeStyle = trim;
     c.lineWidth = s * 0.16;
     c.lineCap = 'round';
@@ -608,32 +617,24 @@ export function paintCape(canvas, look) {
   }
 
   if (pat !== 'plain') {
-    // Trim along the hem (following the cut) and down both edges.
+    // Trim along the hem (following the cut) and down both edges. Everything past
+    // the band is never shown, so the band simply runs off the bottom of the canvas.
     const band = H * 0.055;
-    const top = hemPath(band);
-    const bottom = hemPath(-2);
+    const line = (offset) => hemPath(offset).forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
     c.fillStyle = trim;
     c.beginPath();
-    top.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-    for (let i = bottom.length - 1; i >= 0; i--) c.lineTo(bottom[i][0], bottom[i][1] + H);
+    line(band);
+    c.lineTo(W, H);
+    c.lineTo(0, H);
     c.closePath();
     c.fill();
-    // Repaint the cloth below the band so only a clean band of trim remains.
-    c.fillStyle = base;
-    c.beginPath();
-    hemPath(-band * 0.02).forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-    c.lineTo(W, H * 2);
-    c.lineTo(0, H * 2);
-    c.closePath();
-    // (the area past the hem is never shown; keep the band only)
-    c.fillStyle = trim;
     c.fillRect(0, 0, W * 0.045, H);
     c.fillRect(W * 0.955, 0, W * 0.045, H);
     // A thin inner line of the second tone gives the band a stitched edge.
     c.strokeStyle = second;
     c.lineWidth = H * 0.008;
     c.beginPath();
-    hemPath(band * 1.35).forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    line(band * 1.35);
     c.stroke();
   }
 }

@@ -245,7 +245,7 @@ export function createWardrobe({ renderer, post, S, onOpen = () => {}, onClose =
     if (c === 'hood') {
       obj = buildHead(S, mats, look);
       obj.userData.mats = mats;
-      renderThumb(canvas, obj, 0.5, [0, 0.07, -0.04], 0.62, 0.22);
+      renderThumb(canvas, obj, 0.47, [0, 0.09, -0.08], 0.7, 0.2);
     } else {
       obj = buildBow(S, mats, look).group;
       obj.rotation.z = -0.5;

@@ -162,9 +162,9 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
     const eyes = headModel.children.filter((o) => o.isMesh && o.scale.z === 0.6);
 
     const quiver = buildQuiver(S, mat, look);
-    quiver.position.set(-0.12, 0.86, -0.33);
-    quiver.rotation.set(-0.3, 0, 0.5);
-    quiver.scale.setScalar(0.76);
+    quiver.position.set(-0.215, 0.85, -0.3);
+    quiver.rotation.set(-0.24, 0, 0.26);
+    quiver.scale.setScalar(0.72);
 
     body.add(torso, skirt, hem, belt, buckle, pouch, strap, mantle, mantleTrim, clasp, head, quiver);
 
@@ -258,7 +258,7 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
     root.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true;
-        o.receiveShadow = true;
+        o.receiveShadow = !o.userData.noShadow;
       }
     });
     if (fletchMat) fletchMat.color.set(look.fletch);
