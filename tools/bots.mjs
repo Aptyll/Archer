@@ -8,10 +8,12 @@ const [base = 'http://localhost:4173/', botList = 'afk,turretTap,kiteTap,kiteHal
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
 // Runs inside the page.
-function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
+function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead }) {
   const g = window.__g;
   // A draft wave table for this run only: WAVES='[{"boar":1,"small":3}, ...]' replaces the first packs.
   if (waves && g.WAVES) waves.forEach((pack, i) => (g.WAVES[i].pack = pack));
+  // LEAD=0 compares against creatures that aim at the archer instead of ahead.
+  if (lead !== null && g.COMBAT) g.COMBAT.lead = lead;
   const { THREE, keys, mouse, player, enemies, thorns, state, camera, ARROW, camFwd, camRight } = g;
   if (g.flow && g.flow.holding) g.flow.skip();
   const v = new THREE.Vector3();
@@ -172,7 +174,7 @@ for (const spec of botList.split(',')) {
     page.on('pageerror', (e) => console.log('pageerror', e.message));
     await page.goto(`${base}?test=1&seed=${i + 1}${extra ? '&' + extra : ''}`);
     await page.waitForFunction(() => !!window.__g);
-    res.push(await page.evaluate(runBot, { bot, maxS: +maxS, aimNoiseDeg: +(noiseStr || 0), timingNoise: +(process.env.TIMING || 0.04), tapRange: +(process.env.TAPRANGE || 99), waves: process.env.WAVES ? JSON.parse(process.env.WAVES) : null }));
+    res.push(await page.evaluate(runBot, { bot, maxS: +maxS, aimNoiseDeg: +(noiseStr || 0), timingNoise: +(process.env.TIMING || 0.04), tapRange: +(process.env.TAPRANGE || 99), waves: process.env.WAVES ? JSON.parse(process.env.WAVES) : null, lead: process.env.LEAD !== undefined ? +process.env.LEAD : null }));
     await page.close();
   }
   const row = {
@@ -187,6 +189,8 @@ for (const spec of botList.split(',')) {
     // Seconds until the first hit; a run that was never hit counts as later than any hit.
     firstHit: ((m) => (m > 1e8 ? 'never' : m))(med(res.map((r) => (r.firstHit < 0 ? 1e9 : r.firstHit)))),
     hitBy25s: res.filter((r) => r.firstHit >= 0 && r.firstHit < 25).length + '/' + res.length,
+    everHit: res.filter((r) => r.firstHit >= 0).length + '/' + res.length,
+    meanDmg: +(res.reduce((a, r) => a + r.dmg, 0) / res.length).toFixed(1),
     score: med(res.map((r) => r.score)),
     perfectRate: +med(res.map((r) => r.perfects / Math.max(1, r.shots))).toFixed(2),
     bestSkewer: med(res.map((r) => r.bestSkewer)),
