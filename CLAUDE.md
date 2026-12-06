@@ -84,7 +84,7 @@ measures that.
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
 | `src/archer.js` | Ranger model and animation |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
-| `src/creature-parts.js` | Looks only for slimes, golem and spitter: merged, vertex painted meshes and their materials. View them at `/tools/creatures.html` under `npm run dev` |
+| `src/creature-parts.js` | Looks only for every creature (slimes, golem, spitter, boar, beetle, guardians): merged, vertex painted meshes and their materials, all in the simple round style Noah chose. View them at `/tools/creatures.html` under `npm run dev` |
 | `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
 | `src/combat.js` | Decided core combat rules: nock beat and snap shots, slime lunge, pack spawns, bodies fly, bounce preview |
