@@ -20,8 +20,8 @@ export const WAVES = [
   { pack: { mossback: 1, small: 5, purple: 4, spitter: 1 }, line: 'Old Mossback rises', guardian: true },
   { pack: { small: 7, purple: 4, spitter: 1, golem: 1, beetle: 2 }, line: 'Bark that bites back' },
   { pack: { widow: 1, small: 6, purple: 4, golem: 1, beetle: 1 }, line: 'The Briar Widow descends', guardian: true },
-  { pack: { small: 8, purple: 6, spitter: 2, golem: 1, boar: 1, beetle: 2 }, line: 'The trees are watching' },
-  { pack: { small: 7, purple: 6, golem: 3, spitter: 3, boar: 1, beetle: 1 }, line: 'The last guardian', guardian: true },
+  { pack: { razortusk: 1, small: 7, purple: 5, spitter: 2, beetle: 1 }, line: 'The trees are watching' },
+  { pack: { ironbark: 1, small: 6, purple: 5, golem: 1, boar: 1, beetle: 1 }, line: 'Ironbark judges the exile', guardian: true },
 ];
 
 // One new rule per tier. `apply` edits the run's modifiers in place.

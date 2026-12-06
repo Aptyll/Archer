@@ -76,7 +76,7 @@ function hitsCover(pos, r, colliders) {
 // ---------------------------------------------------------------------------
 // Tusk boar
 // ---------------------------------------------------------------------------
-function makeBoar(S, M) {
+function makeBoar(S, M, cfg = BOAR) {
   const P = S.palette;
   const seg = segFor(S);
   const type = { ...BEAST_TYPES.boar };
@@ -190,20 +190,21 @@ function makeBoar(S, M) {
       e.pos.z += Math.cos(e.yaw) * sp * dt;
       gait = 1;
       if (e.spawn >= 1) e.cd -= dt;
-      if (e.cd <= 0 && dist < BOAR.sight && dist > 1.5) {
+      if (e.cd <= 0 && dist < cfg.sight && dist > 1.5) {
         e.state = 'paw';
         e.t = 0;
+        e.chainLeft = (cfg.chain || 1) - 1;
       }
     } else if (e.state === 'paw') {
       // Track the archer, then lock the lane just before the charge.
-      if (e.t < BOAR.paw - BOAR.lockAt) turnToward(e, want, 6, dt);
-      const k = Math.min(1, e.t / BOAR.paw);
+      if (e.t < cfg.paw - cfg.lockAt) turnToward(e, want, 6, dt);
+      const k = Math.min(1, e.t / cfg.paw);
       e.dir.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
-      showLane(clearRun(e.pos, e.dir, e.r * 0.85, BOAR.maxDist, ctx.colliders, ctx.playR) + e.r, k);
+      showLane(clearRun(e.pos, e.dir, e.r * 0.85, cfg.maxDist, ctx.colliders, ctx.playR) + e.r, k);
       lean = -0.12 * k;
       legs[0].rotation.x = Math.sin(e.t * 26) * 0.7; // paw the ground
       if (Math.floor(e.t * 8) !== Math.floor((e.t - dt) * 8)) ctx.fx.burst(new THREE.Vector3(e.pos.x + Math.sin(e.yaw) * 0.4, 0.05, e.pos.z + Math.cos(e.yaw) * 0.4), ctx.P.dust, 2, { speed: 1.2, up: 1, size: 0.1, life: 0.35 });
-      if (e.t >= BOAR.paw) {
+      if (e.t >= cfg.paw) {
         e.state = 'charge';
         e.t = 0;
         e.traveled = 0;
@@ -211,34 +212,41 @@ function makeBoar(S, M) {
         ctx.onBoarCharge?.(e);
       }
     } else if (e.state === 'charge') {
-      type.contact = BOAR.damage;
-      const step = BOAR.speed * dt;
+      type.contact = cfg.damage;
+      const step = cfg.speed * dt;
       e.pos.addScaledVector(e.dir, step);
       e.traveled += step;
       gait = 2.2;
       lean = 0.18;
-      showLane(clearRun(e.pos, e.dir, e.r * 0.85, BOAR.maxDist - e.traveled, ctx.colliders, ctx.playR) + e.r, 0.6);
+      showLane(clearRun(e.pos, e.dir, e.r * 0.85, cfg.maxDist - e.traveled, ctx.colliders, ctx.playR) + e.r, 0.6);
       if (Math.floor(e.t * 20) !== Math.floor((e.t + dt) * 20)) ctx.fx.burst(new THREE.Vector3(e.pos.x, 0.08, e.pos.z), ctx.P.dust, 2, { speed: 1.5, up: 1, size: 0.13, life: 0.4 });
       if (hitsCover(e.pos, e.r * 0.85, ctx.colliders)) {
         // Rammed cover: dazed, the punish window.
         hideLane();
         e.state = 'trot';
-        e.cd = BOAR.cooldown;
-        e.stun = BOAR.stun;
+        e.cd = cfg.cooldown;
+        e.stun = cfg.stun;
         e.pos.addScaledVector(e.dir, -0.3);
         ctx.onBoarRam?.(e);
-      } else if (e.traveled >= BOAR.maxDist || Math.hypot(e.pos.x, e.pos.z) > ctx.playR - e.r - 0.1) {
+      } else if (e.traveled >= cfg.maxDist || Math.hypot(e.pos.x, e.pos.z) > ctx.playR - e.r - 0.1) {
         hideLane();
         e.state = 'skid';
         e.t = 0;
       }
     } else if (e.state === 'skid') {
       const k = Math.max(0, 1 - e.t / 0.3);
-      e.pos.addScaledVector(e.dir, BOAR.speed * 0.25 * k * dt);
+      e.pos.addScaledVector(e.dir, cfg.speed * 0.25 * k * dt);
       lean = -0.15 * k;
-      if (e.t >= BOAR.recover) {
-        e.state = 'trot';
-        e.cd = BOAR.cooldown;
+      if (e.t >= cfg.recover) {
+        if (e.chainLeft > 0) {
+          // Chained charge: wheel around and go again at once.
+          e.chainLeft--;
+          e.state = 'paw';
+          e.t = Math.max(0, cfg.paw - (cfg.chainPaw ?? cfg.paw));
+        } else {
+          e.state = 'trot';
+          e.cd = cfg.cooldown;
+        }
       }
     }
     if (e.state !== 'paw' && e.state !== 'charge') hideLane();
@@ -425,8 +433,8 @@ function makeBeetle(S, M) {
   return e;
 }
 
-export function createBeast(S, M, typeId) {
-  if (typeId === 'boar') return makeBoar(S, M);
+export function createBeast(S, M, typeId, cfg) {
+  if (typeId === 'boar') return makeBoar(S, M, cfg);
   if (typeId === 'beetle') return makeBeetle(S, M);
   return null;
 }
