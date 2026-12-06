@@ -280,11 +280,13 @@ export function createArcher(S, M) {
     }
   }
 
-  // a: { speed, vel, drawing, roll (-1 or 0..1), hurt (0..1), dead (seconds or -1), t }
+  // a: { speed, vel, drawing, roll (-1 or 0..1), slide (bool), hurt (0..1), dead (seconds or -1), t }
   function animate(dt, a) {
     const t = a.t;
     const rolling = a.roll >= 0;
-    const moving = a.speed > 0.3 && !rolling;
+    st.slide = smooth(st.slide || 0, a.slide ? 1 : 0, a.slide ? 26 : 12, dt);
+    const sliding = st.slide > 0.05;
+    const moving = a.speed > 0.3 && !rolling && !a.slide;
     st.aimHold = Math.max(0, st.aimHold - dt);
     const aimTarget = !rolling && a.dead < 0 && (a.drawing || st.aimHold > 0) ? 1 : 0;
     st.aim = smooth(st.aim, aimTarget, aimTarget ? 22 : 9, dt);
@@ -355,12 +357,20 @@ export function createArcher(S, M) {
       tuck = d < 0.4 ? 0.3 * Math.sin((d / 0.4) * Math.PI) : 0;
     } else {
       rx = -0.38 * a.hurt;
+      if (sliding) {
+        // Baseball slide: drop low, lean back, lead leg out, trail leg folded.
+        rx -= 0.32 * st.slide;
+        ry = PIVOT_Y - 0.26 * st.slide;
+      }
     }
     rig.rotation.x = rx;
     rig.position.y = ry;
     inner.scale.set(1 + tuck * 0.08, 1 - tuck * 0.28, 1 + tuck * 0.08);
     if (tuck > 0) {
       legL.rotation.x = legR.rotation.x = -1.4 * tuck;
+    } else if (sliding) {
+      legL.rotation.x = -1.25 * st.slide;
+      legR.rotation.x = 0.7 * st.slide;
     }
 
     // ---- Cape (verlet cloth) ----

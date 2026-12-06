@@ -90,7 +90,7 @@ export class Hud {
       <div id="banner"></div>
 
       <div class="hud-br">
-        <div id="help"><kbd>WASD</kbd>Move <kbd>LMB</kbd>Draw <kbd>Space</kbd>Roll <kbd>Esc</kbd>Pause</div>
+        <div id="help"><kbd>WASD</kbd>Move <kbd>LMB</kbd>Draw <kbd>Space</kbd>Roll <kbd>Shift</kbd>Slide <kbd>Esc</kbd>Pause</div>
         <div id="styles">
           <button data-style="lowpoly"><kbd>1</kbd>Low-poly</button>
           <button data-style="toon"><kbd>2</kbd>Toon</button>
@@ -108,7 +108,8 @@ export class Hud {
             <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
             <tr><td>Aim</td><td><kbd>Mouse</kbd></td></tr>
             <tr><td>Draw and release</td><td><kbd>Hold LMB</kbd></td></tr>
-            <tr><td>Dodge roll</td><td><kbd>Space</kbd> <kbd>Shift</kbd></td></tr>
+            <tr><td>Dodge roll</td><td><kbd>Space</kbd></td></tr>
+            <tr><td>Slide (keeps momentum, can shoot)</td><td><kbd>Shift</kbd></td></tr>
             <tr><td>Show hitboxes</td><td><kbd>H</kbd></td></tr>
             <tr><td>Tuning panel</td><td><kbd>\`</kbd></td></tr>
             <tr><td>Developer overlay</td><td><kbd>F3</kbd></td></tr>
