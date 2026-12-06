@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { segFor } from './styles.js';
 import { createSlime } from './slime.js';
+import { createBeast, BOAR } from './beasts.js';
 
 // Named guardians: hand-made mini-bosses that anchor the guardian waves.
 // Same enemy shape as enemies.js, plus { guardian: { name, title } } and weakNow().
@@ -9,6 +10,7 @@ import { createSlime } from './slime.js';
 export const GUARDIAN_TYPES = {
   gloop: { r: 1.55, hp: 40, speed: 0, color: 'slime', score: 400, kbResist: 25, contact: 20, label: 'Mother Gloop' },
   widow: { r: 1.1, hp: 45, speed: 3.4, color: 'spitter', score: 600, kbResist: 8, contact: 15, label: 'Briar Widow' },
+  razortusk: { r: 1.15, hp: 38, speed: 3.0, color: 'wood', score: 700, kbResist: 30, contact: 15, label: 'Razortusk' },
   ironbark: { r: 1.4, hp: 70, speed: 1.3, color: 'wood', score: 1000, kbResist: 60, contact: 20, label: 'Ironbark' },
   mossback: { r: 1.5, hp: 55, speed: 1.1, color: 'rock', score: 500, kbResist: 40, contact: 20, label: 'Old Mossback' },
 };
@@ -27,6 +29,10 @@ export const BRIAR = {
   biteDamage: 25,
   cooldown: 1.5,
 };
+
+// Razortusk: the boar's charge, chained three times, faster and harder.
+export const RAZORTUSK = { ...BOAR, sight: 14, paw: 0.6, chainPaw: 0.4, chain: 3, speed: 17, maxDist: 15, damage: 30, stun: 2.2, recover: 0.35, cooldown: 2.0 };
+const RAZOR_SCALE = 1.65;
 
 export const IRONBARK = {
   turn: 1.2,
@@ -930,7 +936,33 @@ function shadow(g) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Razortusk: a giant scarred boar. Three charges in a row, each with its lane;
+// ramming cover ends the chain with a long stun. Built on the boar.
+// ---------------------------------------------------------------------------
+function makeRazortusk(S, M) {
+  const e = createBeast(S, M, 'boar', RAZORTUSK);
+  const type = GUARDIAN_TYPES.razortusk;
+  Object.assign(e.type, type);
+  e.typeId = 'razortusk';
+  e.r = type.r;
+  e.hp = type.hp;
+  e.body.scale.setScalar(RAZOR_SCALE);
+  const bodyUpdate = e.update;
+  // The boar sets its own body scale for the spawn pop; re-apply the giant size after.
+  e.update = (dt, ctx) => {
+    bodyUpdate(dt, ctx);
+    e.body.scale.multiplyScalar(RAZOR_SCALE);
+    e.body.position.y *= RAZOR_SCALE;
+  };
+  e.barHeight = () => 2.6;
+  e.hurtbox = () => ({ r: 1.05, y0: 0, y1: 2.0 });
+  e.guardian = { name: 'Razortusk', title: 'Scarred lord of the boars' };
+  return e;
+}
+
 export function createGuardian(S, M, typeId) {
+  if (typeId === 'razortusk') return makeRazortusk(S, M);
   if (typeId === 'gloop') return makeGloop(S, M);
   if (typeId === 'mossback') return makeMossback(S, M);
   if (typeId === 'widow') return makeWidow(S, M);

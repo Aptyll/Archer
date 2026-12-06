@@ -46,7 +46,7 @@ Pushing to `main` deploys to GitHub Pages through `.github/workflows/pages.yml`.
 | `src/world.js` | Forest glade, cover pieces, grass, mushrooms, fireflies |
 | `src/archer.js` | Hooded ranger model and animation: walk, aim pose, release, roll, hurt, death, cape |
 | `src/enemies.js`, `src/slime.js` | Slimes, mossy golem, thorn spitter |
-| `src/guardians.js` | Named guardians (Mother Gloop, Old Mossback, Briar Widow, Ironbark) and the top guardian bar |
+| `src/guardians.js` | Named guardians (Mother Gloop, Old Mossback, Briar Widow, Razortusk, Ironbark) and the top guardian bar |
 | `src/beasts.js` | Tusk boar (telegraphed charge, stuns on cover) and bark beetle (front shell, soft rear) |
 | `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
 | `src/hud.js`, `src/style.css` | Screen HUD |
