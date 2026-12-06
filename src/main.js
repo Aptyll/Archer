@@ -1416,7 +1416,7 @@ function feedFoliage(dt, t = state.time) {
   for (const e of enemies) if (!e.dead) fol.addMover(e.pos.x, e.pos.z, e.r + 0.55, e.typeId === 'golem' ? 1.3 : 1);
   for (const a of arrows.list) {
     if (a.stuck) continue;
-    fol.addMover(a.pos.x, a.pos.z, a.pierce ? 1.0 : 0.6, a.pierce ? 1.3 : 0.7, a.pierce ? a : null);
+    fol.addMover(a.pos.x, a.pos.z, a.pierce ? 1.0 : 0.6, a.pierce ? 0.85 : 0.7, a.pierce ? a : null); // under 0.9: no canopy cutaway
   }
   for (const th of thorns) fol.addMover(th.pos.x, th.pos.z, 0.55, 0.7);
   fol.update(dt, t, camera);

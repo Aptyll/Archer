@@ -168,7 +168,9 @@ export function createFoliage(scene, S, opts) {
     });
     const items = pts.map((p) => {
       const s = field.sample(p.x, p.z);
-      return { x: p.x, z: p.z, rot: rng() * 6.3, s: 0.45 + rng() * 0.25 + s.prop * 0.12 + s.edge ** 2 * 0.3, c: pick(FP.fern, rng()) };
+      // Inside the fighting space ferns stay smaller and lighter so they read as ground, not cover.
+      const open = 1 - s.edge;
+      return { x: p.x, z: p.z, rot: rng() * 6.3, s: (0.45 + rng() * 0.25 + s.prop * 0.12 + s.edge ** 2 * 0.3) * (1 - open * 0.3), c: lerpHex(pick(FP.fern, rng()), FP.grass[1], open * 0.45) };
     });
     const mat = foliageMat({ sway: 0.08, bend: 0.5, flatten: 0.7, ao: 0.55, tipTint: FP.grassTip, tipAmt: 0.15, fade: true });
     layer('ferns', fernGeometry(rng), mat, items);
@@ -188,7 +190,7 @@ export function createFoliage(scene, S, opts) {
       },
     });
     const items = [...pts, ...near].map((p) => ({ x: p.x, z: p.z, rot: rng() * 6.3, sx: 0.85 + rng() * 0.45, sy: 0.75 + rng() * 0.4, c: pick(FP.bush, rng()) }));
-    const mat = foliageMat({ sway: 0.035, bend: 0.28, flatten: 0.3, ao: 0.78, drop: false, upNormal: false, fade: true, cutout: true, side: THREE.FrontSide });
+    const mat = foliageMat({ sway: 0.035, bend: 0.28, flatten: 0.3, ao: 0.78, drop: false, upNormal: false, fade: true, cutout: true, shrink: true, side: THREE.FrontSide });
     // Two shapes so the undergrowth never looks stamped.
     const half = Math.ceil(items.length / 2);
     layer('bushes', bushGeometry(rng, { lobes: 4 }), mat, items.slice(0, half), { depthWrite: true, cast: true, renderOrder: 0 });
