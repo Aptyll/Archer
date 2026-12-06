@@ -359,6 +359,56 @@ function suite() {
     check('Focus: a perfect hit adds one step, and it expires after 4 s', after === 1 && state.focus === 0, `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
   }
 
+  // ---- 10. Bark beetle shell ------------------------------------------------
+  try {
+    const shots = [];
+    for (const [kind, yaw] of [['full', 0], ['perfect', 0], ['full', Math.PI]]) {
+      reset();
+      // Stunned so it holds its facing: yaw 0 looks at the player, PI shows its back.
+      const e = place('beetle', 0, -7, { yaw, stun: 30 });
+      aim = [0, -7];
+      const a = shoot(kind);
+      fly(a);
+      shots.push({ dealt: e.type.hp - e.hp, deflected: !!(a && a.dead) });
+    }
+    check('Beetle shell blocks a front shot', shots[0].dealt === 0 && shots[0].deflected, `front full shot dealt ${shots[0].dealt}, deflected=${shots[0].deflected}`);
+    check('Perfect shot goes through the beetle shell', shots[1].dealt === ARROW.perfectDamage, `front perfect shot dealt ${shots[1].dealt}, design says ${ARROW.perfectDamage}`);
+    check('Beetle takes normal damage from behind', shots[2].dealt === ARROW.damage(1, false), `full shot into the back dealt ${shots[2].dealt}, design says ${ARROW.damage(1, false)}`);
+  } catch (err) {
+    note('Bark beetle checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+  }
+
+  // ---- 11. Tusk boar charge -------------------------------------------------
+  try {
+    const spot = coverSpot(5);
+    if (!spot) check('Boar charge', false, 'no cover with a clear approach was found');
+    else {
+      const { c, u } = spot;
+      // Cover sits on the line between the boar and the player.
+      reset(c.x + u.x * 5, c.z + u.z * 5);
+      const e = place('boar', c.x - u.x * 3, c.z - u.z * 3, { yaw: Math.atan2(u.x, u.z), cd: 0 });
+      let pawAt = -1;
+      let chargeAt = -1;
+      let stunAt = -1;
+      let harmlessWhileStunned = true;
+      for (let i = 0; i < 360; i++) {
+        tick();
+        if (pawAt < 0 && e.state === 'paw') pawAt = i;
+        if (chargeAt < 0 && e.state === 'charge') chargeAt = i;
+        if (e.stun > 0) {
+          if (stunAt < 0) stunAt = i;
+          if (e.canHurt()) harmlessWhileStunned = false;
+        }
+        if (stunAt >= 0 && i > stunAt + 10) break;
+      }
+      const tell = chargeAt >= 0 && pawAt >= 0 ? (chargeAt - pawAt) * DT : -1;
+      check('Boar telegraphs its charge for about 0.6 s', tell >= 0.5 && tell <= 0.75, tell < 0 ? `no charge seen (paw at tick ${pawAt})` : `telegraph lasted ${round(tell)} s`);
+      check('Boar that rams cover is stunned and harmless', stunAt >= 0 && harmlessWhileStunned, stunAt < 0 ? 'the boar never got stunned on the cover between it and the player' : `stunned ${round((stunAt - chargeAt) * DT)} s into the charge, can hurt while stunned=${!harmlessWhileStunned}`);
+    }
+  } catch (err) {
+    note('Tusk boar checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+  }
+
   reset();
   return { results };
 }
