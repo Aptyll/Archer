@@ -4,6 +4,7 @@ import { createSlime, updateSlime, SLIME_TYPES } from './slime.js';
 import { createBeast, BEAST_TYPES } from './beasts.js';
 import { createGuardian, GUARDIAN_TYPES } from './guardians.js';
 import { lungeStep } from './combat.js';
+import { creatureMaterial, golemLook, spitterLook } from './creature-parts.js';
 
 // The forest's trial creatures. Every enemy shares one shape:
 // { group, body, mats, type, r, hp, pos, kb, flash, spawn, dead, barHeight(), update(dt, ctx) }
@@ -33,7 +34,8 @@ function own(S, color) {
 function shadow(g) {
   g.traverse((o) => {
     if (o.isMesh) {
-      o.castShadow = true;
+      // Small glowing details skip the shadow pass: one draw call less each.
+      o.castShadow = !o.userData.noShadow;
       o.receiveShadow = true;
     }
   });
@@ -63,47 +65,27 @@ function makeSlime(S, M, typeId) {
 // ---------------------------------------------------------------------------
 function makeGolem(S, M) {
   const P = S.palette;
-  const seg = segFor(S);
   const type = ENEMY_TYPES.golem;
-  const rockMat = own(S, P.rock);
-  const mossMat = own(S, P.moss);
+  // Looks live in creature-parts.js: each rigid piece is one merged, painted mesh.
+  const look = golemLook(S);
+  const rockMat = creatureMaterial(S, '#ffffff', { rim: S.id === 'toon' ? 0.3 : 0 });
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
 
-  const chunk = (r) => (S.rockKind === 'pebble' ? new THREE.SphereGeometry(r, seg(12), seg(9)) : new THREE.DodecahedronGeometry(r, 0));
-
   const legs = [];
-  for (const sx of [-1, 1]) {
-    const leg = new THREE.Mesh(chunk(0.28), rockMat);
+  [-1, 1].forEach((sx, i) => {
+    const leg = new THREE.Mesh(look.legs[i], rockMat);
     leg.position.set(sx * 0.38, 0.28, 0);
-    leg.scale.set(1, 1.1, 1);
     group.add(leg);
     legs.push(leg);
-  }
-  const torso = new THREE.Mesh(chunk(0.72), rockMat);
-  torso.position.y = 1.1;
-  torso.scale.set(1.15, 0.95, 0.9);
-  const moss = new THREE.Mesh(chunk(0.6), mossMat);
-  moss.position.set(0, 1.55, -0.05);
-  moss.scale.set(1.25, 0.45, 1.0);
-  const head = new THREE.Mesh(chunk(0.32), rockMat);
-  head.position.set(0, 1.6, 0.42);
+  });
   const eyeMat = S.material(P.danger);
   eyeMat.emissive = new THREE.Color(P.danger);
   eyeMat.emissiveIntensity = 1.6;
-  for (const sx of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, seg(8), seg(6)), eyeMat);
-    eye.position.set(sx * 0.13, 1.64, 0.72);
-    body.add(eye);
-  }
-  // A little mushroom growing on the shoulder.
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.18, seg(6)), M(P.mushStem));
-  stem.position.set(0.5, 1.72, -0.1);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.14, seg(10), seg(6), 0, Math.PI * 2, 0, Math.PI / 2), M(P.mushCap));
-  cap.position.set(0.5, 1.8, -0.1);
-  cap.scale.y = 0.7;
-  body.add(torso, moss, head, stem, cap);
+  const eyes = new THREE.Mesh(look.eyes, eyeMat);
+  eyes.userData.noShadow = true;
+  body.add(new THREE.Mesh(look.body, rockMat), eyes);
   // Weak point: a glowing core set into the golem's back (3x damage from behind).
   const coreMat = S.material('#ffd36b');
   coreMat.emissive = new THREE.Color('#ffd36b');
@@ -113,21 +95,15 @@ function makeGolem(S, M) {
   core.scale.set(1, 1.3, 0.6);
   body.add(core);
 
+  core.userData.noShadow = true;
   const arms = [];
-  for (const sx of [-1, 1]) {
+  [-1, 1].forEach((sx, i) => {
     const pivot = new THREE.Group();
     pivot.position.set(sx * 0.85, 1.35, 0);
-    const upper = new THREE.Mesh(chunk(0.24), rockMat);
-    upper.position.y = -0.2;
-    const fist = new THREE.Mesh(chunk(0.36), rockMat);
-    fist.position.y = -0.62;
-    const fm = new THREE.Mesh(chunk(0.2), mossMat);
-    fm.position.set(0, -0.42, -0.12);
-    fm.scale.set(1.2, 0.5, 1);
-    pivot.add(upper, fist, fm);
+    pivot.add(new THREE.Mesh(look.arms[i], rockMat));
     body.add(pivot);
     arms.push(pivot);
-  }
+  });
   shadow(group);
   // Telegraph decal for the slam (danger color only).
   const decalMat = new THREE.MeshBasicMaterial({ color: P.danger, transparent: true, opacity: 0, depthWrite: false, fog: false });
@@ -144,7 +120,7 @@ function makeGolem(S, M) {
   group.add(decal, decalEdge);
 
   const e = {
-    group, body, mats: [rockMat, mossMat], type, typeId: 'golem', r: type.r, hp: type.hp,
+    group, body, mats: [rockMat], type, typeId: 'golem', r: type.r, hp: type.hp,
     pos: group.position, kb: new THREE.Vector3(), flash: 0, spawn: 0, dead: false, yaw: 0,
     walk: Math.random() * 6, slam: 0, slamCd: 1.5, recover: 0,
   };
@@ -223,71 +199,39 @@ function makeGolem(S, M) {
 // ---------------------------------------------------------------------------
 function makeSpitter(S, M) {
   const P = S.palette;
-  const seg = segFor(S);
   const type = ENEMY_TYPES.spitter;
-  const headMat = own(S, P.spitter);
-  const leafMat = own(S, P.leaf);
+  // Looks live in creature-parts.js: five merged, painted meshes.
+  const look = spitterLook(S);
+  const headMat = creatureMaterial(S, '#ffffff', { rim: S.id === 'toon' ? 0.25 : 0 });
+  const leafMat = headMat; // one flashing material for the whole plant
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
 
-  // Leaf rosette at the base.
-  const leafGeo = new THREE.SphereGeometry(0.5, seg(10), seg(6));
-  leafGeo.scale(0.45, 0.12, 1);
-  leafGeo.translate(0, 0.05, 0.45);
-  for (let i = 0; i < 5; i++) {
-    const l = new THREE.Mesh(leafGeo, leafMat);
-    l.rotation.y = (i / 5) * Math.PI * 2;
-    l.rotation.x = -0.15;
-    group.add(l);
-  }
+  group.add(new THREE.Mesh(look.rosette, headMat));
   const neck = new THREE.Group();
   body.add(neck);
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.9, seg(8)), leafMat);
-  stem.position.y = 0.45;
-  neck.add(stem);
+  neck.add(new THREE.Mesh(look.stem, headMat));
   const head = new THREE.Group();
   head.position.y = 0.95;
   neck.add(head);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.38, seg(16), seg(12)), headMat);
-  bulb.scale.set(1, 0.9, 1.05);
-  const lips = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.07, seg(6), seg(14)), M(P.spitterLip));
-  lips.position.z = 0.36;
   const coreMat = S.material(P.danger);
   coreMat.emissive = new THREE.Color(P.danger);
   coreMat.emissiveIntensity = 0.4;
-  const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.15, seg(12)), coreMat);
-  mouth.position.z = 0.355;
-  head.add(bulb, lips, mouth);
-  // Petal spikes around the bulb.
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.32, seg(5)), leafMat);
-    sp.position.set(Math.cos(a) * 0.36, Math.sin(a) * 0.32, -0.08);
-    sp.rotation.z = a - Math.PI / 2;
-    head.add(sp);
-  }
+  const mouth = new THREE.Mesh(look.mouth, coreMat);
+  mouth.position.z = 0.33;
+  mouth.userData.noShadow = true;
+  head.add(new THREE.Mesh(look.head, headMat), mouth);
   // Hood: a leafy shield over the face that deflects front hits, except while
   // the spitter winds up to spit. A perfect shot breaks it for good.
-  const hoodGeo = new THREE.SphereGeometry(0.5, seg(16), seg(10), -Math.PI * 0.42, Math.PI * 0.84, 0.1, Math.PI * 0.62);
-  const hoodMat = S.material(P.leaf);
-  hoodMat.side = THREE.DoubleSide;
-  hoodMat.emissive = new THREE.Color(0xffffff);
-  hoodMat.emissiveIntensity = 0;
-  const hood = new THREE.Mesh(hoodGeo, hoodMat);
+  const hoodMat = creatureMaterial(S, '#ffffff', { side: THREE.DoubleSide });
+  const hood = new THREE.Mesh(look.hood, hoodMat);
   hood.position.set(0, 0.02, 0.02);
-  hood.castShadow = true;
   head.add(hood);
-  for (const sx of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, seg(8), seg(6)), M(P.eye));
-    eye.position.set(sx * 0.15, 0.2, 0.3);
-    eye.scale.set(1, 1.3, 0.6);
-    head.add(eye);
-  }
   shadow(group);
 
   const e = {
-    group, body, mats: [headMat, leafMat], type, typeId: 'spitter', r: type.r, hp: type.hp,
+    group, body, mats: [headMat], type, typeId: 'spitter', r: type.r, hp: type.hp,
     pos: group.position, kb: new THREE.Vector3(), flash: 0, spawn: 0, dead: false, yaw: 0,
     cd: 1.6 + Math.random(), wind: 0, t: Math.random() * 10,
   };
