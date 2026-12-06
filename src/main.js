@@ -9,12 +9,14 @@ import { Sound } from './audio.js';
 const sfx = new Sound();
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
+import { Flow, makeTarget } from './flow.js';
+import { store } from './store.js';
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 const params = new URLSearchParams(location.search);
-let styleId = params.get('style') || localStorage.getItem('archer-style') || 'toon';
+let styleId = params.get('style') || store.get('archer-style') || 'toon';
 if (params.get('hud') === '0') document.body.classList.add('nohud');
 if (!STYLES[styleId]) styleId = 'toon';
 const S = STYLES[styleId];
@@ -181,6 +183,9 @@ const state = {
   waveHit: false,
   phase: 'intermission',
   phaseT: 2.2,
+  waveT: 0,
+  killedBy: '',
+  runId: 0,
   toSpawn: 0,
   spawnT: 0,
   over: false,
@@ -210,6 +215,11 @@ addEventListener('keydown', (e) => {
   if (k === 'h') debug.hitboxes = !debug.hitboxes;
   if (k === 'm') hud.banner(sfx.toggleMute() ? 'Sound off<small>M to turn it back on</small>' : 'Sound on', 1);
   if (k === 'r' && (state.over || state.paused)) restart();
+  if (k === 'enter') flow.skip();
+  if (k === 'f3') {
+    e.preventDefault();
+    setDev(!document.body.classList.contains('dev'));
+  }
   if (k === 'escape' && !state.over) setPaused(!state.paused);
   if (['1', '2', '3'].includes(k)) setStyle(['lowpoly', 'toon', 'pastel'][+k - 1]);
 });
@@ -235,7 +245,7 @@ addEventListener('contextmenu', (e) => e.preventDefault());
 
 function setStyle(id) {
   if (id === styleId) return;
-  localStorage.setItem('archer-style', id);
+  store.set('archer-style', id);
   const u = new URL(location.href);
   u.searchParams.set('style', id);
   location.href = u.toString();
@@ -254,8 +264,58 @@ function setPaused(p) {
     sfx.bowDraw(0, false, false);
   }
 }
+// Developer chrome (FPS readout, art style buttons) stays out of a player's way.
+// F3 toggles it and the choice is remembered; ?dev=1 forces it on.
+function setDev(on) {
+  document.body.classList.toggle('dev', on);
+  store.set('archer-dev', on ? '1' : '0');
+}
+if (params.get('dev') === '1' || store.get('archer-dev') === '1') document.body.classList.add('dev');
+
+// Restart in place: no page reload, so a retry costs a fraction of a second.
 function restart() {
-  location.reload();
+  state.runId++;
+  for (const e of enemies) {
+    e.bar.dispose(scene);
+    scene.remove(e.group);
+  }
+  enemies.length = 0;
+  for (const t of thorns) {
+    scene.remove(t.mesh);
+    thornPool.push(t.mesh);
+  }
+  thorns.length = 0;
+  for (const w of waves) {
+    scene.remove(w.m);
+    w.m.geometry.dispose();
+    w.m.material.dispose();
+  }
+  waves.length = 0;
+  while (arrows.list.length) arrows.remove(0);
+  hud.reset();
+
+  player.pos.set(0, 0, 0);
+  player.vel.set(0, 0, 0);
+  Object.assign(player, {
+    hp: TUNE.maxHp, drawing: false, draw: 0, fullFlash: false, invuln: 0, stepT: 0, dashCd: 0,
+    rollAge: -1, rollEase: 0, endLag: 0, hurtT: 0, deadT: -1, releaseQueued: false, recoverT: 1, drawAge: 0, speedMul: 1,
+    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false,
+  });
+  player.bar.set(1);
+  archer.root.visible = true;
+  archer.setDraw(0, false);
+  mouseDown = false;
+  dashBufferT = 0;
+
+  Object.assign(state, {
+    score: 0, wave: 0, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
+    focus: 0, focusT: 0, perfects: 0, waveHit: false,
+    phase: 'intermission', phaseT: 1.2, waveT: 0, killedBy: '', toSpawn: 0, spawnT: 0,
+    over: false, paused: false, hitStop: 0, shake: 0,
+  });
+  flow.reset();
+  document.getElementById('gameover').classList.add('hidden');
+  camTarget.copy(player.pos);
 }
 
 // ---------------------------------------------------------------------------
@@ -326,6 +386,23 @@ async function toggleGui() {
 // ---------------------------------------------------------------------------
 const hud = new Hud(S);
 const banner = (html, t) => hud.banner(html, t);
+const flow = new Flow(
+  {
+    S, params, state, player, camera, colliders: world.colliders, banner,
+    makeTarget: () => makeTarget(S),
+    spawn: (e, x, z) => spawnEnemy(e, x, z),
+    remove: (e) => {
+      fx.burst(tmp.set(e.pos.x, 1, e.pos.z), P.stumpTop, 14, { speed: 3, up: 3, size: 0.12, life: 0.6 });
+      e.dead = true;
+    },
+    onDone: (skipped) => {
+      // The warm-up never counts toward the run.
+      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, phase: 'intermission', phaseT: skipped ? 1.2 : 2.4 });
+      if (!skipped) banner('The trial begins<small>Survive, and earn your way home</small>', 2.2);
+    },
+  },
+  { enabled: !SHOT && !params.has('test') }
+);
 document.getElementById('restart2').addEventListener('click', () => restart());
 document.getElementById('resume').addEventListener('click', () => setPaused(false));
 document.querySelectorAll('#styles button').forEach((b) => {
@@ -364,7 +441,8 @@ function collideCircle(pos, r) {
 }
 
 function spawnEnemy(typeId, x, z) {
-  const e = createEnemy(S, M, typeId);
+  const e = typeof typeId === 'string' ? createEnemy(S, M, typeId) : typeId;
+  typeId = e.typeId;
   e.pos.set(x, 0, z);
   e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
   scene.add(e.group);
@@ -405,8 +483,8 @@ function killEnemy(e) {
   e.dying = 0;
   const pts = Math.round(e.type.score * FOCUS_MULT[state.focus]);
   state.score += pts;
-  state.kills++;
-  hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), `+${pts}`, 'heal');
+  if (!e.practice) state.kills++;
+  if (pts) hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), `+${pts}`, 'heal');
   state.hitStop = 0.05;
 }
 
@@ -480,6 +558,7 @@ function hitEnemy(e, arrow) {
   hud.floater(at, tag === 'weak' ? `${dmg}!` : String(dmg), tag);
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
+  flow.onHit(e, arrow);
   if (e.hp <= 0) killEnemy(e);
   return 'hit';
 }
@@ -503,7 +582,7 @@ function updateThorns(dt) {
     t.mesh.rotateZ(dt * 12);
     let gone = t.age > 2.6;
     if (!gone && segCircle(p0, t.pos, player.pos.x, player.pos.z, TUNE.playerHurtR + 0.1) >= 0) {
-      damagePlayer(20, t.pos);
+      damagePlayer(20, t.pos, 'a thorn spitter');
       gone = true;
     }
     if (!gone) for (const c of world.colliders) if (Math.hypot(c.x - t.pos.x, c.z - t.pos.z) < c.r && c.h > 0.9) gone = true;
@@ -523,7 +602,7 @@ function golemSlam(e, radius) {
   fx.burst(p, P.rock, 10, { speed: 5, up: 5, size: 0.14, life: 0.7 });
   shockwave(p, radius);
   state.shake = Math.max(state.shake, 0.3);
-  if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p);
+  if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
 }
 
 const waves = [];
@@ -555,8 +634,9 @@ function updateShockwaves(dt) {
   }
 }
 
-function damagePlayer(amount, from) {
+function damagePlayer(amount, from, by = '') {
   if (player.invuln > 0 || state.over || rollIframes()) return;
+  state.killedBy = by;
   state.damageTaken += Math.min(amount, player.hp);
   state.focus = 0;
   state.focusT = 0;
@@ -580,17 +660,19 @@ function gameOver() {
   player.deadT = 0;
   player.rollAge = -1;
   archer.root.visible = true;
+  const prev = hud.best;
   const best = hud.saveBest(state.score);
   const acc = state.shots ? Math.round((state.hits / state.shots) * 100) : 0;
+  const gap = prev - state.score;
   const rows = [
     ['Wave reached', state.wave],
     ['Time survived', fmtTime(state.runTime)],
     ['Creatures felled', state.kills],
     ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
-    ['Damage taken', Math.round(state.damageTaken)],
     ['Score', state.score.toLocaleString(), true],
-    ['Best', best ? 'New best' : hud.best.toLocaleString()],
+    ['Best', best ? (prev ? `New best, up ${(state.score - prev).toLocaleString()}` : 'New best') : prev ? `${prev.toLocaleString()} (${gap.toLocaleString()} short)` : 'None yet'],
   ];
+  document.getElementById('go-by').textContent = state.killedBy ? `Felled by ${state.killedBy} on wave ${state.wave}` : `Felled on wave ${state.wave}`;
   const t = document.getElementById('go-stats');
   t.replaceChildren(
     ...rows.map(([k, v, hl]) => {
@@ -604,7 +686,10 @@ function gameOver() {
       return tr;
     })
   );
-  setTimeout(() => document.getElementById('gameover').classList.remove('hidden'), 700);
+  const run = state.runId;
+  setTimeout(() => {
+    if (run === state.runId && state.over) document.getElementById('gameover').classList.remove('hidden');
+  }, 450);
 }
 
 // ---------------------------------------------------------------------------
@@ -648,6 +733,7 @@ function fireArrow() {
   arrows.fire(origin, dir, player.draw, perfect);
   sfx.release(player.draw, perfect);
   state.shots++;
+  flow.onShot();
   archer.release();
   if (perfect) {
     state.shake = Math.max(state.shake, 0.18);
@@ -689,6 +775,7 @@ function updatePlayer(dt) {
     player.rollAge = 0;
     player.rollEase = 0;
     player.dashCd = TUNE.rollCooldown;
+    flow.onRoll();
     // No movement key held: roll toward the cursor.
     player.rollDir.copy(move.lengthSq() > 0 ? move : aimDir);
     player.drawBuffered = mouseDown;
@@ -949,12 +1036,12 @@ function updateEnemies(dt) {
     const dz = player.pos.z - a.pos.z;
     // Contact uses a slightly shrunk enemy hurtbox against the small player hurtbox.
     const reach = a.hurtbox().r * 0.85 + TUNE.playerHurtR;
-    if (!(a.dying >= 0) && dx * dx + dz * dz < reach * reach && a.canHurt()) damagePlayer(a.type.contact, a.pos);
+    if (!(a.dying >= 0) && dx * dx + dz * dz < reach * reach && a.canHurt()) damagePlayer(a.type.contact, a.pos, a.type.label ? `a ${a.type.label.toLowerCase()}` : 'a slime');
   }
 }
 
 function updateWaves(dt) {
-  if (state.over) return;
+  if (state.over || flow.holding) return;
   if (state.phase === 'intermission') {
     state.phaseT -= dt;
     if (state.phaseT <= 0) {
@@ -964,10 +1051,12 @@ function updateWaves(dt) {
       state.waveTotal = state.toSpawn;
       state.waveHit = false;
       state.spawnT = 0.3;
+      state.waveT = 0;
       const lines = ['The forest tests the exile', 'The glade stirs', 'Roots shift beneath you', 'The trees are watching', 'Earn your way home'];
       banner(`Wave ${state.wave}<small>${lines[(state.wave - 1) % lines.length]}</small>`);
     }
   } else {
+    state.waveT += dt;
     state.spawnT -= dt;
     if (state.toSpawn > 0 && state.spawnT <= 0) {
       state.toSpawn--;
@@ -1114,6 +1203,8 @@ function step(dt) {
   updatePlayer(dt);
   updateEnemies(dt);
   updateWaves(dt);
+  flow.update(dt);
+  state.warmup = flow.holding;
   updateThorns(dt);
   updateShockwaves(dt);
   arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P });
@@ -1141,7 +1232,8 @@ if (params.has('test')) {
       const v = new THREE.Vector3(near.pos.x, ARROW.height, near.pos.z).project(camera);
       aim = [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight, nd];
     }
-    return { aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
+    const tg = enemies.find((e) => e.practice);
+    return { warmup: flow.holding ? flow.step : -1, target: tg ? tg.hp : null, aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
   };
 }
 
