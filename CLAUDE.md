@@ -13,6 +13,7 @@ npm run build    # production build in dist/
 npm run smoke    # build, boot in a headless browser, bot plays 60 simulated seconds
 npm run perf     # draw calls and triangles per frame (not frame rate)
 npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
+npm run trial    # the whole trial from wave one to the win card (structure, not difficulty)
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -38,6 +39,13 @@ on every pull request and gates the deploy together with the smoke check. When y
 or change a mechanic on purpose, update its check in `tools/mechanics.mjs` in the same
 change.
 
+`npm run trial` plays the whole run in about ten seconds: the player is kept unharmed
+and each wave is cleared with `window.__killAll`, so it proves that ten waves start in
+order, every pack spawns, a guardian arrives on waves 4, 6, 8 and 10, wave ten wins the
+run, the win card shows and the clear is saved. It runs on every
+pull request and gates the deploy. It says nothing about difficulty; `tools/bots.mjs`
+measures that.
+
 ## Landing work
 
 - Run `npm run smoke` before you push. A red check on `main` blocks the deploy.
@@ -54,6 +62,10 @@ change.
 
 ## Decisions that bind all work
 
+- Finish line (Noah, 6 December): "Trial I, polished". One ten-wave trial with four
+  guardians, a win screen and records, tuned until Noah clears it and calls it fun.
+  Harder tiers, unlocks and new enemies wait until then. Before you build, ask whether
+  the change makes Trial I better.
 - Art style is toon with ink outlines. Competitive desktop game: precise mouse and
   keyboard, tight timings, dense but clean HUD. Not mobile-style.
 - Orange-red is reserved for danger (enemy shots, telegraphs, enemy eyes and cores).
@@ -84,6 +96,8 @@ change.
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
+| `tools/trial.mjs` | Full-run check: wave one to the win card |
+| `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
