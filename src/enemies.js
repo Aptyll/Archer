@@ -7,7 +7,7 @@ import { createSlime, updateSlime, SLIME_TYPES } from './slime.js';
 
 export const ENEMY_TYPES = {
   ...SLIME_TYPES,
-  golem: { r: 0.95, hp: 10, speed: 1.55, color: 'rock', score: 80, kbResist: 4, contact: 25, label: 'Mossy golem' },
+  golem: { r: 0.95, hp: 10, speed: 1.55, color: 'rock', score: 80, kbResist: 4, contact: 20, label: 'Mossy golem' },
   spitter: { r: 0.6, hp: 3, speed: 0, color: 'spitter', score: 40, kbResist: 999, contact: 10, label: 'Thorn spitter' },
 };
 
@@ -40,10 +40,12 @@ function shadow(g) {
 function makeSlime(S, M, typeId) {
   const s = createSlime(S, M, typeId);
   s.mats = [s.mat];
-  s.type = { ...s.type, contact: 15, kbResist: 1 };
+  s.type = { ...s.type, contact: 20, kbResist: 1 };
   s.barHeight = () => s.body.position.y + s.r * 1.5 * s.body.scale.y + 0.35;
   s.canHurt = () => s.body.position.y < 0.8;
+  s.hurtbox = () => ({ r: s.r * 0.95, y0: s.body.position.y, y1: s.body.position.y + s.r * 1.15 * s.body.scale.y });
   s.update = (dt, ctx) => {
+    s.group.scale.setScalar(1);
     const landed = updateSlime(s, dt, ctx.player.pos);
     if (landed) ctx.fx.burst(new THREE.Vector3(s.pos.x, 0.05, s.pos.z), ctx.P.dust, 3, { speed: 1.2 + s.r, up: 0.6, size: 0.08 + s.r * 0.05, life: 0.35 });
   };
@@ -96,6 +98,14 @@ function makeGolem(S, M) {
   cap.position.set(0.5, 1.8, -0.1);
   cap.scale.y = 0.7;
   body.add(torso, moss, head, stem, cap);
+  // Weak point: a glowing core set into the golem's back (3x damage from behind).
+  const coreMat = S.material('#ffd36b');
+  coreMat.emissive = new THREE.Color('#ffd36b');
+  coreMat.emissiveIntensity = 1.2;
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, S.detail > 1 ? 1 : 0), coreMat);
+  core.position.set(0, 1.15, -0.62);
+  core.scale.set(1, 1.3, 0.6);
+  body.add(core);
 
   const arms = [];
   for (const sx of [-1, 1]) {
@@ -130,10 +140,12 @@ function makeGolem(S, M) {
   const e = {
     group, body, mats: [rockMat, mossMat], type, typeId: 'golem', r: type.r, hp: type.hp,
     pos: group.position, kb: new THREE.Vector3(), flash: 0, spawn: 0, dead: false, yaw: 0,
-    walk: Math.random() * 6, slam: 0, slamCd: 1.5,
+    walk: Math.random() * 6, slam: 0, slamCd: 1.5, recover: 0,
   };
+  e.weakBack = true;
   e.barHeight = () => 2.35;
   e.canHurt = () => true;
+  e.hurtbox = () => ({ r: 0.82, y0: 0, y1: 2.0 });
   e.update = (dt, ctx) => {
     e.spawn = Math.min(1, e.spawn + dt * 1.5);
     const pl = ctx.player.pos;
@@ -154,12 +166,19 @@ function makeGolem(S, M) {
       decalEdge.material.opacity = 0.5 + k * 0.5;
       decal.scale.setScalar(0.3 + k * 0.7);
       if (prev > 0.0 && e.slam <= 0) {
+        e.recover = 0.8; // stuck after the slam: the window to flank
         decalMat.opacity = 0;
         decalEdge.material.opacity = 0;
         body.rotation.x = 0.2;
         ctx.onSlam(e, 2.6);
       }
+    } else if (e.recover > 0 || e.stun > 0) {
+      e.recover = Math.max(0, e.recover - dt);
+      arms.forEach((a) => (a.rotation.x += (0.5 - a.rotation.x) * Math.min(1, dt * 6)));
+      body.rotation.x += (0.32 - body.rotation.x) * Math.min(1, dt * 6);
+      coreMat.emissiveIntensity = 1.2 + Math.sin(performance.now() * 0.02) * 0.6;
     } else {
+      coreMat.emissiveIntensity = 1.2;
       if (dist < 2.3 && e.slamCd <= 0) {
         e.slam = 0.75;
         e.slamCd = 2.8;
@@ -178,13 +197,14 @@ function makeGolem(S, M) {
     legs[1].position.y = 0.28 + Math.max(0, -Math.cos(e.walk)) * 0.1;
     if (e.slam <= 0) arms.forEach((a, i) => (a.rotation.x += ((i ? -1 : 1) * Math.sin(e.walk) * 0.4 - a.rotation.x) * Math.min(1, dt * 8)));
     body.position.y = Math.abs(Math.sin(e.walk)) * 0.06;
+    body.rotation.x -= (e.hitT || 0) * 0.3; // stagger on hit
     body.rotation.z = Math.sin(e.walk) * 0.05;
 
     e.pos.addScaledVector(e.kb, dt);
     e.kb.multiplyScalar(Math.pow(0.002, dt));
     const want = Math.atan2(dx, dz);
     let d = Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw));
-    if (e.slam <= 0) e.yaw += d * Math.min(1, dt * 3);
+    if (e.slam <= 0 && e.recover <= 0 && !(e.stun > 0)) e.yaw += d * Math.min(1, dt * 3);
     group.rotation.y = e.yaw;
     group.scale.setScalar(easeOutBack(e.spawn));
     flashMats(e, dt);
@@ -241,6 +261,17 @@ function makeSpitter(S, M) {
     sp.rotation.z = a - Math.PI / 2;
     head.add(sp);
   }
+  // Hood: a leafy shield over the face that deflects front hits, except while
+  // the spitter winds up to spit. A perfect shot breaks it for good.
+  const hoodGeo = new THREE.SphereGeometry(0.5, seg(16), seg(10), -Math.PI * 0.42, Math.PI * 0.84, 0.1, Math.PI * 0.62);
+  const hoodMat = S.material(P.leaf);
+  hoodMat.side = THREE.DoubleSide;
+  hoodMat.emissive = new THREE.Color(0xffffff);
+  hoodMat.emissiveIntensity = 0;
+  const hood = new THREE.Mesh(hoodGeo, hoodMat);
+  hood.position.set(0, 0.02, 0.02);
+  hood.castShadow = true;
+  head.add(hood);
   for (const sx of [-1, 1]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, seg(8), seg(6)), M(P.eye));
     eye.position.set(sx * 0.15, 0.2, 0.3);
@@ -254,8 +285,15 @@ function makeSpitter(S, M) {
     pos: group.position, kb: new THREE.Vector3(), flash: 0, spawn: 0, dead: false, yaw: 0,
     cd: 1.6 + Math.random(), wind: 0, t: Math.random() * 10,
   };
+  e.hooded = true;
+  e.hoodOpen = () => e.wind > 0;
+  e.breakHood = () => {
+    e.hooded = false;
+    hood.visible = false;
+  };
   e.barHeight = () => 1.75;
   e.canHurt = () => true;
+  e.hurtbox = () => ({ r: 0.48, y0: 0, y1: 1.45 });
   e.update = (dt, ctx) => {
     e.spawn = Math.min(1, e.spawn + dt * 1.6);
     e.t += dt;
@@ -287,6 +325,8 @@ function makeSpitter(S, M) {
     const s = 1 + swell * 0.28 - e.recoil * 0.15;
     head.scale.set(s, s, s * (1 - e.recoil * 0.2));
     neck.rotation.x = Math.sin(e.t * 1.8) * 0.08 - swell * 0.3 + e.recoil * 0.45;
+    hood.rotation.x = -swell * 1.1; // hood lifts while it winds up
+    hoodMat.emissiveIntensity = (e.blockT = Math.max(0, (e.blockT || 0) - dt * 5)) * 0.8;
     neck.rotation.z = Math.sin(e.t * 1.3) * 0.06;
     headMat.emissiveIntensity = e.flash * 0.9;
     coreMat.emissiveIntensity = 0.4 + swell * swell * 2.5;

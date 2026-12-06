@@ -1,111 +1,152 @@
 import * as THREE from 'three';
 import { GLADE_R } from './world.js';
+import { store } from './store.js';
 
-// Screen HUD. Everything the player needs at a glance, grouped by where the eye goes:
-//   top center   : the trial (wave, foes left, progress)
-//   top right    : glade map + renown (score)
-//   bottom left  : the hunter (portrait, health, dash)
-//   bottom center: the bow (draw power and damage tier)
-// Floating damage numbers and a low-health vignette sit on top.
+// Desktop HUD, laid out for mouse and keyboard:
+//   top left     : trial (wave, progress, remaining, run timer) + FPS
+//   top right    : glade map + run stats (score, kills, accuracy)
+//   bottom center: vitals (health) and ability bar (bow, roll) with keybinds
+//   at the cursor: precision reticle with draw ring and roll pip
+// Floating damage numbers, a low-health vignette, wave banners, a pause menu and
+// an end-of-run summary sit on top.
 
-const HOOD_SVG = `
-<svg viewBox="0 0 64 64" aria-hidden="true">
-  <path d="M32 6c-12 0-20 11-20 24v18c0 4 3 7 7 8l13 3 13-3c4-1 7-4 7-8V30C52 17 44 6 32 6z" fill="var(--hood)"/>
-  <path d="M32 18c-7 0-12 6-12 13v7c0 6 5 11 12 11s12-5 12-11v-7c0-7-5-13-12-13z" fill="#1d1a26"/>
-  <ellipse cx="32" cy="36" rx="9.5" ry="10" fill="var(--skin)"/>
-  <ellipse cx="28.3" cy="36" rx="1.6" ry="2.4" fill="#1d1a26"/>
-  <ellipse cx="35.7" cy="36" rx="1.6" ry="2.4" fill="#1d1a26"/>
-  <path d="M32 6c-3 0-6 1-8 3 4-1 8 0 11 3 3-3 6-4 9-3-3-2-7-3-12-3z" fill="rgba(255,255,255,.18)"/>
-</svg>`;
+export const fmtTime = (s) => {
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60);
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+};
 
-const DASH_SVG = `
-<svg viewBox="0 0 32 32" aria-hidden="true">
-  <path d="M5 21h9M3 16h11M6 11h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M16 8l11 8-11 8z" fill="currentColor"/>
-</svg>`;
+const BOW_ICON = `<svg viewBox="0 0 32 32"><path d="M10 4q14 12 0 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M10 4v24" stroke="currentColor" stroke-width="1" opacity=".7"/><path d="M6 16h20m0 0-4-3m4 3-4 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+const ROLL_ICON = `<svg viewBox="0 0 32 32"><path d="M8 22a9 9 0 1 1 9 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M17 22v4.5h-4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 27h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".6"/></svg>`;
 
 export class Hud {
   constructor(S) {
     this.S = S;
     const P = S.palette;
     const root = document.getElementById('hud');
-    root.style.setProperty('--hood', P.hood);
-    root.style.setProperty('--skin', P.skin);
-    root.style.setProperty('--accent', P.playerFx);
+    root.style.setProperty('--player', P.playerFx);
+    root.style.setProperty('--danger', P.danger);
     root.innerHTML = `
       <div class="vignette" id="lowhp"></div>
       <div id="floaters"></div>
 
-      <section class="panel trial" id="trial">
-        <div class="trial-title"><span class="leaf"></span>Trial of the Glade<span class="leaf r"></span></div>
-        <div class="trial-wave" id="t-wave">Wave 1</div>
-        <div class="trial-bar"><div class="fill" id="t-fill"></div></div>
-        <div class="trial-sub" id="t-sub">Steady your bow</div>
+      <section class="hud-tl">
+        <div class="panel trial">
+          <div class="row"><span class="lbl">Trial of the Glade</span><span class="timer" id="t-time">00:00</span></div>
+          <div class="row big"><span class="wave">Wave <b id="t-wave">0</b></span><span class="remain" id="t-sub">Prepare</span></div>
+          <div class="bar thin"><div class="fill" id="t-fill"></div></div>
+        </div>
+        <div class="fps" id="fps"></div>
       </section>
 
-      <section class="mapbox">
-        <div class="panel map"><canvas id="minimap" width="300" height="300"></canvas></div>
-        <div class="panel renown">
-          <div class="label">Renown</div>
-          <div class="value" id="score">0</div>
-          <div class="best" id="best"></div>
+      <section class="hud-tr">
+        <div class="panel map"><canvas id="minimap" width="320" height="320"></canvas></div>
+        <div class="panel stats">
+          <div><span class="lbl">Score</span><b id="score">0</b></div>
+          <div><span class="lbl">Kills</span><b id="kills">0</b></div>
+          <div><span class="lbl">Accuracy</span><b id="acc">0%</b></div>
+        </div>
+        <div class="panel focus" id="focus">
+          <div class="row"><span class="lbl">Focus</span><b id="focus-mult">x1</b></div>
+          <div class="pips">${'<i></i>'.repeat(5)}</div>
+          <div class="bar thin"><div class="fill" id="focus-fill"></div></div>
+        </div>
+        <div class="best" id="best"></div>
+      </section>
+
+      <section class="hud-bc">
+        <div class="vitals panel">
+          <div class="row"><span class="lbl">The Exile</span><span class="hpnum"><b id="hp-num">100</b> / 100</span></div>
+          <div class="bar hp"><div class="lag" id="hp-lag"></div><div class="fill" id="hp-fill"></div><div class="ticks"></div></div>
+        </div>
+        <div class="abilities">
+          <div class="slot" id="slot-bow">
+            <div class="fillv" id="bow-fill"></div>
+            <div class="icon">${BOW_ICON}</div>
+            <span class="key">LMB</span>
+            <span class="tier" id="bow-tier"></span>
+          </div>
+          <div class="slot" id="slot-roll">
+            <div class="icon">${ROLL_ICON}</div>
+            <div class="cd" id="roll-cd"></div>
+            <span class="cdnum" id="roll-num"></span>
+            <span class="key">SPACE</span>
+          </div>
         </div>
       </section>
 
-      <section class="panel vitals">
-        <div class="portrait">${HOOD_SVG}</div>
-        <div class="vit-body">
-          <div class="vit-name">The Exile</div>
-          <div class="hpbar"><div class="lag" id="hp-lag"></div><div class="fill" id="hp-fill"></div><div class="ticks"></div></div>
-          <div class="hp-num"><span id="hp-num">100</span> / 100</div>
-        </div>
-        <div class="ability" id="dash">
-          <div class="ring" id="dash-ring"></div>
-          <div class="icon">${DASH_SVG}</div>
-          <kbd>Space</kbd>
-        </div>
-      </section>
-
-      <section class="drawmeter" id="drawmeter">
-        <svg viewBox="0 0 220 70" class="arc">
-          <path class="track" d="M14 60 Q110 -14 206 60" />
-          <path class="fill" id="draw-arc" d="M14 60 Q110 -14 206 60" />
+      <div id="reticle">
+        <svg viewBox="-32 -32 64 64">
+          <circle class="track" r="20"/>
+          <circle class="draw" id="ret-draw" r="20" transform="rotate(-90)"/>
+          <circle class="sweet" r="24.5" />
+          <path class="tick" d="M0 -26v5M0 21v5M-26 0h5M21 0h5"/>
+          <path class="cross" d="M-7 0h4M3 0h4M0 -7v4M0 3v4"/>
+          <circle class="dot" r="1.4"/>
+          <circle class="roll" id="ret-roll" cy="29" r="2.4"/>
         </svg>
-        <div class="tiers"><span id="tier1">I</span><span id="tier2">II</span><span id="tier3">III</span></div>
-        <div class="drawlabel" id="draw-label">Hold to draw</div>
-      </section>
+      </div>
 
       <div id="banner"></div>
 
-      <div class="corner">
-        <div id="help"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Hold</kbd> draw <kbd>Space</kbd> dash</div>
+      <div class="hud-br">
+        <div id="help"><kbd>WASD</kbd>Move <kbd>LMB</kbd>Draw <kbd>Space</kbd>Roll <kbd>Shift</kbd>Slide <kbd>Esc</kbd>Pause</div>
         <div id="styles">
           <button data-style="lowpoly"><kbd>1</kbd>Low-poly</button>
           <button data-style="toon"><kbd>2</kbd>Toon</button>
           <button data-style="pastel"><kbd>3</kbd>Pastel</button>
         </div>
       </div>
+
+      <div id="pause" class="hidden">
+        <div class="menu panel">
+          <h2>Paused</h2>
+          <button id="resume" class="primary">Resume <kbd>Esc</kbd></button>
+          <button id="restart2">Restart run <kbd>R</kbd></button>
+          <table class="binds">
+            <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
+            <tr><td>Aim</td><td><kbd>Mouse</kbd></td></tr>
+            <tr><td>Draw and release</td><td><kbd>Hold LMB</kbd></td></tr>
+            <tr><td>Dodge roll</td><td><kbd>Space</kbd></td></tr>
+            <tr><td>Slide (keeps momentum, can shoot)</td><td><kbd>Shift</kbd></td></tr>
+            <tr><td>Show hitboxes</td><td><kbd>H</kbd></td></tr>
+            <tr><td>Tuning panel</td><td><kbd>\`</kbd></td></tr>
+            <tr><td>Developer overlay</td><td><kbd>F3</kbd></td></tr>
+            <tr><td>Art style</td><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td></tr>
+          </table>
+        </div>
+      </div>
     `;
     const $ = (id) => document.getElementById(id);
     this.el = {
-      wave: $('t-wave'), fill: $('t-fill'), sub: $('t-sub'), score: $('score'), best: $('best'),
-      hpFill: $('hp-fill'), hpLag: $('hp-lag'), hpNum: $('hp-num'), dash: $('dash'), dashRing: $('dash-ring'),
-      drawArc: $('draw-arc'), drawLabel: $('draw-label'), drawmeter: $('drawmeter'),
-      tiers: [$('tier1'), $('tier2'), $('tier3')], banner: $('banner'), lowhp: $('lowhp'), floaters: $('floaters'),
-      help: $('help'),
+      time: $('t-time'), wave: $('t-wave'), fill: $('t-fill'), sub: $('t-sub'), fps: $('fps'),
+      score: $('score'), kills: $('kills'), acc: $('acc'), best: $('best'),
+      hpFill: $('hp-fill'), hpLag: $('hp-lag'), hpNum: $('hp-num'),
+      bow: $('slot-bow'), bowFill: $('bow-fill'), bowTier: $('bow-tier'),
+      roll: $('slot-roll'), rollCd: $('roll-cd'), rollNum: $('roll-num'),
+      reticle: $('reticle'), retDraw: $('ret-draw'), retRoll: $('ret-roll'),
+      focus: $('focus'), focusMult: $('focus-mult'), focusFill: $('focus-fill'), focusPips: [...document.querySelectorAll('#focus .pips i')],
+      banner: $('banner'), lowhp: $('lowhp'), floaters: $('floaters'), help: $('help'), pause: $('pause'),
     };
-    this.arcLen = this.el.drawArc.getTotalLength();
-    this.el.drawArc.style.strokeDasharray = `${this.arcLen}`;
+    this.ringLen = 2 * Math.PI * 20;
+    this.el.retDraw.style.strokeDasharray = `${this.ringLen}`;
     this.map = $('minimap').getContext('2d');
     this.hpLag = 1;
     this.bannerT = 0;
     this.floaters = [];
-    this.best = +(localStorage.getItem('archer-best') || 0);
-    this.el.best.textContent = this.best ? `Best ${this.best}` : '';
+    this.best = +(store.get('archer-best') || 0);
+    this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
     this.lastScore = -1;
     this.v = new THREE.Vector3();
-    this.colors = { slime: P.slime, purple: P.slime2, golem: P.rock, spitter: P.spitter };
-    this.helpT = 12;
+    this.colors = { small: P.slime, purple: P.slime2, golem: P.rock, spitter: P.spitter };
+    this.helpT = 15;
+    this.fpsAcc = 0;
+    this.fpsN = 0;
+    this.mouse = { x: innerWidth / 2, y: innerHeight / 2 };
+    addEventListener('pointermove', (e) => {
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+    });
   }
 
   banner(html, time = 1.9) {
@@ -114,70 +155,120 @@ export class Hud {
     this.bannerT = time;
   }
 
-  // World-space damage number.
+  setPaused(p) {
+    this.el.pause.classList.toggle('hidden', !p);
+  }
+
+  // Back to a fresh run without rebuilding the HUD.
+  reset() {
+    for (const f of this.floaters) f.d.remove();
+    this.floaters.length = 0;
+    this.hpLag = 1;
+    this.lastScore = -1;
+    this.bannerT = 0;
+    this.el.banner.classList.remove('show');
+    this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
+    this.setPaused(false);
+  }
+
   floater(pos, text, kind = '') {
     const d = document.createElement('div');
     d.className = 'floater ' + kind;
     d.textContent = text;
     this.el.floaters.appendChild(d);
-    this.floaters.push({ d, p: pos.clone(), age: 0, dx: (Math.random() - 0.5) * 30 });
+    this.floaters.push({ d, p: pos.clone(), age: 0, dx: (Math.random() - 0.5) * 24 });
+  }
+
+  frame(realDt) {
+    this.fpsAcc += realDt;
+    this.fpsN++;
+    if (this.fpsAcc >= 0.5) {
+      const fps = this.fpsN / this.fpsAcc;
+      this.el.fps.textContent = `${Math.round(fps)} FPS · ${((this.fpsAcc / this.fpsN) * 1000).toFixed(1)} ms`;
+      this.fpsAcc = 0;
+      this.fpsN = 0;
+    }
   }
 
   update(dt, g) {
     const { player, state, enemies, colliders, camera, tune, drawTier } = g;
+    const el = this.el;
+
     // Trial.
+    el.time.textContent = fmtTime(state.runTime);
+    el.wave.textContent = state.wave || '0';
     if (state.phase === 'fight') {
       const total = state.waveTotal || 1;
-      const left = enemies.length + state.toSpawn;
-      this.el.fill.style.width = `${((total - left) / total) * 100}%`;
-      this.el.sub.textContent = left === 1 ? '1 creature remains' : `${left} creatures remain`;
-    } else if (state.wave > 0 || state.phaseT > 0) {
-      this.el.fill.style.width = state.wave ? '100%' : '0%';
-      this.el.sub.textContent = state.over ? 'The trial has ended' : `Next wave in ${Math.ceil(Math.max(0, state.phaseT))}`;
+      const left = enemies.filter((e) => !(e.dying >= 0)).length + state.toSpawn;
+      el.fill.style.width = `${((total - left) / total) * 100}%`;
+      el.sub.textContent = `${left} remaining`;
+    } else {
+      el.fill.style.width = state.wave ? '100%' : '0%';
+      el.sub.textContent = state.over ? 'Trial ended' : state.warmup ? 'Warm-up' : `Next in ${Math.max(0, state.phaseT).toFixed(1)}s`;
     }
-    this.el.wave.textContent = state.wave ? `Wave ${state.wave}` : 'Prepare';
 
+    // Stats.
     if (state.score !== this.lastScore) {
-      this.el.score.textContent = state.score.toLocaleString();
+      el.score.textContent = state.score.toLocaleString();
       if (this.lastScore >= 0) {
-        this.el.score.classList.remove('bump');
-        void this.el.score.offsetWidth;
-        this.el.score.classList.add('bump');
+        el.score.classList.remove('bump');
+        void el.score.offsetWidth;
+        el.score.classList.add('bump');
       }
       this.lastScore = state.score;
     }
+    el.kills.textContent = state.kills;
+    el.acc.textContent = state.shots ? `${Math.round((state.hits / state.shots) * 100)}%` : '0%';
 
     // Health.
     const hp = player.hp / tune.maxHp;
     this.hpLag += (hp - this.hpLag) * Math.min(1, dt * (this.hpLag > hp ? 2.5 : 20));
-    this.el.hpFill.style.width = `${hp * 100}%`;
-    this.el.hpLag.style.width = `${this.hpLag * 100}%`;
-    this.el.hpNum.textContent = Math.ceil(player.hp);
-    this.el.hpFill.classList.toggle('low', hp <= 0.3);
-    this.el.lowhp.style.opacity = hp <= 0.3 && !state.over ? 0.55 + Math.sin(state.time * 5) * 0.25 : 0;
+    el.hpFill.style.width = `${hp * 100}%`;
+    el.hpLag.style.width = `${this.hpLag * 100}%`;
+    el.hpNum.textContent = Math.ceil(player.hp);
+    el.hpFill.classList.toggle('low', hp <= 0.3);
+    el.lowhp.style.opacity = hp <= 0.3 && !state.over ? 0.5 + Math.sin(state.time * 5) * 0.2 : 0;
 
-    // Dash.
-    const cd = player.dashCd / tune.dashCooldown;
-    this.el.dashRing.style.setProperty('--p', `${(1 - cd) * 360}deg`);
-    this.el.dash.classList.toggle('ready', cd <= 0);
-
-    // Draw meter.
-    const dr = player.draw;
-    this.el.drawArc.style.strokeDashoffset = `${this.arcLen * (1 - dr)}`;
-    this.el.drawmeter.classList.toggle('active', player.drawing);
-    this.el.drawmeter.classList.toggle('full', dr >= 1);
+    // Abilities.
+    const dr = player.drawing ? player.draw : 0;
     const tier = player.drawing ? drawTier(dr) : 0;
-    this.el.tiers.forEach((t, i) => t.classList.toggle('on', tier > i));
-    this.el.drawLabel.textContent = !player.drawing ? 'Hold to draw' : dr >= 1 ? 'Full draw: piercing' : `${Math.round(dr * 100)}%`;
+    el.bowFill.style.height = `${dr * 100}%`;
+    el.bow.classList.toggle('active', player.drawing);
+    el.bow.classList.toggle('full', dr >= 1);
+    el.bowTier.textContent = tier ? ['', 'I', 'II', 'III'][tier] : '';
+    const cdLeft = player.dashCd;
+    const cd = cdLeft / tune.rollCooldown;
+    el.rollCd.style.setProperty('--p', `${cd * 360}deg`);
+    el.roll.classList.toggle('ready', cd <= 0);
+    el.rollNum.textContent = cdLeft > 0 ? cdLeft.toFixed(1) : '';
 
-    // Banner.
+    // Reticle.
+    el.reticle.style.transform = `translate(${this.mouse.x}px, ${this.mouse.y}px)`;
+    el.retDraw.style.strokeDashoffset = `${this.ringLen * (1 - dr)}`;
+    el.reticle.classList.toggle('drawing', player.drawing);
+    el.reticle.classList.toggle('full', dr >= 1);
+    const perfect = player.drawing && g.perfect();
+    el.reticle.classList.toggle('perfect', perfect);
+    el.reticle.classList.toggle('sway', player.drawing && dr >= 1 && !perfect);
+    el.bow.classList.toggle('perfect', perfect);
+
+    // Focus streak.
+    const mults = [1, 1.25, 1.5, 2, 2.5, 3];
+    el.focusMult.textContent = `x${mults[state.focus]}`;
+    el.focus.classList.toggle('on', state.focus > 0);
+    el.focusPips.forEach((p, i) => p.classList.toggle('on', i < state.focus));
+    el.focusFill.style.width = `${(state.focus ? state.focusT / 4 : 0) * 100}%`;
+    el.retRoll.classList.toggle('ready', cd <= 0);
+    el.reticle.classList.toggle('hidden', state.over || state.paused);
+
+    // Banner and hints.
     if (this.bannerT > 0) {
       this.bannerT -= dt;
-      if (this.bannerT <= 0) this.el.banner.classList.remove('show');
+      if (this.bannerT <= 0) el.banner.classList.remove('show');
     }
     if (this.helpT > 0) {
       this.helpT -= dt;
-      if (this.helpT <= 0) this.el.help.classList.add('fade');
+      if (this.helpT <= 0) el.help.classList.add('fade');
     }
 
     // Floaters.
@@ -186,17 +277,17 @@ export class Hud {
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       f.age += dt;
-      if (f.age > 0.9) {
+      if (f.age > 0.75) {
         f.d.remove();
         this.floaters.splice(i, 1);
         continue;
       }
       this.v.copy(f.p).project(camera);
       const x = (this.v.x * 0.5 + 0.5) * w + f.dx * f.age;
-      const y = (-this.v.y * 0.5 + 0.5) * h - 40 * f.age - 20;
-      const s = f.age < 0.12 ? 0.6 + (f.age / 0.12) * 0.7 : 1.3 - Math.min(0.3, (f.age - 0.12) * 1.2);
+      const y = (-this.v.y * 0.5 + 0.5) * h - 46 * f.age - 14;
+      const s = f.age < 0.08 ? 0.7 + (f.age / 0.08) * 0.5 : 1.2 - Math.min(0.2, (f.age - 0.08) * 1.5);
       f.d.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${s})`;
-      f.d.style.opacity = f.age > 0.6 ? 1 - (f.age - 0.6) / 0.3 : 1;
+      f.d.style.opacity = f.age > 0.5 ? 1 - (f.age - 0.5) / 0.25 : 1;
     }
 
     this.drawMap(player, enemies, colliders, g.thorns);
@@ -204,32 +295,37 @@ export class Hud {
 
   drawMap(player, enemies, colliders, thorns) {
     const c = this.map;
-    const W = 300;
-    const R = 132;
+    const W = 320;
+    const R = 150;
     const k = R / (GLADE_R + 1);
     c.clearRect(0, 0, W, W);
     c.save();
     c.translate(W / 2, W / 2);
-    // Rotate so screen-up on the map matches screen-up in the game (camera yaw 45 deg).
-    c.rotate(Math.PI / 4);
-    c.beginPath();
-    c.arc(0, 0, R, 0, Math.PI * 2);
-    c.fillStyle = 'rgba(36, 60, 38, 0.9)';
-    c.fill();
+    c.rotate(Math.PI / 4); // match the camera's 45 degree yaw so up is up
+    c.fillStyle = 'rgba(10, 16, 12, 0.85)';
+    c.fillRect(-W, -W, W * 2, W * 2);
     c.beginPath();
     c.arc(0, 0, GLADE_R * k, 0, Math.PI * 2);
-    c.fillStyle = this.S.palette.grass;
-    c.globalAlpha = 0.55;
+    c.fillStyle = 'rgba(120, 201, 92, 0.22)';
     c.fill();
-    c.globalAlpha = 1;
-    c.fillStyle = 'rgba(30, 27, 46, 0.55)';
+    c.lineWidth = 2;
+    c.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    c.stroke();
+    // 8 m spacing ring around the archer.
+    c.beginPath();
+    c.arc(player.pos.x * k, player.pos.z * k, 8 * k, 0, Math.PI * 2);
+    c.setLineDash([6, 8]);
+    c.strokeStyle = 'rgba(191, 248, 255, 0.25)';
+    c.stroke();
+    c.setLineDash([]);
+    c.fillStyle = 'rgba(255, 255, 255, 0.16)';
     for (const o of colliders) {
       c.beginPath();
       c.arc(o.x * k, o.z * k, Math.max(4, o.r * k), 0, Math.PI * 2);
       c.fill();
     }
     for (const e of enemies) {
-      const big = e.typeId === 'golem';
+      if (e.dying >= 0) continue;
       c.beginPath();
       if (e.typeId === 'spitter') {
         const s = 8;
@@ -239,34 +335,33 @@ export class Hud {
         c.lineTo(e.pos.x * k - s, e.pos.z * k);
         c.closePath();
       } else {
-        c.arc(e.pos.x * k, e.pos.z * k, big ? 10 : 6, 0, Math.PI * 2);
+        c.arc(e.pos.x * k, e.pos.z * k, e.typeId === 'golem' ? 10 : 6, 0, Math.PI * 2);
       }
-      c.fillStyle = this.colors[e.typeId] || this.colors.slime;
+      c.fillStyle = this.colors[e.typeId] || this.colors.small;
       c.fill();
-      c.lineWidth = 2.5;
-      c.strokeStyle = '#1e1b2e';
+      c.lineWidth = 2;
+      c.strokeStyle = '#0b0d12';
       c.stroke();
     }
-    c.fillStyle = '#ff7a59';
+    c.fillStyle = this.S.palette.danger;
     for (const t of thorns) {
       c.beginPath();
-      c.arc(t.pos.x * k, t.pos.z * k, 3.5, 0, Math.PI * 2);
+      c.arc(t.pos.x * k, t.pos.z * k, 4, 0, Math.PI * 2);
       c.fill();
     }
-    // Player arrow.
     c.save();
     c.translate(player.pos.x * k, player.pos.z * k);
-    c.rotate(-player.yaw + Math.PI);
+    c.rotate(Math.PI - player.yaw);
     c.beginPath();
-    c.moveTo(0, -13);
-    c.lineTo(9, 9);
-    c.lineTo(0, 4);
-    c.lineTo(-9, 9);
+    c.moveTo(0, -12);
+    c.lineTo(8, 8);
+    c.lineTo(0, 3);
+    c.lineTo(-8, 8);
     c.closePath();
-    c.fillStyle = '#fff8ec';
+    c.fillStyle = this.S.palette.playerFx;
     c.fill();
-    c.lineWidth = 3;
-    c.strokeStyle = '#1e1b2e';
+    c.lineWidth = 2;
+    c.strokeStyle = '#0b0d12';
     c.stroke();
     c.restore();
     c.restore();
@@ -275,7 +370,7 @@ export class Hud {
   saveBest(score) {
     if (score > this.best) {
       this.best = score;
-      localStorage.setItem('archer-best', String(score));
+      store.set('archer-best', String(score));
       return true;
     }
     return false;

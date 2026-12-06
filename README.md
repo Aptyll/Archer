@@ -8,7 +8,10 @@ You are an exiled hunter facing the forest's trial in a round glade: survive the
 - **WASD**: move (screen-relative)
 - **Mouse**: aim
 - **Hold left click**: draw the bow. Longer draw means more speed, range and damage. A full draw pierces.
-- **Space** (or Shift): dash. One charge, short cooldown, brief invulnerability. A bow draw keeps charging through a dash.
+- **Space**: dodge roll. One charge, short cooldown, invulnerable for most of the roll. Rolling cancels a bow draw.
+- **Shift** (hold): slide. Keeps your momentum, including the speed out of a roll, and lets you draw and shoot at full speed. No invulnerability. Space rolls out of a slide.
+- **Esc**: pause (shows all keybinds)
+- **H**: show hitboxes
 - **1 / 2 / 3**: switch art style (low-poly, toon with outlines, soft pastel)
 - **`** (backquote): open the tuning panel for movement, bow, dash and camera values
 - **R**: restart after the trial ends
@@ -31,9 +34,9 @@ Pushing to `main` deploys to GitHub Pages through `.github/workflows/pages.yml`.
 | `src/styles.js` | The three art styles: palettes, materials, lighting, post settings |
 | `src/post.js` | Screen-space ink outlines, grade, vignette, tone mapping |
 | `src/world.js` | Forest glade, cover pieces, grass, mushrooms, fireflies |
-| `src/archer.js` | Hooded ranger model, bow, flowing cape |
+| `src/archer.js` | Hooded ranger model and animation: walk, aim pose, release, roll, hurt, death, cape |
 | `src/enemies.js`, `src/slime.js` | Slimes, mossy golem, thorn spitter |
-| `src/fx.js` | Particles, draw indicator, arrows, floating HP bars, dash afterimages |
+| `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
 | `src/hud.js`, `src/style.css` | Screen HUD |
 
 ## Tools
