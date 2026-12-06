@@ -4,6 +4,7 @@ import { Post } from './post.js';
 import { buildWorld, PLAY_R } from './world.js';
 import { createArcher } from './archer.js';
 import { createEnemy, makeThornMesh, ENEMY_TYPES } from './enemies.js';
+import { GuardianBar } from './guardians.js';
 import { Hud, fmtTime } from './hud.js';
 import { Sound } from './audio.js';
 const sfx = new Sound();
@@ -375,6 +376,7 @@ function restart() {
   state.runId++;
   for (const e of enemies) {
     e.bar.dispose(scene);
+    e.dispose?.();
     scene.remove(e.group);
   }
   enemies.length = 0;
@@ -489,6 +491,7 @@ async function toggleGui() {
 // HUD
 // ---------------------------------------------------------------------------
 const hud = new Hud(S);
+const guardianBar = new GuardianBar(document.getElementById('hud'));
 const banner = (html, t) => hud.banner(html, t);
 const flow = new Flow(
   {
@@ -553,6 +556,7 @@ function spawnEnemy(typeId, x, z) {
   e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
   scene.add(e.group);
   enemies.push(e);
+  if (e.guardian) hud.banner(`${e.guardian.name}<small>${e.guardian.title}</small>`, 2.4);
   fx.burst(tmp.set(x, 0.2, z), typeId === 'spitter' ? P.leaf : P.dust, 10 + e.r * 8, { speed: 2.5, up: 2.5, size: 0.14, life: 0.6 });
   return e;
 }
@@ -646,6 +650,10 @@ function hitEnemy(e, arrow) {
   }
   let dmg = arrow.dmg;
   let tag = arrow.perfect ? 'perfect' : dmg >= 3 ? 'crit' : '';
+  if (e.weakNow?.()) {
+    dmg *= 2;
+    tag = 'weak';
+  }
   if (e.weakBack && side > 0.45) {
     dmg *= 3;
     tag = 'weak';
@@ -706,6 +714,16 @@ function updateThorns(dt) {
       thorns.splice(i, 1);
     }
   }
+}
+
+// Ground slam at p: shockwave ring, dust, and damage to the archer inside the radius.
+function slamAt(p, radius, damage, by) {
+  sfx.slam();
+  fx.burst(p, P.dust, 26, { speed: 7, up: 2.5, size: 0.2, life: 0.6 });
+  shockwave(p, radius);
+  world.foliage.impulse(p.x, p.z, radius * 1.3);
+  state.shake = Math.max(state.shake, 0.4);
+  if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(damage, p, by);
 }
 
 function golemSlam(e, radius) {
@@ -1174,6 +1192,8 @@ function updatePlayer(dt) {
 const enemyCtx = {
   player, fx, P, spawnThorn, onSlam: golemSlam, colliders: world.colliders, playR: PLAY_R,
   lab: LAB, lungers: { n: 0, max: 2 },
+  slamAt,
+  spawnAdd: (typeId, x, z) => spawnEnemy(typeId, x, z),
   onBoarCharge: () => sfx.roll(),
   onBoarRam: (e) => {
     sfx.slam();
@@ -1190,6 +1210,7 @@ function updateEnemies(dt) {
     const e = enemies[i];
     if (e.dead) {
       e.bar.dispose(scene);
+      e.dispose?.();
       scene.remove(e.group);
       enemies.splice(i, 1);
       continue;
@@ -1495,6 +1516,7 @@ function step(dt) {
   fx.update(dt);
   updateCamera(dt);
   hud.update(dt, hudCtx);
+  guardianBar.update(dt, enemies);
   drawHitboxes();
 }
 
