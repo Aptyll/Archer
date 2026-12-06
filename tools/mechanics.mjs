@@ -482,6 +482,114 @@ function suite() {
     note('Tusk boar checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
   }
 
+  // ---- Movement momentum: run, roll and slide chain without losing speed. ----
+  try {
+    if (!('overspeedDecay' in TUNE) || typeof g.roll !== 'function' || typeof g.slide !== 'function' || !g.camRight) {
+      note('Movement momentum checks skipped', 'this build has no momentum tuning or roll/slide hooks');
+    } else {
+      const dir = { x: g.camRight.x, z: g.camRight.z };
+      const dl = Math.hypot(dir.x, dir.z);
+      dir.x /= dl;
+      dir.z /= dl;
+      // A start point with a long clear lane to the right on screen.
+      let start = null;
+      for (let oz = -8; oz <= 8 && !start; oz += 1) {
+        for (let ox = -8; ox <= 8 && !start; ox += 1) {
+          const sx = ox - dir.x * 10;
+          const sz = oz - dir.z * 10;
+          let ok = true;
+          for (let s = -1; s <= 22 && ok; s += 0.5) {
+            const px = sx + dir.x * s;
+            const pz = sz + dir.z * s;
+            if (Math.hypot(px, pz) > 13) ok = false;
+            for (const c of world.colliders) if (Math.hypot(c.x - px, c.z - pz) < c.r + 1.2) ok = false;
+          }
+          if (ok) start = [sx, sz];
+        }
+      }
+      if (!start) {
+        note('Movement momentum checks skipped', 'no clear 22 m lane found in this glade');
+      } else {
+        const spd = () => Math.hypot(player.vel.x, player.vel.z);
+        const run = () => {
+          reset(start[0], start[1]);
+          keys.add('d');
+          tick(24);
+        };
+        const top = TUNE.topSpeed;
+
+        run();
+        const runSpeed = spd();
+        check('Running reaches top speed within 0.4 s', runSpeed >= top * 0.95, `${round(runSpeed)} m/s after 0.4 s, top speed ${top}`);
+
+        // Roll from a run: never slower than running during the roll or just after it.
+        run();
+        const p0 = { x: player.pos.x, z: player.pos.z };
+        g.roll();
+        let minRoll = 99;
+        let rollTicks = 0;
+        tick();
+        while (player.rollAge >= 0 && rollTicks < 120) {
+          minRoll = Math.min(minRoll, spd());
+          tick();
+          rollTicks++;
+        }
+        const rolled = Math.hypot(player.pos.x - p0.x, player.pos.z - p0.z);
+        let minAfter = 99;
+        for (let i = 0; i < 12; i++) {
+          tick();
+          minAfter = Math.min(minAfter, spd());
+        }
+        check('Roll keeps running speed through and after it (no brake)', minRoll >= top && minAfter >= top * 0.98, `slowest ${round(minRoll)} m/s in the roll, ${round(minAfter)} m/s in the 0.2 s after, covered ${round(rolled)} m`);
+
+        // Roll into slide: holding Shift as the roll ends carries the roll's exit speed.
+        run();
+        g.roll();
+        tick();
+        keys.add('shift');
+        for (let i = 0; i < 120 && player.rollAge >= 0; i++) tick();
+        tick();
+        const slideIn = spd();
+        const slidingNow = player.slideT >= 0;
+        tick(30);
+        const slideHalf = spd();
+        check('Roll into slide keeps the roll speed', slidingNow && slideIn >= TUNE.rollExitSpeed * 0.95 && slideHalf >= top, `sliding=${slidingNow}, ${round(slideIn)} m/s entering the slide, ${round(slideHalf)} m/s 0.5 s later (run ${top})`);
+
+        // Slide into roll: the roll leaves at least rollCarry of the slide speed.
+        const beforeRoll = spd();
+        player.dashCd = 0;
+        g.roll();
+        tick();
+        let exitSpeed = 0;
+        for (let i = 0; i < 120 && player.rollAge >= 0; i++) {
+          exitSpeed = spd();
+          tick();
+        }
+        check('Slide into roll keeps the slide speed', exitSpeed >= Math.min(TUNE.slideMaxSpeed, Math.max(TUNE.rollExitSpeed, beforeRoll * TUNE.rollCarry)) * 0.95, `${round(beforeRoll)} m/s sliding, roll exits at ${round(exitSpeed)} m/s`);
+
+        // Momentum bleeds off instead of snapping back to run speed.
+        keys.delete('shift');
+        tick();
+        let fastFor = 0;
+        let settledAt = -1;
+        for (let i = 0; i < 180; i++) {
+          tick();
+          if (spd() > top * 1.05) fastFor++;
+          else if (settledAt < 0) settledAt = i;
+        }
+        check('Extra speed bleeds off smoothly, then settles at run speed', fastFor * DT >= 0.2 && settledAt >= 0 && Math.abs(spd() - top) < 0.3, `stayed above run speed for ${round(fastFor * DT)} s, now ${round(spd())} m/s`);
+
+        // Control stays tight: letting go stops the ranger quickly.
+        run();
+        keys.delete('d');
+        tick(12);
+        check('Letting go of the keys stops within 0.2 s', spd() < 0.5, `${round(spd())} m/s 0.2 s after letting go`);
+      }
+    }
+  } catch (err) {
+    note('Movement momentum checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+  }
+
   reset();
   return { results };
 }
