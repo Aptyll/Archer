@@ -474,6 +474,8 @@ function pickType(wave) {
   const r = Math.random();
   const spitters = enemies.filter((e) => e.typeId === 'spitter').length;
   if (wave >= 3 && r < 0.1 + wave * 0.012) return 'golem';
+  if (wave >= 3 && r < 0.2) return enemies.filter((e) => e.typeId === 'boar').length < 2 ? 'boar' : 'small';
+  if (wave >= 4 && r < 0.28) return 'beetle';
   if (wave >= 2 && spitters < Math.min(3, 1 + Math.floor(wave / 3)) && r < 0.32) return 'spitter';
   if (wave >= 2 && r < 0.55) return 'purple';
   return 'small';
@@ -546,6 +548,7 @@ function hitEnemy(e, arrow) {
   }
   if (e.shelled && side < -0.3 && !arrow.perfect) {
     e.blockT = 1;
+    sfx.hit('block');
     hud.floater(at, 'Blocked', 'block');
     fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
     return 'deflect';
@@ -1007,7 +1010,16 @@ function updatePlayer(dt) {
   indicator.update(dt, state.time, player.pos, player.yaw, player.drawing ? swayedAim() : aimDir, player.draw, ARROW.range(Math.max(player.draw, TUNE.minDraw)), player.drawing);
 }
 
-const enemyCtx = { player, fx, P, spawnThorn, onSlam: golemSlam };
+const enemyCtx = {
+  player, fx, P, spawnThorn, onSlam: golemSlam, colliders: world.colliders, playR: PLAY_R,
+  onBoarCharge: () => sfx.roll(),
+  onBoarRam: (e) => {
+    sfx.slam();
+    state.shake = Math.max(state.shake, 0.25);
+    hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), 'Stunned', 'weak');
+    fx.burst(tmp.set(e.pos.x, 0.6, e.pos.z), P.dust, 14, { speed: 4, up: 2.5, size: 0.15, life: 0.55 });
+  },
+};
 function updateEnemies(dt) {
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
@@ -1288,6 +1300,7 @@ function step(dt) {
 
 // Test hook: advance the simulation without rendering (used by tools/playtest.mjs).
 if (params.has('test')) {
+  window.__spawn = (typeId, x = 0, z = 6) => spawnEnemy(typeId, x, z).typeId;
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
