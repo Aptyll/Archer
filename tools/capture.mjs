@@ -174,24 +174,6 @@ const scenes = {
     },
     seconds: 1.0,
   },
-  ...Object.fromEntries(['lowpoly', 'toon', 'pastel'].map((style) => [`style-${style}`, {
-    kind: 'png', w: 1200, h: 900, query: 'zoom=1.9&hud=0', style, seconds: 0.3,
-    setup() {
-      __cap.state.phase = 'intermission';
-      __cap.state.phaseT = 1e9;
-      __cap.player.pos.set(0, 0, 0);
-      const at = [['golem', -3.4, 0.2], ['small', 2.6, -2.2], ['purple', 2.4, 2.0], ['spitter', -0.4, 3.4]];
-      at.forEach(([k, x, z]) => __cap.spawn(k, x, z));
-      __cap.step(0.6);
-      // Put everyone back where they were placed after the spawn animation.
-      at.forEach(([, x, z], i) => __cap.enemies[i].pos.set(x, 0, z));
-      __cap.step(0.02);
-      __cap.snapCamera();
-    },
-    script() {
-      return { keys: [], aim: [2.6, -2.2], draw: true };
-    },
-  }])),
 };
 
 // ---------------------------------------------------------------------------
@@ -304,10 +286,3 @@ for (const [name, sc] of Object.entries(scenes)) {
 }
 await browser.close();
 
-// The three art styles side by side.
-const strip = ['lowpoly', 'toon', 'pastel'].map((k) => path.join(out, `style-${k}.png`));
-if (strip.every((f) => fs.existsSync(f))) {
-  execFileSync('ffmpeg', ['-y', '-v', 'error', ...strip.flatMap((f) => ['-i', f]), '-filter_complex', '[0][1][2]hstack=inputs=3,scale=1800:-1:flags=lanczos', '-q:v', '2', path.join(out, 'styles.jpg')]);
-  strip.forEach((f) => fs.rmSync(f));
-  console.log('styles strip done');
-}
