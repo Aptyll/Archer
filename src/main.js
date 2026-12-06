@@ -639,8 +639,23 @@ function hitSide(e, arrow) {
   return d.dot(f);
 }
 
+// Lab (guard and opening): a tough creature that is not open only takes chip damage.
+// Its opening is the moment its tell or its weak side gives you: a boar stunned on
+// cover or skidding, a golem after its slam or from behind, a beetle from behind,
+// a spitter mid-spit or with its hood broken.
+const GUARDED = new Set(['boar', 'beetle', 'golem', 'spitter']);
+function isOpen(e, side) {
+  if (e.stun > 0) return true;
+  if (e.typeId === 'boar') return e.state === 'skid' || !!e.weakNow?.();
+  if (e.typeId === 'golem') return e.recover > 0 || side > 0.45;
+  if (e.typeId === 'beetle') return side >= -0.3;
+  if (e.typeId === 'spitter') return !e.hooded || e.hoodOpen();
+  return true;
+}
+
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
+  const guarded = LAB.guard && GUARDED.has(e.typeId) && !isOpen(e, side);
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
   // Spitter hood: front hits glance off unless it is winding up. A perfect shot breaks it.
   if (e.hooded && side < -0.3 && !e.hoodOpen()) {
@@ -667,7 +682,12 @@ function hitEnemy(e, arrow) {
   }
   let dmg = arrow.dmg;
   let tag = arrow.perfect ? 'perfect' : dmg >= 3 ? 'crit' : '';
-  if (e.weakNow?.()) {
+  if (guarded) {
+    dmg = arrow.perfect ? 2 : 1;
+    tag = 'block';
+    tally('guardHit');
+  } else if (LAB.guard && GUARDED.has(e.typeId)) tally('openHit');
+  if (e.weakNow?.() && !guarded) {
     dmg *= 2;
     tag = 'weak';
   }
