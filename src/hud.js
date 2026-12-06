@@ -45,6 +45,11 @@ export class Hud {
           <div><span class="lbl">Kills</span><b id="kills">0</b></div>
           <div><span class="lbl">Accuracy</span><b id="acc">0%</b></div>
         </div>
+        <div class="panel focus" id="focus">
+          <div class="row"><span class="lbl">Focus</span><b id="focus-mult">x1</b></div>
+          <div class="pips">${'<i></i>'.repeat(5)}</div>
+          <div class="bar thin"><div class="fill" id="focus-fill"></div></div>
+        </div>
         <div class="best" id="best"></div>
       </section>
 
@@ -73,6 +78,7 @@ export class Hud {
         <svg viewBox="-32 -32 64 64">
           <circle class="track" r="20"/>
           <circle class="draw" id="ret-draw" r="20" transform="rotate(-90)"/>
+          <circle class="sweet" r="24.5" />
           <path class="tick" d="M0 -26v5M0 21v5M-26 0h5M21 0h5"/>
           <path class="cross" d="M-7 0h4M3 0h4M0 -7v4M0 3v4"/>
           <circle class="dot" r="1.4"/>
@@ -116,6 +122,7 @@ export class Hud {
       bow: $('slot-bow'), bowFill: $('bow-fill'), bowTier: $('bow-tier'),
       roll: $('slot-roll'), rollCd: $('roll-cd'), rollNum: $('roll-num'),
       reticle: $('reticle'), retDraw: $('ret-draw'), retRoll: $('ret-roll'),
+      focus: $('focus'), focusMult: $('focus-mult'), focusFill: $('focus-fill'), focusPips: [...document.querySelectorAll('#focus .pips i')],
       banner: $('banner'), lowhp: $('lowhp'), floaters: $('floaters'), help: $('help'), pause: $('pause'),
     };
     this.ringLen = 2 * Math.PI * 20;
@@ -225,6 +232,17 @@ export class Hud {
     el.retDraw.style.strokeDashoffset = `${this.ringLen * (1 - dr)}`;
     el.reticle.classList.toggle('drawing', player.drawing);
     el.reticle.classList.toggle('full', dr >= 1);
+    const perfect = player.drawing && g.perfect();
+    el.reticle.classList.toggle('perfect', perfect);
+    el.reticle.classList.toggle('sway', player.drawing && dr >= 1 && !perfect);
+    el.bow.classList.toggle('perfect', perfect);
+
+    // Focus streak.
+    const mults = [1, 1.25, 1.5, 2, 2.5, 3];
+    el.focusMult.textContent = `x${mults[state.focus]}`;
+    el.focus.classList.toggle('on', state.focus > 0);
+    el.focusPips.forEach((p, i) => p.classList.toggle('on', i < state.focus));
+    el.focusFill.style.width = `${(state.focus ? state.focusT / 4 : 0) * 100}%`;
     el.retRoll.classList.toggle('ready', cd <= 0);
     el.reticle.classList.toggle('hidden', state.over || state.paused);
 
