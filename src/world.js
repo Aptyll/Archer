@@ -4,7 +4,7 @@ import { segFor } from './styles.js';
 import { hash3 } from './rng.js';
 import { createFoliage } from './foliage/index.js';
 import { applyCutaway } from './foliage/cutaway.js';
-import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle } from './trees.js';
+import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCrown } from './trees.js';
 
 export const GLADE_R = 17;
 export const PLAY_R = GLADE_R - 1.4;
@@ -222,10 +222,7 @@ export function buildWorld(scene, S, M, rng) {
     props.push({ x, z, r: 0.42 * sc + 0.1, kind: 'tree', tree: kind, scale: sc });
     mushCluster(x + 0.9, z + 0.4, 2);
     const ph = rng() * 10;
-    animated.push((t) => {
-      crown.rotation.z = Math.sin(t * 1.1 + ph) * 0.035;
-      crown.rotation.x = Math.cos(t * 0.9 + ph) * 0.025;
-    });
+    animated.push((t) => swayCrown(crown, x, z, ph, t));
   });
 
   tryPlace(5, 13, 3.6, 3, (x, z) => {
@@ -281,9 +278,9 @@ export function buildWorld(scene, S, M, rng) {
   // Cover-tree crowns cut away wherever they would hide a character.
   for (const c of canopies) {
     applyCutaway(c, foliage.uniforms);
-    addRustle(c, foliage.uniforms);
+    addRustle(c);
   }
-  const ringTrees = ring.build(root, foliage.uniforms);
+  const ringTrees = ring.build(root);
   animated.push(ringTrees.update);
 
   // ---- Fireflies --------------------------------------------------------------

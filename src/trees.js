@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, hash3 } from './rng.js';
+import { WIND, WIND_GLSL, bindWind, windAt } from './wind.js';
 
 // Trees: three species built from tapered tubes (trunk, roots, branches) and
 // lumpy leaf clumps, all colored per vertex so a whole tree is one material.
@@ -404,26 +405,37 @@ export function makeCoverTree(S, species, scale, x, z) {
   return { g, crown };
 }
 
-// Leaf rustle for cover crowns: a small travelling ripple, stronger away from
-// the pivot. Wraps whatever shader patch the material already has (the cutaway).
+// Cover-tree crown sway: the whole crown leans downwind from its pivot, by the
+// shared wind field at the tree's base, plus a slow wobble of its own.
+export function swayCrown(crown, x, z, ph, t) {
+  const w = windAt(x, z);
+  const d = WIND.uWindDir.value;
+  const lean = 0.018 * w;
+  crown.rotation.x = lean * d.y + Math.cos(t * 0.9 + ph) * 0.01;
+  crown.rotation.z = -lean * d.x + Math.sin(t * 1.1 + ph) * 0.012;
+}
+
+// Leaf rustle for cover crowns: a small travelling ripple on top of the sway,
+// stronger away from the pivot and in stronger wind. Wraps whatever shader
+// patch the material already has (the cutaway).
 const RUSTLE = /* glsl */ `
 {
   vec3 rwp = (modelMatrix * vec4(transformed, 1.0)).xyz;
   float rk = clamp(length(transformed) / 1.8, 0.0, 1.0);
-  float rs = sin(uTime * 2.1 + rwp.x * 1.7 + rwp.z * 1.3) + 0.5 * sin(uTime * 3.7 + rwp.y * 2.9 + rwp.x * 0.7);
-  transformed += vec3(0.6, 0.22, 0.45) * rs * (0.03 + uGust * 0.04) * rk;
+  float rw = windAt(rwp.xz);
+  float rs = sin(uWindTime * 2.1 + rwp.x * 1.7 + rwp.z * 1.3) + 0.5 * sin(uWindTime * 3.7 + rwp.y * 2.9 + rwp.x * 0.7);
+  transformed += vec3(0.6, 0.22, 0.45) * rs * (0.012 + 0.02 * rw) * rk;
 }`;
-export function addRustle(obj, U) {
+export function addRustle(obj) {
   obj.traverse((o) => {
     if (!o.isMesh || o.material.userData.rustle) return;
     const m = o.material;
     const prev = m.onBeforeCompile;
     m.onBeforeCompile = (sh, r) => {
       prev?.call(m, sh, r);
-      sh.uniforms.uTime = U.uTime;
-      sh.uniforms.uGust = U.uGust;
+      bindWind(sh);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGust;')
+        .replace('#include <common>', '#include <common>\n' + WIND_GLSL)
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + RUSTLE);
     };
     const key = m.customProgramCacheKey.bind(m);
@@ -433,7 +445,7 @@ export function addRustle(obj, U) {
 }
 
 // The forest ring: collect placements, then build one InstancedMesh per
-// species variant. update() leans every tree from its base with the grass wind.
+// species variant. update() leans every tree from its base with the shared wind.
 export function createTreeRing(S) {
   const VARIANTS = 3;
   const items = [];
@@ -442,7 +454,7 @@ export function createTreeRing(S) {
       const h = hash3(x, 5.3, z);
       items.push({ species, x, z, scale, rot, v: Math.floor(h[0] * VARIANTS), tint: h[1], ph: h[2] * 6.28 });
     },
-    build(parent, U) {
+    build(parent) {
       const mat = treeMaterial(S);
       const groups = new Map();
       for (const it of items) {
@@ -471,12 +483,10 @@ export function createTreeRing(S) {
         parent.add(mesh);
       }
       const place = (t) => {
-        const wd = U?.uWindDir.value, ws = U?.uWindStr.value ?? 1, gust = U?.uGust.value ?? 0;
-        const wx = wd ? wd.x : 0.8, wz = wd ? wd.y : 0.6;
+        const wx = WIND.uWindDir.value.x, wz = WIND.uWindDir.value.y;
         for (const { mesh, list } of meshes) {
           list.forEach((it, i) => {
-            const band = Math.pow(0.5 + 0.5 * Math.sin((it.x * wx + it.z * wz) * 0.21 - t * 1.6), 5);
-            const lean = (0.006 * ws + band * (0.006 + gust * 0.012) + gust * 0.006) + Math.sin(t * 1.3 + it.ph) * 0.003;
+            const lean = 0.008 * windAt(it.x, it.z) + Math.sin(t * 1.3 + it.ph) * 0.003;
             dummy.position.set(it.x, 0, it.z);
             // Lean along the wind: tilt about the axis perpendicular to it.
             dummy.rotation.set(lean * wz, it.rot, -lean * wx);
