@@ -217,6 +217,25 @@ kbd {
 
 #gameover .by { margin: -6px 0 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
 
+/* ---- Trial: wave pips and the tier picker on the end card and pause menu ---- */
+.trial .wave small { font-size: 13px; font-weight: 600; color: var(--muted); }
+#gameover.won .eyebrow { color: var(--player); }
+#gameover.won .card { border-color: rgba(191, 248, 255, 0.5); box-shadow: 0 0 40px rgba(191, 248, 255, 0.12); }
+.wavepips { display: flex; gap: 4px; margin: 0 0 12px; }
+.wavepips i { flex: 1; height: 6px; border-radius: 1px; background: rgba(255, 255, 255, 0.14); }
+.wavepips i.guardian { height: 10px; margin-top: -2px; }
+.wavepips i.done { background: var(--player); }
+.wavepips i.fell { background: var(--danger); }
+.tier { margin: 0 0 12px; padding: 9px 10px 8px; border: 1px solid var(--edge); border-radius: 3px; background: rgba(255, 255, 255, 0.03); }
+.menu .tier { margin: 6px 0 4px; }
+.tier .keys kbd { margin: 0 0 0 4px; }
+.tier .pick { display: flex; align-items: baseline; gap: 8px; margin-top: 3px; }
+.tier .pick b { font-size: 19px; font-weight: 700; }
+.tier .pick span { font-size: 14px; font-weight: 600; color: var(--gold); }
+.tier .pick i { margin-left: auto; font-style: normal; font-size: 11px; font-weight: 600; color: var(--muted); }
+.tier .rule { font-size: 13px; color: var(--text); margin-top: 1px; }
+.tier .lock { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--edge); }
+
 /* ---- Developer chrome: hidden for players, F3 toggles it ---- */
 body:not(.dev) .fps, body:not(.dev) #styles { display: none; }
 
