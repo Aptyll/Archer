@@ -196,5 +196,50 @@ kbd {
 .summary tr.hl td:last-child { color: var(--player); }
 #restart { width: 100%; font-size: 14px; padding: 9px 12px; display: flex; justify-content: space-between; }
 
+#gameover .by { margin: -6px 0 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+/* ---- Developer chrome: hidden for players, F3 toggles it ---- */
+body:not(.dev) .fps, body:not(.dev) #styles { display: none; }
+
+/* ---- First-run warm-up and contextual hints ---- */
+#warmup {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  min-width: 420px;
+  padding: 10px 14px 9px;
+  text-align: center;
+  transition: opacity 0.3s, transform 0.3s;
+}
+#warmup.hidden { opacity: 0; transform: translate(-50%, 8px); }
+#warmup.tick { animation: tick 0.35s ease-out; }
+@keyframes tick { 0% { border-color: var(--player); box-shadow: 0 0 18px rgba(191, 248, 255, 0.45); } 100% { border-color: var(--edge); } }
+#warmup .pips { display: flex; gap: 5px; }
+#warmup .pips i { width: 16px; height: 4px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); }
+#warmup .pips i.now { background: #fff; }
+#warmup .pips i.done { background: var(--player); }
+#warmup .step { margin: 8px 0 7px; font-size: 19px; font-weight: 600; }
+#warmup .step kbd, #hint kbd { font-size: 13px; padding: 3px 6px 2px; margin: 0 5px 0 0; }
+#warmup .step kbd + kbd { margin-left: -2px; }
+#warmup .skip { font-size: 11px; font-weight: 600; color: var(--muted); }
+#warmup .skip kbd { margin: 0 6px 0 0; }
+#hint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 5px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid var(--edge-hi);
+  border-radius: 3px;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+#hint.show { opacity: 1; }
+
+body.shot #warmup, body.shot #hint { display: none; }
 body.shot #styles, body.shot #help, body.shot #gameover, body.shot #reticle, body.shot .fps { display: none; }
 body.nohud #hud { display: none; }

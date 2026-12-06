@@ -103,6 +103,7 @@ export class Hud {
             <tr><td>Dodge roll</td><td><kbd>Space</kbd> <kbd>Shift</kbd></td></tr>
             <tr><td>Show hitboxes</td><td><kbd>H</kbd></td></tr>
             <tr><td>Tuning panel</td><td><kbd>\`</kbd></td></tr>
+            <tr><td>Developer overlay</td><td><kbd>F3</kbd></td></tr>
             <tr><td>Art style</td><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td></tr>
           </table>
         </div>
@@ -149,6 +150,18 @@ export class Hud {
     this.el.pause.classList.toggle('hidden', !p);
   }
 
+  // Back to a fresh run without rebuilding the HUD.
+  reset() {
+    for (const f of this.floaters) f.d.remove();
+    this.floaters.length = 0;
+    this.hpLag = 1;
+    this.lastScore = -1;
+    this.bannerT = 0;
+    this.el.banner.classList.remove('show');
+    this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
+    this.setPaused(false);
+  }
+
   floater(pos, text, kind = '') {
     const d = document.createElement('div');
     d.className = 'floater ' + kind;
@@ -182,7 +195,7 @@ export class Hud {
       el.sub.textContent = `${left} remaining`;
     } else {
       el.fill.style.width = state.wave ? '100%' : '0%';
-      el.sub.textContent = state.over ? 'Trial ended' : `Next in ${Math.max(0, state.phaseT).toFixed(1)}s`;
+      el.sub.textContent = state.over ? 'Trial ended' : state.warmup ? 'Warm-up' : `Next in ${Math.max(0, state.phaseT).toFixed(1)}s`;
     }
 
     // Stats.
