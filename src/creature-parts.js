@@ -70,21 +70,13 @@ function merge(parts) {
   return out;
 }
 
-// Rotation that turns +Z onto a direction, for features set on a curved surface.
-function facing(dir) {
-  _q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.clone().normalize());
-  _e.setFromQuaternion(_q, 'XYZ');
-  return [_e.x, _e.y, _e.z];
-}
-
 // ---------------------------------------------------------------------------
 // Materials
 // ---------------------------------------------------------------------------
 // The style's own material with vertex colors and a white hit flash channel.
-// jelly: a translucent looking edge and a hard cel highlight (slimes).
 // rim: a cool sky rim on the upper silhouette so the shape separates from grass.
-function addShade(mat, { jelly = 0, rim = 0 }) {
-  if (!jelly && !rim) return;
+function addShade(mat, { rim = 0 }) {
+  if (!rim) return;
   mat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
@@ -93,28 +85,12 @@ function addShade(mat, { jelly = 0, rim = 0 }) {
         vec3 cn = normalize(normal);
         float fres = 1.0 - clamp(cn.z, 0.0, 1.0);
         float up = clamp(cn.y * 1.3 + 0.35, 0.0, 1.0);
-        ${
-          rim
-            ? `outgoingLight += (diffuseColor.rgb * 0.5 + vec3(0.36, 0.44, 0.46)) * smoothstep(0.58, 0.68, fres) * up * ${rim.toFixed(3)};`
-            : ''
-        }
-        ${
-          jelly
-            ? `
-        // Light gathers in the thin edge of a blob of jelly.
-        float edge = smoothstep(0.5, 0.62, fres) * clamp(cn.y * 1.1 + 0.6, 0.0, 1.0);
-        outgoingLight += (diffuseColor.rgb * 0.75 + vec3(0.1)) * edge * ${jelly.toFixed(3)};
-        // Hard cel highlight: one bean and one dot, fixed to the key light.
-        float bean = smoothstep(0.962, 0.972, dot(cn, normalize(vec3(-0.42, 0.66, 0.62))));
-        float dotH = smoothstep(0.990, 0.995, dot(cn, normalize(vec3(-0.12, 0.42, 0.9))));
-        outgoingLight = mix(outgoingLight, vec3(1.0), max(bean, dotH) * 0.92);`
-            : ''
-        }
+        outgoingLight += (diffuseColor.rgb * 0.5 + vec3(0.36, 0.44, 0.46)) * smoothstep(0.58, 0.68, fres) * up * ${rim.toFixed(3)};
       }
       #include <opaque_fragment>`
     );
   };
-  mat.customProgramCacheKey = () => `creature-${jelly}-${rim}`;
+  mat.customProgramCacheKey = () => `creature-rim-${rim}`;
 }
 
 export function creatureMaterial(S, color = '#ffffff', opts = {}) {
@@ -141,186 +117,50 @@ function detailMaterial(S) {
 // ---------------------------------------------------------------------------
 // Slimes
 // ---------------------------------------------------------------------------
-// Shapes are written for a slime of radius 1 standing on y = 0, facing +Z, and
-// scaled by the type's radius. Each type has its own silhouette so the three read
-// apart from above: a curled drop, a crested bruiser, a lumpy heavy.
-const SLIME_LOOKS = {
-  small: {
-    tip: { lift: 0.46, back: 0.72, pinch: 0.7 },
-    eyes: { x: 0.37, y: 0.4, z: 0.84, size: 0.2, tall: 1.35, tilt: 0 },
-    mouth: 'smile',
-  },
-  purple: {
-    crest: [
-      { d: [0, 1, 0.12], len: 0.32, tight: 0.88 },
-      { d: [0, 0.78, -0.62], len: 0.3, tight: 0.93 },
-      { d: [0, 0.22, -0.98], len: 0.26, tight: 0.94 },
-    ],
-    eyes: { x: 0.36, y: 0.4, z: 0.83, size: 0.19, tall: 1.2, tilt: 0, brow: 0.5 },
-    mouth: 'frown',
-  },
-  big: {
-    lumps: [
-      { d: [-0.5, 0.45, -0.75], amp: 0.13, w: 0.5 },
-      { d: [0.62, 0.42, -0.62], amp: 0.11, w: 0.46 },
-      { d: [0.05, 0.1, -1], amp: 0.1, w: 0.5 },
-      { d: [-0.95, 0.05, -0.1], amp: 0.07, w: 0.42 },
-      { d: [0.95, 0.0, 0.05], amp: 0.06, w: 0.4 },
-    ],
-    eyes: { x: 0.36, y: 0.44, z: 0.82, size: 0.155, tall: 1.2, tilt: 0, brow: 0.38 },
-    spots: [[-0.3, 0.8, -0.5, 0.3], [0.45, 0.7, -0.55, 0.24], [0.1, 0.45, -0.9, 0.28], [-0.75, 0.4, -0.5, 0.2], [0.8, 0.35, -0.1, 0.18], [-0.1, 0.95, 0.1, 0.16]],
-    mouth: 'fangs',
-  },
-};
-
-// Surface point of a slime for a unit direction from its center.
-function slimeSurface(look, d, out) {
-  let x = d.x;
-  let y = d.y;
-  let z = d.z;
-  // Sit like a blob of jelly: flat underside, a foot that spreads on the ground.
-  if (y < 0) y *= 0.55;
-  const foot = smooth(-0.1, -0.5, y);
-  const ang = Math.atan2(d.x, d.z);
-  const spread = 1 + foot * (0.035 + 0.03 * Math.sin(ang * 6 + 0.7)) - smooth(0.2, 1, d.y) * 0.07;
-  x *= spread;
-  z *= spread;
-  if (look.tip) {
-    const w = Math.pow(smooth(0.72, 1, d.y), 1.6);
-    x *= 1 - w * look.tip.pinch;
-    z *= 1 - w * look.tip.pinch;
-    y += w * look.tip.lift;
-    z -= w * w * look.tip.back;
-    y -= w * w * w * 0.1; // the very end droops
-  }
-  if (look.crest) {
-    for (const c of look.crest) {
-      const l = Math.hypot(c.d[0], c.d[1], c.d[2]);
-      const dot = (d.x * c.d[0] + d.y * c.d[1] + d.z * c.d[2]) / l;
-      const w = Math.pow(smooth(c.tight || 0.9, 1, dot), 1.5);
-      x += (c.d[0] / l) * w * c.len;
-      y += (c.d[1] / l) * w * c.len + w * 0.06;
-      z += (c.d[2] / l) * w * c.len - w * 0.1;
-    }
-  }
-  if (look.lumps) {
-    for (const b of look.lumps) {
-      const l = Math.hypot(b.d[0], b.d[1], b.d[2]);
-      const dot = (d.x * b.d[0] + d.y * b.d[1] + d.z * b.d[2]) / l;
-      const w = smooth(Math.cos(b.w), 1, dot);
-      x += (b.d[0] / l) * w * b.amp;
-      y += (b.d[1] / l) * w * b.amp;
-      z += (b.d[2] / l) * w * b.amp;
-    }
-  }
-  return out.set(x, y + 0.55, z);
-}
-
+// Noah's call (6 December): slimes stay simple, round and fat. No gloss, no
+// highlight, no sculpted shapes; the three types are the same blob at three
+// sizes and colors with two dot eyes. Only the mesh count changed from the
+// first version: the body is one mesh and the eyes and their shines are one.
 const slimeCache = new Map();
 
-// { body, face, faceMat } for a slime type at radius r. Geometry is shared by
-// every slime of that type; the body material is per slime (it flashes).
+// { body, face, faceMat } for a slime of radius r. Geometry is shared by every
+// slime of that size; the body material is per slime (it flashes).
 export function slimeLook(S, typeId, r) {
-  const key = `${S.id}|${typeId}|${r}`;
+  const key = `${S.id}|${r}`;
   if (slimeCache.has(key)) return slimeCache.get(key);
-  const look = SLIME_LOOKS[typeId] || SLIME_LOOKS.small;
-  const segW = Math.max(10, Math.round(30 * Math.min(1.3, S.detail)));
-  const segH = Math.max(8, Math.round(22 * Math.min(1.3, S.detail)));
+  const seg = (n) => Math.max(3, Math.round(n * S.detail));
 
-  // Body: a welded sphere pushed onto the slime surface, shaded by vertex color
-  // (multipliers of the slime's own color: darker foot, lighter crown).
-  let body = new THREE.SphereGeometry(1, segW, segH);
-  body.deleteAttribute('uv');
-  body.deleteAttribute('normal');
-  body = mergeVertices(body, 1e-4);
+  const body = new THREE.SphereGeometry(r, seg(22), seg(16));
+  // Flatten the underside a bit so it sits like a blob of jelly.
   const pos = body.attributes.position;
-  const d = new THREE.Vector3();
-  const o = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
-    d.fromBufferAttribute(pos, i).normalize();
-    slimeSurface(look, d, o);
-    pos.setXYZ(i, o.x, o.y, o.z);
+    const y = pos.getY(i);
+    if (y < 0) pos.setY(i, y * 0.55);
   }
   body.computeVertexNormals();
-  paint(body, (x, y, z) => {
-    const h = smooth(0.0, 1.45, y);
-    const belly = smooth(0.55, 0.95, (z * 0.9 - Math.abs(x) * 0.25 + (0.75 - Math.abs(y - 0.55)) * 0.4) / 1.1);
-    let k = 0.74 + h * 0.34 + belly * 0.1;
-    if (look.spots) {
-      // Darker blotches on the back, like a toad.
-      const l = Math.hypot(x, y - 0.55, z) || 1;
-      for (const sp of look.spots) {
-        const sl = Math.hypot(sp[0], sp[1], sp[2]);
-        const dot = (x * sp[0] + (y - 0.55) * sp[1] + z * sp[2]) / (l * sl);
-        k *= 1 - 0.2 * smooth(Math.cos(sp[3]), Math.cos(sp[3] * 0.72), dot);
-      }
-    }
-    return [k * (0.93 + h * 0.07), k, k * (1.04 - h * 0.06)];
-  });
+  body.translate(0, r * 0.55, 0);
 
-  // Face: eyes, shines and a mouth laid on the surface, painted, never flashing.
-  const P = S.palette;
-  const dark = rgb(P.eye);
-  const white = [1, 1, 1];
+  const dark = rgb(S.palette.eye);
   const parts = [];
-  const lids = [];
-  const E = look.eyes;
-  const sw = Math.max(8, Math.round(12 * S.detail));
   for (const sx of [-1, 1]) {
-    d.set(sx * E.x, E.y, E.z).normalize();
-    slimeSurface(look, d, o);
-    const rot = facing(d);
-    const eye = new THREE.SphereGeometry(E.size, sw, Math.max(6, sw - 2));
-    place(eye, { s: [1, E.tall, 0.34] });
-    place(eye, { r: [0, 0, -sx * E.tilt] });
-    place(eye, { p: [o.x, o.y, o.z], r: rot });
-    parts.push(paint(eye, dark));
-    const shine = new THREE.SphereGeometry(E.size * 0.34, 8, 6);
-    place(shine, { p: [E.size * 0.3, E.size * E.tall * 0.42, E.size * 0.25], s: [1, 1, 0.4] });
-    place(shine, { p: [o.x, o.y, o.z], r: rot });
-    parts.push(paint(shine, white));
-    if (E.brow) {
-      // A heavy lid of the slime's own jelly: the tougher types glare.
-      const lid = new THREE.SphereGeometry(E.size, sw, 8);
-      place(lid, { p: [0, E.size * E.tall * 0.8, -E.size * 0.12], s: [1.35, 0.58, 0.36] });
-      place(lid, { r: [0, 0, sx * E.brow] });
-      place(lid, { p: [o.x, o.y, o.z], r: rot });
-      lids.push(paint(lid, [0.8, 0.84, 0.9]));
-    }
+    const eye = new THREE.SphereGeometry(r * 0.17, seg(10), seg(8));
+    parts.push(paint(place(eye, { p: [sx * r * 0.34, r * 1.0, r * 0.78], s: [1, 1.35, 0.6] }), dark));
+    const shine = new THREE.SphereGeometry(r * 0.045, 6, 4);
+    parts.push(paint(place(shine, { p: [sx * r * 0.34 + r * 0.05, r * 1.08, r * 0.9] }), [1, 1, 1]));
   }
-  if (lids.length) body = merge([body, ...lids]);
-  body.scale(r, r, r);
-  d.set(0, E.y - 0.25, 1).normalize();
-  slimeSurface(look, d, o);
-  const mrot = facing(d);
-  if (look.mouth === 'smile' || look.mouth === 'frown') {
-    const up = look.mouth === 'smile';
-    const arc = new THREE.TorusGeometry(0.14, 0.03, 5, 10, Math.PI * 0.8);
-    place(arc, { r: [0, 0, up ? Math.PI * 1.1 : Math.PI * 0.1], s: [1, 1, 0.8] });
-    place(arc, { p: [o.x, o.y + (up ? 0.07 : -0.05), o.z + 0.005], r: mrot });
-    parts.push(paint(arc, dark));
-  } else if (look.mouth === 'fangs') {
-    const gape = new THREE.SphereGeometry(0.2, sw, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
-    place(gape, { s: [1.25, 0.9, 0.3] });
-    place(gape, { p: [o.x, o.y + 0.08, o.z + 0.01], r: mrot });
-    parts.push(paint(gape, dark));
-    for (const sx of [-1, 1]) {
-      const fang = new THREE.ConeGeometry(0.045, 0.12, 5);
-      place(fang, { p: [sx * 0.13, -0.045, 0.03], r: [Math.PI, 0, 0] });
-      place(fang, { p: [o.x, o.y + 0.08, o.z + 0.01], r: mrot });
-      parts.push(paint(fang, rgb('#fff6e0')));
-    }
-  }
-  const face = merge(parts);
-  face.scale(r, r, r);
 
-  const out = { body, face, faceMat: detailMaterial(S) };
+  const out = { body, face: merge(parts), faceMat: detailMaterial(S) };
   slimeCache.set(key, out);
   return out;
 }
 
-// The slime's own flashing material: its color with a jelly edge and highlight.
-export const slimeMaterial = (S, color) => creatureMaterial(S, color, { jelly: S.id === 'lowpoly' ? 0.35 : 0.55 });
+// The slime's own flashing material: the style's plain material in its color.
+export function slimeMaterial(S, color) {
+  const m = S.material(color);
+  m.emissive = new THREE.Color(0xffffff);
+  m.emissiveIntensity = 0;
+  return m;
+}
 
 // ---------------------------------------------------------------------------
 // Stone and moss builders (golem)
