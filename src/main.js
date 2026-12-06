@@ -556,6 +556,9 @@ function spawnEnemy(typeId, x, z) {
   typeId = e.typeId;
   if (trial.mods.slimeHop !== 1 && e.type.hop) e.type.hop /= trial.mods.slimeHop;
   e.pos.set(x, 0, z);
+  // Enemies ignore cast shadows: the 3x trees throw long shade across the glade,
+  // and danger has to read at full brightness inside it.
+  e.group.traverse((o) => o.isMesh && (o.receiveShadow = false));
   e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
   scene.add(e.group);
   enemies.push(e);
