@@ -117,6 +117,13 @@ export class Sound {
     this.noiseBurst({ t0: 0.27, freq: 300, q: 1, dur: 0.08, peak: 0.08, type: 'lowpass' });
   }
 
+  slide() {
+    if (!this.ready() || !this.voice('slide', 2, 0.3)) return;
+    // Low grass-and-dirt scrape that fades out.
+    this.noiseBurst({ freq: 900, sweepTo: 380, q: 0.7, dur: 0.42, peak: 0.13, attack: 0.02, type: 'lowpass', rate: this.vary(1) });
+    this.noiseBurst({ freq: this.vary(2400, 0.1), sweepTo: 1200, q: 1.2, dur: 0.3, peak: 0.05, attack: 0.02 });
+  }
+
   rollReady() {
     if (!this.ready() || !this.voice('tick', 1, 0.1)) return;
     // Soft wooden tick.

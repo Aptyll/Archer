@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { segFor } from './styles.js';
 import { createSlime, updateSlime, SLIME_TYPES } from './slime.js';
+import { createBeast, BEAST_TYPES } from './beasts.js';
+import { lungeStep } from './lab.js';
 
 // The forest's trial creatures. Every enemy shares one shape:
 // { group, body, mats, type, r, hp, pos, kb, flash, spawn, dead, barHeight(), update(dt, ctx) }
 
 export const ENEMY_TYPES = {
   ...SLIME_TYPES,
+  ...BEAST_TYPES,
   golem: { r: 0.95, hp: 10, speed: 1.55, color: 'rock', score: 80, kbResist: 4, contact: 20, label: 'Mossy golem' },
   spitter: { r: 0.6, hp: 3, speed: 0, color: 'spitter', score: 40, kbResist: 999, contact: 10, label: 'Thorn spitter' },
 };
@@ -46,6 +49,7 @@ function makeSlime(S, M, typeId) {
   s.hurtbox = () => ({ r: s.r * 0.95, y0: s.body.position.y, y1: s.body.position.y + s.r * 1.15 * s.body.scale.y });
   s.update = (dt, ctx) => {
     s.group.scale.setScalar(1);
+    if (ctx.lab && ctx.lab.lunge && !s.practice && lungeStep(s, dt, ctx)) return;
     const landed = updateSlime(s, dt, ctx.player.pos);
     if (landed) ctx.fx.burst(new THREE.Vector3(s.pos.x, 0.05, s.pos.z), ctx.P.dust, 3, { speed: 1.2 + s.r, up: 0.6, size: 0.08 + s.r * 0.05, life: 0.35 });
   };
@@ -341,6 +345,7 @@ function makeSpitter(S, M) {
 export function createEnemy(S, M, typeId) {
   if (typeId === 'golem') return makeGolem(S, M);
   if (typeId === 'spitter') return makeSpitter(S, M);
+  if (BEAST_TYPES[typeId]) return createBeast(S, M, typeId);
   return makeSlime(S, M, typeId);
 }
 
