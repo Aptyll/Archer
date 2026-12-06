@@ -207,7 +207,7 @@ async function run(name, sc) {
     let s = 20261206;
     Math.random = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
   });
-  await page.goto(`${base}?capture=1&style=${sc.style || 'toon'}&${sc.query}`);
+  await page.goto(`${base}?capture=1&warmup=0&style=${sc.style || 'toon'}&${sc.query}`);
   await page.waitForFunction(() => !!window.__cap);
   // The FPS readout measures the capture loop, not the game, so leave it out of the media.
   await page.addStyleTag({ content: '#fps { display: none !important; }' });

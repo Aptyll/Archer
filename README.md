@@ -50,6 +50,7 @@ Survive the forest's trial and earn your way home.</p>
 - **Space** (or Shift): dodge roll. One charge, short cooldown, invulnerable for most of the roll. Rolling cancels a bow draw.
 - **Esc**: pause (shows all keybinds)
 - **H**: show hitboxes
+- **M**: mute
 - **1 / 2 / 3**: switch art style (low-poly, toon with outlines, soft pastel)
 - **`** (backquote): open the tuning panel for movement, bow, dash and camera values
 - **R**: restart after the trial ends
