@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { segFor } from './styles.js';
 
 // Geometry and material builders for the ranger. Everything is procedural, built
@@ -73,8 +74,21 @@ export function rangerMaterials(S) {
   // Cached by color for plain materials; pass opts to get a private one.
   const mat = (color, opts) => {
     if (opts) return make(color, opts);
-    if (!cache.has(color)) cache.set(color, make(color));
+    if (!cache.has(color)) {
+      const m = make(color);
+      m.userData.plain = true; // only a color: bakeRig may paint it into vertex colors
+      cache.set(color, m);
+    }
     return cache.get(color);
+  };
+  // One white, vertex colored material that stands in for every plain one after a bake.
+  let merged = null;
+  mat.merged = () => {
+    if (!merged) {
+      merged = make('#ffffff');
+      merged.vertexColors = true;
+    }
+    return merged;
   };
   mat.dispose = () => {
     for (const m of all) {
@@ -83,6 +97,94 @@ export function rangerMaterials(S) {
     }
   };
   return mat;
+}
+
+// ---------------------------------------------------------------------------
+// Baking: every mesh costs up to three draw calls a frame (shadow map, color pass,
+// outline normal pass), so a finished rig is collapsed to one mesh per bone and
+// material. `bones` are the objects the animation moves; a mesh that is itself a
+// bone is left alone. Plain colored materials are painted into vertex colors and
+// share mat.merged(). Returns bone -> the meshes baked onto it.
+// ---------------------------------------------------------------------------
+export function bakeRig(root, bones, mat) {
+  root.updateMatrixWorld(true);
+  const boneSet = new Set(bones);
+  boneSet.add(root);
+  const jobs = new Map(); // bone -> Map(key -> { material, noShadow, parts })
+  const used = [];
+  const inv = new THREE.Matrix4();
+  const rel = new THREE.Matrix4();
+  const col = new THREE.Color();
+  const visit = (o, bone) => {
+    const isBone = boneSet.has(o);
+    if (isBone) bone = o;
+    if (o.isMesh && !isBone && o.visible) {
+      const plain = !!o.material.userData.plain;
+      const noShadow = !!o.userData.noShadow;
+      const key = (plain ? 'plain' : o.material.uuid) + (noShadow ? '|n' : '');
+      let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      rel.multiplyMatrices(inv.copy(bone.matrixWorld).invert(), o.matrixWorld);
+      g.applyMatrix4(rel);
+      if (rel.determinant() < 0) {
+        // A mirrored part: put the triangles back to front facing.
+        for (const name of Object.keys(g.attributes)) {
+          const at = g.attributes[name];
+          const n = at.itemSize;
+          for (let i = 0; i + 2 < at.count; i += 3) {
+            for (let k = 0; k < n; k++) {
+              const b = at.array[(i + 1) * n + k];
+              at.array[(i + 1) * n + k] = at.array[(i + 2) * n + k];
+              at.array[(i + 2) * n + k] = b;
+            }
+          }
+        }
+      }
+      const keep = ['position', 'normal'];
+      if (!plain && o.material.map) keep.push('uv');
+      for (const name of Object.keys(g.attributes)) if (!keep.includes(name)) g.deleteAttribute(name);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (plain) {
+        col.copy(o.material.color);
+        const arr = new Float32Array(g.attributes.position.count * 3);
+        for (let i = 0; i < arr.length; i += 3) {
+          arr[i] = col.r;
+          arr[i + 1] = col.g;
+          arr[i + 2] = col.b;
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      }
+      if (!jobs.has(bone)) jobs.set(bone, new Map());
+      const byKey = jobs.get(bone);
+      if (!byKey.has(key)) byKey.set(key, { material: plain ? mat.merged() : o.material, noShadow, parts: [] });
+      byKey.get(key).parts.push(g);
+      used.push(o);
+    }
+    for (const c of o.children) visit(c, bone);
+  };
+  visit(root, root);
+  const old = new Set();
+  for (const o of used) {
+    old.add(o.geometry);
+    o.parent.remove(o);
+  }
+  for (const g of old) g.dispose();
+  const out = new Map();
+  for (const [bone, byKey] of jobs) {
+    const list = [];
+    for (const { material, noShadow, parts } of byKey.values()) {
+      const geo = parts.length > 1 ? mergeGeometries(parts, false) : parts[0];
+      if (parts.length > 1) for (const g of parts) g.dispose();
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = !noShadow;
+      mesh.userData.noShadow = noShadow;
+      mesh.userData.plain = material === mat.merged();
+      bone.add(mesh);
+      list.push(mesh);
+    }
+    out.set(bone, list);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -371,7 +473,7 @@ export function buildBow(S, mat, look) {
     return { top, bot };
   }
   flex(0);
-  return { group: g, flex, braceZ: stringAt.z, radius: spec.r };
+  return { group: g, flex, braceZ: stringAt.z, radius: spec.r, bones: limbs.map((l) => l.limb) };
 }
 
 // ---------------------------------------------------------------------------
