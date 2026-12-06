@@ -9,7 +9,9 @@ import { Sound } from './audio.js';
 const sfx = new Sound();
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
+import { LAB, LAB_TUNE, initLab, toggleLabPanel, packPlan, skewerName, skewerBonus } from './lab.js';
 import { Flow, makeTarget } from './flow.js';
+import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, Records } from './trial.js';
 import { store } from './store.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
@@ -72,6 +74,12 @@ const TUNE = {
   playerR: 0.42, // body size for walls and cover
   playerHurtR: 0.3, // smaller, forgiving hurtbox for damage
 };
+
+// Core-fun lab switches (the L panel, or ?lab=nock,lunge,packs,skewer). Each one
+// is an experiment that can be compared against the current build while playing.
+const LAB_BUILD = import.meta.env && import.meta.env.VITE_LAB === '1';
+initLab(params, LAB_BUILD);
+if (LAB_BUILD || params.has('lab')) toggleLabPanel(true);
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, camera
@@ -207,6 +215,76 @@ const state = {
   shake: 0,
 };
 
+// The trial: ten waves, a ladder of tiers, personal bests per tier (see trial.js).
+// ?tier=N and ?wave=N jump straight to a tier or wave for testing.
+const records = new Records();
+const trial = { tier: 1, next: records.tier, mods: modsFor(1), queue: [], startWave: 0 };
+{
+  const t = parseInt(params.get('tier'), 10);
+  if (t >= 1 && t <= MAX_TIER) trial.next = t;
+  const w = parseInt(params.get('wave'), 10);
+  if (w >= 1 && w <= WAVE_COUNT) trial.startWave = w - 1;
+}
+// Start a run on the chosen tier: every rule up to that tier applies.
+function applyTier() {
+  trial.tier = trial.next;
+  trial.mods = modsFor(trial.tier);
+  trial.queue = [];
+  trial.practice = false;
+  TUNE.maxHp = trial.mods.maxHp;
+  state.wave = trial.startWave;
+  state.won = false;
+  hud.best = records.of(trial.tier).score;
+  hud.setTrial(`${tierLabel(trial.tier)} · ${TIERS[trial.tier - 1].name}`, TUNE.maxHp, WAVE_COUNT);
+  renderTierPick();
+}
+// The tier picker shown on the end card and the pause menu. Q and E step through
+// unlocked tiers; the choice applies to the next run.
+function renderTierPick() {
+  const t = TIERS[trial.next - 1];
+  const locked = records.unlocked < MAX_TIER ? TIERS[records.unlocked] : null;
+  const html = `
+    <div class="row"><span class="lbl">Next run</span>${records.unlocked > 1 || devOn() ? '<span class="keys"><kbd>Q</kbd><kbd>E</kbd></span>' : ''}</div>
+    <div class="pick"><b>${tierLabel(trial.next)}</b><span>${t.name}</span>${trial.next > records.unlocked ? '<i>locked, developer pick</i>' : records.unlocked > 1 ? `<i>${trial.next} of ${records.unlocked} unlocked</i>` : ''}</div>
+    <div class="rule">${t.rule}</div>
+    ${locked ? `<div class="lock">Clear ${tierLabel(records.unlocked)} to unlock ${tierLabel(locked.n)}: ${locked.name}</div>` : ''}`;
+  for (const id of ['go-tier', 'pause-tier']) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+  }
+  renderRecords();
+}
+const devOn = () => document.body.classList.contains('dev');
+// The records page beside the pause menu: one row per tier, so the ladder reads as
+// the player's own history.
+function renderRecords() {
+  const el = document.getElementById('records');
+  if (!el) return;
+  const head = '<tr><th>Trial</th><th>Best score</th><th>Best time</th><th>Furthest</th><th>Clears</th></tr>';
+  const rows = TIERS.map((t) => {
+    const r = records.of(t.n);
+    if (t.n > records.unlocked) return `<tr class="locked"><td><b>${t.numeral}</b> ${t.name}</td><td colspan="4">Clear Trial ${TIERS[t.n - 2].numeral} to unlock</td></tr>`;
+    const cur = t.n === trial.tier ? ' class="cur"' : '';
+    return `<tr${cur}><td><b>${t.numeral}</b> ${t.name}</td><td>${r.score ? r.score.toLocaleString() : '-'}</td><td>${r.time ? fmtTime(r.time) : '-'}</td><td>${r.clears ? 'Cleared' : r.wave ? `Wave ${r.wave}` : '-'}</td><td>${r.clears || '-'}</td></tr>`;
+  });
+  el.innerHTML = head + rows.join('');
+}
+function stepTier(d) {
+  // With the developer overlay on (F3), every tier can be picked for testing.
+  const cap = devOn() ? MAX_TIER : records.unlocked;
+  const n = Math.min(cap, Math.max(1, trial.next + d));
+  if (n === trial.next) return;
+  trial.next = n <= records.unlocked ? records.setTier(n) : n;
+  renderTierPick();
+}
+// Developer overlay only: ] clears the current wave. The run stops counting for records.
+function devSkipWave() {
+  if (!devOn() || state.over || state.paused || state.phase !== 'fight') return;
+  trial.practice = true;
+  state.toSpawn = 0;
+  for (const e of enemies) if (!(e.dying >= 0) && !e.dead) killEnemy(e);
+}
+
 // ---------------------------------------------------------------------------
 // Input
 // ---------------------------------------------------------------------------
@@ -230,10 +308,13 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
   }
   if (k === '`') toggleGui();
+  if (k === 'l') toggleLabPanel();
   if (k === 'h') debug.hitboxes = !debug.hitboxes;
   if (k === 'm') hud.banner(sfx.toggleMute() ? 'Sound off<small>M to turn it back on</small>' : 'Sound on', 1);
   if (k === 'r' && (state.over || state.paused)) restart();
   if (k === 'enter') flow.skip();
+  if ((k === 'q' || k === 'e') && (state.over || state.paused)) stepTier(k === 'e' ? 1 : -1);
+  if (k === ']') devSkipWave();
   if (k === 'f3') {
     e.preventDefault();
     setDev(!document.body.classList.contains('dev'));
@@ -286,6 +367,7 @@ function setPaused(p) {
 // F3 toggles it and the choice is remembered; ?dev=1 forces it on.
 function setDev(on) {
   document.body.classList.toggle('dev', on);
+  renderTierPick();
   store.set('archer-dev', on ? '1' : '0');
 }
 if (params.get('dev') === '1' || store.get('archer-dev') === '1') document.body.classList.add('dev');
@@ -311,6 +393,7 @@ function restart() {
   waves.length = 0;
   while (arrows.list.length) arrows.remove(0);
   hud.reset();
+  applyTier();
 
   player.pos.set(0, 0, 0);
   player.vel.set(0, 0, 0);
@@ -327,11 +410,12 @@ function restart() {
   slideBufferT = 0;
 
   Object.assign(state, {
-    score: 0, wave: 0, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
-    focus: 0, focusT: 0, perfects: 0, waveHit: false,
+    score: 0, wave: trial.startWave, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
+    focus: 0, focusT: 0, perfects: 0, waveHit: false, bestSkewer: 0, skewers: 0,
     phase: 'intermission', phaseT: 1.2, waveT: 0, killedBy: '', toSpawn: 0, spawnT: 0,
     over: false, paused: false, hitStop: 0, shake: 0,
   });
+  player.nockT = 0;
   flow.reset();
   document.getElementById('gameover').classList.add('hidden');
   camTarget.copy(player.pos);
@@ -398,6 +482,8 @@ async function toggleGui() {
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
+  const fol = { density: world.foliage.level };
+  gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
 }
 
@@ -464,21 +550,13 @@ function collideCircle(pos, r) {
 function spawnEnemy(typeId, x, z) {
   const e = typeof typeId === 'string' ? createEnemy(S, M, typeId) : typeId;
   typeId = e.typeId;
+  if (trial.mods.slimeHop !== 1 && e.type.hop) e.type.hop /= trial.mods.slimeHop;
   e.pos.set(x, 0, z);
   e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
   scene.add(e.group);
   enemies.push(e);
   fx.burst(tmp.set(x, 0.2, z), typeId === 'spitter' ? P.leaf : P.dust, 10 + e.r * 8, { speed: 2.5, up: 2.5, size: 0.14, life: 0.6 });
   return e;
-}
-
-function pickType(wave) {
-  const r = Math.random();
-  const spitters = enemies.filter((e) => e.typeId === 'spitter').length;
-  if (wave >= 3 && r < 0.1 + wave * 0.012) return 'golem';
-  if (wave >= 2 && spitters < Math.min(3, 1 + Math.floor(wave / 3)) && r < 0.32) return 'spitter';
-  if (wave >= 2 && r < 0.55) return 'purple';
-  return 'small';
 }
 
 function spawnPoint(typeId) {
@@ -499,7 +577,7 @@ function spawnPoint(typeId) {
   return [Math.cos(a) * (PLAY_R - 0.5), Math.sin(a) * (PLAY_R - 0.5)];
 }
 
-function killEnemy(e) {
+function killEnemy(e, arrow) {
   // Score now; the body inflates for a beat and then pops (see updateEnemies).
   e.dying = 0;
   const pts = Math.round(e.type.score * FOCUS_MULT[state.focus]);
@@ -507,6 +585,21 @@ function killEnemy(e) {
   if (!e.practice) state.kills++;
   if (pts) hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), `+${pts}`, 'heal');
   state.hitStop = 0.05;
+  if (e.lunge) e.mat.emissive.set(0xffffff);
+  if (arrow && !e.practice) {
+    arrow.kills = (arrow.kills || 0) + 1;
+    const n = arrow.kills;
+    state.bestSkewer = Math.max(state.bestSkewer || 0, n);
+    if (n === 2) state.skewers = (state.skewers || 0) + 1;
+    if (LAB.skewer && n >= 2) {
+      // One arrow, several kills: the signature moment gets louder with each body.
+      state.score += skewerBonus(n) - skewerBonus(n - 1);
+      hud.floater(new THREE.Vector3(e.pos.x, e.barHeight() + 0.7, e.pos.z), `${skewerName(n)}  +${skewerBonus(n)}`, 'crit skewer');
+      state.hitStop = Math.min(0.16, 0.05 + 0.03 * n);
+      state.shake = Math.max(state.shake, Math.min(0.5, 0.16 + 0.07 * n));
+      fx.burst(tmp.set(e.pos.x, 1, e.pos.z), '#fff1c1', 8 + n * 4, { speed: 4 + n, up: 3, size: 0.1, life: 0.5, gravity: 0 });
+    }
+  }
 }
 
 function popEnemy(e) {
@@ -548,6 +641,7 @@ function hitEnemy(e, arrow) {
   }
   if (e.shelled && side < -0.3 && !arrow.perfect) {
     e.blockT = 1;
+    sfx.hit('block');
     hud.floater(at, 'Blocked', 'block');
     fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
     return 'deflect';
@@ -572,7 +666,7 @@ function hitEnemy(e, arrow) {
   }
   e.bar.set(Math.max(0, e.hp) / e.type.hp);
   tmp.copy(arrow.vel).setY(0).normalize();
-  const kb = arrow.perfect ? 22 : 4 + arrow.power * 8;
+  const kb = arrow.snap ? 0 : arrow.perfect ? 22 : 4 + arrow.power * 8;
   e.kb.addScaledVector(tmp, kb / e.r / (e.type.kbResist || 1));
   if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
   if (e.typeId === 'small' || e.typeId === 'purple') e.bowling = 0.4;
@@ -580,7 +674,7 @@ function hitEnemy(e, arrow) {
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow);
-  if (e.hp <= 0) killEnemy(e);
+  if (e.hp <= 0) killEnemy(e, arrow);
   return 'hit';
 }
 
@@ -622,6 +716,7 @@ function golemSlam(e, radius) {
   fx.burst(p, P.dust, 22, { speed: 7, up: 2.5, size: 0.18, life: 0.6 });
   fx.burst(p, P.rock, 10, { speed: 5, up: 5, size: 0.14, life: 0.7 });
   shockwave(p, radius);
+  world.foliage.impulse(p.x, p.z, radius * 1.3);
   state.shake = Math.max(state.shake, 0.3);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
 }
@@ -681,21 +776,78 @@ function gameOver() {
   player.deadT = 0;
   player.rollAge = -1;
   archer.root.visible = true;
-  const prev = hud.best;
-  const best = hud.saveBest(state.score);
+  showEnd(false);
+}
+
+// Wave 10 is cleared: the trial is won.
+function winRun() {
+  state.over = true;
+  state.won = true;
+  player.drawing = false;
+  player.invuln = 0;
+  archer.root.visible = true;
+  const bonus = 1000 * trial.tier + Math.round(player.hp) * 10;
+  state.score += bonus;
+  banner(`${tierLabel(trial.tier)} cleared<small>The forest lets you pass</small>`, 2.6);
+  showEnd(true, bonus);
+}
+
+// The end card, for a death and for a clear. It records the run against the personal
+// bests of its tier and offers the tier for the next run.
+function showEnd(won, bonus = 0) {
+  const tier = trial.tier;
+  // A run started from a later wave (?wave=N) is practice: it never sets a record,
+  // except under ?test=1 where the scripted checks need the unlock.
+  const practice = (trial.startWave > 0 || trial.practice) && !params.has('test');
+  const res = records.finish(tier, { score: state.score, wave: state.wave, time: state.runTime, won }, practice);
+  const prev = res.prev;
+  hud.best = records.of(tier).score;
   const acc = state.shots ? Math.round((state.hits / state.shots) * 100) : 0;
-  const gap = prev - state.score;
-  const rows = [
-    ['Wave reached', state.wave],
-    ['Time survived', fmtTime(state.runTime)],
-    ['Creatures felled', state.kills],
-    ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
-    ['Score', state.score.toLocaleString(), true],
-    ['Best', best ? (prev ? `New best, up ${(state.score - prev).toLocaleString()}` : 'New best') : prev ? `${prev.toLocaleString()} (${gap.toLocaleString()} short)` : 'None yet'],
-  ];
-  document.getElementById('go-by').textContent = state.killedBy ? `Felled by ${state.killedBy} on wave ${state.wave}` : `Felled on wave ${state.wave}`;
-  const t = document.getElementById('go-stats');
-  t.replaceChildren(
+  const bestLine = res.newScore
+    ? prev.score ? `New best, up ${(state.score - prev.score).toLocaleString()}` : 'New best'
+    : `${prev.score.toLocaleString()} (${(prev.score - state.score).toLocaleString()} short)`;
+  let rows;
+  let by;
+  if (won) {
+    rows = [
+      ['Time', fmtTime(state.runTime), true],
+      ['Best time', res.newTime ? (prev.time ? `New best, ${fmtTime(prev.time)} before` : 'New best') : fmtTime(prev.time)],
+      ['Creatures felled', state.kills],
+      ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
+      ['Damage taken', Math.round(state.damageTaken)],
+      ['Clear bonus', `+${bonus.toLocaleString()}`],
+      ['Score', state.score.toLocaleString(), true],
+      ['Best', bestLine],
+    ];
+    const u = res.unlockedTier ? TIERS[res.unlockedTier - 1] : null;
+    by = u ? `${tierLabel(u.n)} unlocked: ${u.name}. ${u.rule}` : 'You have earned your way home.';
+    if (u && !practice) trial.next = records.setTier(u.n);
+  } else {
+    rows = [
+      ['Wave reached', `${state.wave} of ${WAVE_COUNT}`],
+      ['Time survived', fmtTime(state.runTime)],
+      ['Creatures felled', state.kills],
+      ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
+      ['Score', state.score.toLocaleString(), true],
+      ['Best', bestLine],
+    ];
+    by = state.killedBy ? `Felled by ${state.killedBy} on wave ${state.wave}` : `Felled on wave ${state.wave}`;
+  }
+  const $ = (id) => document.getElementById(id);
+  $('gameover').classList.toggle('won', won);
+  $('go-eyebrow').textContent = won ? `${tierLabel(tier)} cleared` : `${tierLabel(tier)} · ${TIERS[tier - 1].name}`;
+  $('go-title').textContent = won ? 'The forest lets you pass' : 'The glade falls quiet';
+  $('go-by').textContent = by;
+  // Ten pips: waves cleared, the wave the run ended on, and what was left.
+  const cleared = won ? WAVE_COUNT : Math.max(0, state.wave - 1);
+  $('go-pips').replaceChildren(
+    ...WAVES.map((w, i) => {
+      const p = document.createElement('i');
+      p.className = (i < cleared ? 'done' : !won && i === cleared ? 'fell' : '') + (w.guardian ? ' guardian' : '');
+      return p;
+    })
+  );
+  $('go-stats').replaceChildren(
     ...rows.map(([k, v, hl]) => {
       const tr = document.createElement('tr');
       if (hl) tr.className = 'hl';
@@ -707,10 +859,12 @@ function gameOver() {
       return tr;
     })
   );
+  $('restart').firstChild.textContent = won ? 'Enter the trial again ' : 'Try again ';
+  renderTierPick();
   const run = state.runId;
   setTimeout(() => {
-    if (run === state.runId && state.over) document.getElementById('gameover').classList.remove('hidden');
-  }, 450);
+    if (run === state.runId && state.over) $('gameover').classList.remove('hidden');
+  }, won ? 1800 : 450);
 }
 
 // ---------------------------------------------------------------------------
@@ -751,7 +905,15 @@ function fireArrow() {
   // Spawn on the aim line itself (player center + muzzle), not at the bow mesh,
   // so the arrow travels exactly along the drawn indicator.
   const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
-  arrows.fire(origin, dir, player.draw, perfect);
+  const a = arrows.fire(origin, dir, player.draw, perfect);
+  if (LAB.nock) {
+    player.nockT = LAB_TUNE.nockTime;
+    if (player.draw < 0.5) {
+      // Snap shot: short and soft. Enough to interrupt a lunge, not enough to farm with.
+      a.snap = true;
+      a.range = THREE.MathUtils.lerp(LAB_TUNE.snapRange, LAB_TUNE.snapRangeMax, player.draw / 0.5);
+    }
+  }
   sfx.release(player.draw, perfect);
   state.shots++;
   flow.onShot();
@@ -824,6 +986,7 @@ function updatePlayer(dt) {
     }
     fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 9, { speed: 2.6, up: 1.4, size: 0.13, life: 0.45 });
     sfx.roll();
+    world.foliage.kick(player.pos.x, player.pos.z, player.rollDir.x, player.rollDir.z);
   }
 
   // ---- Slide: buffered press, needs some speed, held to keep going. ----
@@ -931,7 +1094,8 @@ function updatePlayer(dt) {
 
   // ---- Bow draw ----
   // A draw pressed in the last 0.1 s of a roll is buffered and starts as the roll ends.
-  const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw);
+  player.nockT = Math.max(0, (player.nockT || 0) - dt);
+  const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw) && !(LAB.nock && player.nockT > 0);
   if (mouseDown && canDraw) {
     if (!player.drawing) {
       player.drawing = true;
@@ -1009,8 +1173,21 @@ function updatePlayer(dt) {
   indicator.update(dt, state.time, player.pos, player.yaw, player.drawing ? swayedAim() : aimDir, player.draw, ARROW.range(Math.max(player.draw, TUNE.minDraw)), player.drawing);
 }
 
-const enemyCtx = { player, fx, P, spawnThorn, onSlam: golemSlam };
+const enemyCtx = {
+  player, fx, P, spawnThorn, onSlam: golemSlam, colliders: world.colliders, playR: PLAY_R,
+  lab: LAB, lungers: { n: 0, max: 2 },
+  onBoarCharge: () => sfx.roll(),
+  onBoarRam: (e) => {
+    sfx.slam();
+    state.shake = Math.max(state.shake, 0.25);
+    hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), 'Stunned', 'weak');
+    fx.burst(tmp.set(e.pos.x, 0.6, e.pos.z), P.dust, 14, { speed: 4, up: 2.5, size: 0.15, life: 0.55 });
+  },
+};
 function updateEnemies(dt) {
+  enemyCtx.lungers.n = 0;
+  for (const e of enemies) if (e.lunge && e.lunge.phase < 2 && !(e.dying >= 0)) enemyCtx.lungers.n++;
+  enemyCtx.lungers.max = 2 + Math.floor(state.wave / 4);
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     if (e.dead) {
@@ -1092,6 +1269,7 @@ function updateEnemies(dt) {
           const d = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
           if (d < (a.r + b.r) * 1.05) {
             (a.bowled ||= new Set()).add(b);
+            (b.bowled ||= new Set()).add(a); // no bowling back
             b.kb.addScaledVector(a.kb, 0.7);
             b.hp -= 1;
             b.flash = 1;
@@ -1121,32 +1299,45 @@ function updateWaves(dt) {
     if (state.phaseT <= 0) {
       state.wave++;
       state.phase = 'fight';
-      state.toSpawn = 3 + state.wave * 2;
+      trial.queue = spawnList(state.wave, trial.mods);
+      state.toSpawn = trial.queue.length;
       state.waveTotal = state.toSpawn;
       state.waveHit = false;
       state.spawnT = 0.3;
       state.waveT = 0;
-      const lines = ['The forest tests the exile', 'The glade stirs', 'Roots shift beneath you', 'The trees are watching', 'Earn your way home'];
-      banner(`Wave ${state.wave}<small>${lines[(state.wave - 1) % lines.length]}</small>`);
+      banner(`Wave ${state.wave}<small>${WAVES[state.wave - 1].line}</small>`);
     }
   } else {
     state.waveT += dt;
     state.spawnT -= dt;
-    if (state.toSpawn > 0 && state.spawnT <= 0) {
+    if (state.toSpawn > 0 && state.spawnT <= 0 && LAB.packs) {
+      // A pack from one side, then a breath, then another side.
+      const n = Math.min(state.toSpawn, 3 + Math.floor(Math.random() * 3));
+      const spots = packPlan(n, PLAY_R);
+      for (let i = 0; i < n; i++) {
+        const type = trial.queue[trial.queue.length - state.toSpawn + i];
+        const [x, z] = type === 'spitter' ? spawnPoint(type) : spots[i];
+        spawnEnemy(type, x, z);
+      }
+      state.toSpawn -= n;
+      state.spawnT = n * Math.max(0.35, 1.3 - state.wave * 0.08) * 0.85;
+    } else if (state.toSpawn > 0 && state.spawnT <= 0) {
+      const type = trial.queue[trial.queue.length - state.toSpawn];
       state.toSpawn--;
-      state.spawnT = Math.max(0.35, 1.3 - state.wave * 0.08);
-      const type = pickType(state.wave);
+      state.spawnT = spawnGap(state.wave);
       const [x, z] = spawnPoint(type);
       spawnEnemy(type, x, z);
     }
-    if (state.toSpawn === 0 && enemies.length === 0) {
+    if (state.toSpawn === 0 && enemies.length === 0 && state.wave >= WAVE_COUNT) {
+      winRun();
+    } else if (state.toSpawn === 0 && enemies.length === 0) {
       state.phase = 'intermission';
       state.phaseT = 3;
-      const heal = state.waveHit ? 10 : 25;
+      const heal = (state.waveHit ? 10 : 25) * trial.mods.heal;
       player.hp = Math.min(TUNE.maxHp, player.hp + heal);
       player.bar.set(player.hp / TUNE.maxHp);
-      hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${heal}`, 'heal');
-      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}+${heal} health</small>`, 2.2);
+      if (heal) hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${heal}`, 'heal');
+      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, 2.2);
     }
   }
 }
@@ -1180,7 +1371,7 @@ function updateCamera(dt) {
 // Screenshot staging for the concept art page (?shot=1)
 // ---------------------------------------------------------------------------
 function stageShot() {
-  player.pos.set(0.6, 0, 0.8);
+  player.pos.set(parseFloat(params.get('px') || '0.6'), 0, parseFloat(params.get('pz') || '0.8'));
   mouse.set(-0.3, 0.32);
   player.drawing = true;
   player.draw = 0.9;
@@ -1217,6 +1408,23 @@ function stageShot() {
 }
 
 // ---------------------------------------------------------------------------
+// Foliage: everything that should push grass and bushes aside this frame.
+// ---------------------------------------------------------------------------
+function feedFoliage(dt, t = state.time) {
+  const fol = world.foliage;
+  fol.beginFrame();
+  const fast = rolling() || sliding();
+  fol.addMover(player.pos.x, player.pos.z, fast ? 1.3 : 0.95, fast ? 1.4 : 1);
+  for (const e of enemies) if (!e.dead) fol.addMover(e.pos.x, e.pos.z, e.r + 0.55, e.typeId === 'golem' ? 1.3 : 1);
+  for (const a of arrows.list) {
+    if (a.stuck) continue;
+    fol.addMover(a.pos.x, a.pos.z, a.pierce ? 1.0 : 0.6, a.pierce ? 1.3 : 0.7, a.pierce ? a : null);
+  }
+  for (const th of thorns) fol.addMover(th.pos.x, th.pos.z, 0.55, 0.7);
+  fol.update(dt, t, camera);
+}
+
+// ---------------------------------------------------------------------------
 // Loop
 // ---------------------------------------------------------------------------
 // Character customization (C). Cosmetic only: the new look applies to the live ranger.
@@ -1228,6 +1436,8 @@ window.__wardrobe = wardrobe;
 const timer = new THREE.Timer();
 const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => ARROW.damage(d), perfect: () => isPerfect() };
 let frames = 0;
+applyTier();
+player.hp = TUNE.maxHp;
 if (SHOT) stageShot();
 camTarget.copy(player.pos);
 
@@ -1252,6 +1462,7 @@ function frame() {
 
   if (SHOT && frames > 3) {
     // Freeze gameplay but keep the scene alive for a few frames.
+    feedFoliage(1 / 60, state.time + 4);
     world.update(state.time + 4);
     archer.setDraw(player.draw, true);
     archer.animate(1 / 60, { speed: 0, drawing: true, roll: -1, hurt: 0, dead: -1, t: state.time });
@@ -1277,6 +1488,7 @@ function frame() {
 }
 
 function step(dt) {
+  feedFoliage(dt);
   if (state.focusT > 0) {
     state.focusT -= dt;
     if (state.focusT <= 0) state.focus = 0;
@@ -1298,7 +1510,22 @@ function step(dt) {
 }
 
 // Test hook: advance the simulation without rendering (used by tools/playtest.mjs).
+if (params.has('test') || params.has('perf')) {
+  window.__foliage = world.foliage;
+  window.__renderer = renderer;
+}
 if (params.has('test')) {
+  window.__spawn = (typeId, x = 0, z = 6) => spawnEnemy(typeId, x, z).typeId;
+  window.__killAll = () => enemies.forEach((e) => !(e.dying >= 0) && !e.dead && killEnemy(e));
+  // Bot harness (tools/bots.mjs): direct access to inputs and state, optional fixed seed.
+  // ?wave is handled by the trial (trial.startWave).
+  if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
+  window.__g = {
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB,
+    setMouseDown: (v) => (mouseDown = v),
+    roll: () => (dashBufferT = TUNE.rollBuffer),
+    slide: () => (slideBufferT = TUNE.rollBuffer),
+  };
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
@@ -1316,7 +1543,7 @@ if (params.has('test')) {
       aim = [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight, nd];
     }
     const tg = enemies.find((e) => e.practice);
-    return { pos: [player.pos.x, player.pos.z], speed: Math.hypot(player.vel.x, player.vel.z), sliding: sliding(), warmup: flow.holding ? flow.step : -1, target: tg ? tg.hp : null, aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
+    return { tier: trial.tier, won: !!state.won, unlocked: records.unlocked, pos: [player.pos.x, player.pos.z], speed: Math.hypot(player.vel.x, player.vel.z), sliding: sliding(), warmup: flow.holding ? flow.step : -1, target: tg ? tg.hp : null, aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
   };
 }
 

@@ -32,8 +32,8 @@ export class Hud {
 
       <section class="hud-tl">
         <div class="panel trial">
-          <div class="row"><span class="lbl">Trial of the Glade</span><span class="timer" id="t-time">00:00</span></div>
-          <div class="row big"><span class="wave">Wave <b id="t-wave">0</b></span><span class="remain" id="t-sub">Prepare</span></div>
+          <div class="row"><span class="lbl" id="t-name">Trial of the Glade</span><span class="timer" id="t-time">00:00</span></div>
+          <div class="row big"><span class="wave">Wave <b id="t-wave">0</b><small id="t-of"></small></span><span class="remain" id="t-sub">Prepare</span></div>
           <div class="bar thin"><div class="fill" id="t-fill"></div></div>
         </div>
         <div class="fps" id="fps"></div>
@@ -56,7 +56,7 @@ export class Hud {
 
       <section class="hud-bc">
         <div class="vitals panel">
-          <div class="row"><span class="lbl">The Exile</span><span class="hpnum"><b id="hp-num">100</b> / 100</span></div>
+          <div class="row"><span class="lbl">The Exile</span><span class="hpnum"><b id="hp-num">100</b> / <span id="hp-max">100</span></span></div>
           <div class="bar hp"><div class="lag" id="hp-lag"></div><div class="fill" id="hp-fill"></div><div class="ticks"></div></div>
         </div>
         <div class="abilities">
@@ -103,6 +103,7 @@ export class Hud {
           <h2>Paused</h2>
           <button id="resume" class="primary">Resume <kbd>Esc</kbd></button>
           <button id="restart2">Restart run <kbd>R</kbd></button>
+          <div class="tier" id="pause-tier"></div>
           <table class="binds">
             <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
             <tr><td>Aim</td><td><kbd>Mouse</kbd></td></tr>
@@ -112,8 +113,14 @@ export class Hud {
             <tr><td>Show hitboxes</td><td><kbd>H</kbd></td></tr>
             <tr><td>Tuning panel</td><td><kbd>\`</kbd></td></tr>
             <tr><td>Developer overlay</td><td><kbd>F3</kbd></td></tr>
+            <tr class="devonly"><td>Clear the wave (developer)</td><td><kbd>]</kbd></td></tr>
             <tr><td>Art style</td><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td></tr>
           </table>
+        </div>
+        <div class="menu panel records">
+          <h2>Your trials</h2>
+          <table class="reclist" id="records"></table>
+          <div class="note">Bests are kept in this browser, one row per trial.</div>
         </div>
       </div>
     `;
@@ -157,6 +164,14 @@ export class Hud {
 
   setPaused(p) {
     this.el.pause.classList.toggle('hidden', !p);
+  }
+
+  // Name the trial tier in the top left panel and size the health readout to it.
+  setTrial(label, maxHp, waves) {
+    document.getElementById('t-name').textContent = label;
+    document.getElementById('t-of').textContent = ` / ${waves}`;
+    document.getElementById('hp-max').textContent = maxHp;
+    this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
   }
 
   // Back to a fresh run without rebuilding the HUD.
