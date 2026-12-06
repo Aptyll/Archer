@@ -12,6 +12,7 @@ npm run dev      # local dev server
 npm run build    # production build in dist/
 npm run smoke    # build, boot in a headless browser, bot plays 60 simulated seconds
 npm run perf     # draw calls and triangles per frame (not frame rate)
+npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -24,6 +25,12 @@ the empty glade, about 15 more draw calls per enemy. The scene is rendered three
 per frame (4096 px shadow map, color pass, normal pass for the ink outlines), so every
 new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for anything
 repeated, and run `npm run perf` before and after adding world detail.
+
+`npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
+perfect window, pierce, weak points, ricochet, wall slam, bowling, focus) through the
+real draw-and-release input and compares the outcome with the design numbers. It needs
+`window.__g` with `spawn(typeId, x, z)` under `?test=1` and skips cleanly without it.
+When you add or change a mechanic, add or update its check in `tools/mechanics.mjs`.
 
 ## Landing work
 
@@ -65,6 +72,7 @@ repeated, and run `npm run perf` before and after adding world detail.
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
+| `tools/mechanics.mjs` | Scripted check per combat mechanic |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,

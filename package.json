@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "smoke": "vite build && node tools/smoke.mjs",
-    "perf": "vite build && node tools/perf.mjs"
+    "perf": "vite build && node tools/perf.mjs",
+    "mechanics": "vite build && node tools/mechanics.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",
