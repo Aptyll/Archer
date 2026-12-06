@@ -1307,7 +1307,7 @@ const enemyCtx = {
 };
 function updateEnemies(dt) {
   enemyCtx.lungers.n = 0;
-  enemyCtx.lead = LAB.lead ? COMBAT.lead : 0;
+  enemyCtx.lead = COMBAT.lead;
   for (const e of enemies) if (e.lunge && e.lunge.phase < 2 && !(e.dying >= 0)) enemyCtx.lungers.n++;
   enemyCtx.lungers.max = 2 + Math.floor(state.wave / 4);
   for (let i = enemies.length - 1; i >= 0; i--) {

@@ -179,9 +179,11 @@ function makeBoar(S, M, cfg = BOAR) {
     const dz = pl.z - e.pos.z;
     const dist = Math.hypot(dx, dz);
     let want = Math.atan2(dx, dz);
-    // Lab: while pawing, aim the lane at where the archer will be when the charge arrives.
-    if (ctx.lead > 0 && e.state === 'paw') {
-      const ahead = (cfg.lockAt + dist / cfg.speed) * ctx.lead;
+    // While pawing, aim the lane at where the archer will be when the charge arrives.
+    // A boar variant can set its own cfg.lead (0 aims straight at the archer).
+    const lead = cfg.lead ?? ctx.lead ?? 0;
+    if (lead > 0 && e.state === 'paw') {
+      const ahead = (cfg.lockAt + dist / cfg.speed) * lead;
       want = Math.atan2(dx + ctx.player.vel.x * ahead, dz + ctx.player.vel.z * ahead);
     }
     let gait = 0;

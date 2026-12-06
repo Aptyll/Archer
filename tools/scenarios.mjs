@@ -54,7 +54,7 @@ await run('snap shot', new Function('arg', sim + `
   return { nearHp: near.hp, nearPushed: +(near.kb.length()).toFixed(2), farHp: far.hp, nock: g.TUNE ? undefined : undefined };
 `), {});
 // An archer who only runs in a steady circle: how much does one creature hurt it in 40 s?
-// Run with LABQ=lead to compare creatures that aim ahead.
+// Set COMBAT.lead to 0 in the tuning panel to compare with creatures that aim at the archer.
 for (const type of ['boar', 'spitter']) {
   await run(`circle runner, one ${type}`, new Function('arg', sim + `
     g.clear(); tick(0.1);

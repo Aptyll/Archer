@@ -8,6 +8,8 @@ import * as THREE from 'three';
 //   - Bodies fly: a slime killed by a full or perfect arrow is launched along the
 //     shot, bumps each thing it touches once, and splats against cover.
 //   - Bounce preview: near full draw the aim line shows the ricochet off cover.
+//   - Creatures lead their aim: boar charges and thorns aim where the archer is heading
+//     (the two aim lines live in beasts.js and enemies.js and read ctx.lead).
 export const COMBAT = {
   nockTime: 0.3,
   snapRange: 7,
@@ -21,14 +23,15 @@ export const COMBAT = {
   bodySpeed: 13,
   bodySpeedPerfect: 19,
   bodyLife: 0.6,
-  bodyChain: 0.75,
+  bodyChain: 0.75, // speed kept by a body knocked loose by another body
+  // Creatures lead their aim: a boar charge and a spitter thorn aim at where the archer
+  // is heading. The share of the archer's travel they aim ahead by (0 = at the archer).
+  lead: 0.8,
   // Lab (guard and opening): damage a guarded tough creature takes.
   guardChip: 1,
   guardChipPerfect: 1,
   // Lab (guard and opening): how long a golem stays open after its slam (0.8 without the lab).
   golemOpen: 1.4,
-  // Lab (creatures lead their aim): share of the archer's travel a boar or a thorn aims ahead by.
-  lead: 0.8, // speed kept by a body knocked loose by another body
 };
 
 // ---------------------------------------------------------------------------

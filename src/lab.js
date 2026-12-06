@@ -3,7 +3,6 @@
 // ?lab=skewer (or ?lab=all). Decided experiments graduate to combat.js.
 export const LAB_DEFS = [
   ['guard', 'Guard and opening', 'Tough creatures take 1 damage until their opening (cool ring): boar stunned or skidding, golem after its slam or from behind, beetle from behind, spitter mid-spit'],
-  ['lead', 'Creatures lead their aim', 'A boar charge and a spitter thorn aim at where you are heading, so running in a circle no longer dodges them: cut back or roll'],
   ['skewer', 'Multi-kill callouts', 'One arrow, several kills: callout, bonus renown, bigger hit stop'],
 ];
 
