@@ -1,9 +1,48 @@
-# Archer
+<h1 align="center">Archer</h1>
 
-A small stylized arena-survival archer game built with three.js and Vite.
-You are an exiled hunter facing the forest's trial in a round glade: survive the waves to earn your way home.
+<p align="center"><b>Exiled. Outnumbered. One bow.</b><br>
+Survive the forest's trial and earn your way home.</p>
 
-## Play
+<p align="center">
+  <a href="https://aptyll.github.io/Archer/"><img alt="Play in your browser" src="https://img.shields.io/badge/%E2%96%B6%20PLAY%20IN%20BROWSER-2f7d32?style=for-the-badge"></a>
+  <img alt="Desktop: mouse and keyboard" src="https://img.shields.io/badge/desktop-mouse%20%2B%20keyboard-334155?style=for-the-badge">
+  <img alt="Built with three.js" src="https://img.shields.io/badge/three.js-000000?style=for-the-badge&logo=threedotjs&logoColor=white">
+</p>
+
+<p align="center"><img src="docs/media/hero.gif" width="800" alt="The hooded ranger kites a wave of slimes, a mossy golem and a thorn spitter"></p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/roll.gif" alt="Dodge roll through a pack of slimes"></td>
+    <td width="50%"><img src="docs/media/charged.gif" alt="A fully drawn arrow pierces a line of slimes"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Roll</b> through the swarm. Invulnerable mid-roll.</td>
+    <td align="center"><b>Hold to draw.</b> A full draw pierces everything in line.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/golem.gif" alt="Dodging a mossy golem's ground slam, then bringing it down"></td>
+    <td width="50%"><img src="docs/media/shot-fight.png" alt="Mid-fight with the desktop HUD"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Read the telegraph.</b> Get out before the golem slams.</td>
+    <td align="center"><b>Waves escalate.</b> Slimes swarm, golems tank, spitters snipe.</td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/media/shot-glade.png" alt="The forest glade arena at wave 6"></p>
+
+<p align="center"><img src="docs/media/styles.jpg" alt="Low-poly, toon and pastel art styles side by side"><br>
+<sub>Three art styles, switch any time with <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>: low-poly, toon (default), pastel.</sub></p>
+
+<p align="center">
+  <kbd>WASD</kbd> move &nbsp;·&nbsp; <kbd>Mouse</kbd> aim &nbsp;·&nbsp; <kbd>Hold LMB</kbd> draw &nbsp;·&nbsp; <kbd>Space</kbd> roll &nbsp;·&nbsp; <kbd>Esc</kbd> pause
+</p>
+
+---
+
+<details>
+<summary><b>All controls</b></summary>
 
 - **WASD**: move (screen-relative)
 - **Mouse**: aim
@@ -15,7 +54,10 @@ You are an exiled hunter facing the forest's trial in a round glade: survive the
 - **`** (backquote): open the tuning panel for movement, bow, dash and camera values
 - **R**: restart after the trial ends
 
-## Develop
+</details>
+
+<details>
+<summary><b>Develop</b></summary>
 
 ```sh
 npm install
@@ -24,8 +66,6 @@ npm run build    # production build in dist/
 ```
 
 Pushing to `main` deploys to GitHub Pages through `.github/workflows/pages.yml`.
-
-## Layout
 
 | File | What it holds |
 | --- | --- |
@@ -38,9 +78,10 @@ Pushing to `main` deploys to GitHub Pages through `.github/workflows/pages.yml`.
 | `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
 | `src/hud.js`, `src/style.css` | Screen HUD |
 
-## Tools
+**Tools** (need Playwright with Chromium):
 
+- `node tools/capture.mjs <url> docs/media [scene,...]` re-renders every GIF and screenshot in this README, frame by frame and seeded, through the `?capture=1` hook. GIFs need `ffmpeg`; `gifsicle` shrinks them if installed.
 - `node tools/shots.mjs <url> <outDir>` renders concept shots of each style (`?shot=1&zoom=N`).
 - `node tools/playtest.mjs <url> <out.png>` plays the game with a scripted bot through the `?test=1` hook.
 
-Both need Playwright with Chromium.
+</details>
