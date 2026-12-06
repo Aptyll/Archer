@@ -47,7 +47,8 @@ Survive the forest's trial and earn your way home.</p>
 - **WASD**: move (screen-relative)
 - **Mouse**: aim
 - **Hold left click**: draw the bow. Longer draw means more speed, range and damage. A full draw pierces.
-- **Space** (or Shift): dodge roll. One charge, short cooldown, invulnerable for most of the roll. Rolling cancels a bow draw.
+- **Space**: dodge roll. One charge, short cooldown, invulnerable for most of the roll. Rolling cancels a bow draw.
+- **Shift** (hold): slide. Keeps your momentum, including the speed out of a roll, and lets you draw and shoot at full speed. No invulnerability. Space rolls out of a slide.
 - **Esc**: pause (shows all keybinds)
 - **H**: show hitboxes
 - **M**: mute
