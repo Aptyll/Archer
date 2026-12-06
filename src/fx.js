@@ -386,6 +386,8 @@ export class Arrows {
         if (t >= 0 && a.bounces > 0) {
           // Ricochet: reflect the horizontal velocity about the surface normal.
           a.bounces--;
+          a.bounced = true;
+          ctx.onBounce?.(a);
           a.pos.addScaledVector(a.vel, -dt * (1 - t));
           const nx = a.pos.x - c.x;
           const nz = a.pos.z - c.z;

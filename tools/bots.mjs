@@ -122,6 +122,10 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange }) {
   let dmgAtWave = 0;
   let t = 0;
   let firstHit = -1;
+  let prevPhase = state.phase;
+  let watching = false;
+  let hitsAt = 0;
+  const carry = { had: 0, kept: 0 };
   while (t < maxS && !state.over) {
     camera.updateMatrixWorld();
     policy();
@@ -129,6 +133,10 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange }) {
     g.step(1 / 60);
     t += 1 / 60;
     if (firstHit < 0 && state.damageTaken > 0) firstHit = t;
+    // Focus streak carry-over: does a streak alive at wave clear survive to the next wave's first hit?
+    if (state.phase === 'intermission' && prevPhase === 'fight' && state.focus > 0) { carry.had++; watching = true; hitsAt = state.hits; }
+    if (watching && state.phase === 'fight' && state.hits > hitsAt) { watching = false; if (state.focus > 1) carry.kept++; }
+    prevPhase = state.phase;
     if (state.wave !== lastWave) {
       if (lastWave > 0) wavesLog.push({ w: lastWave, dur: +(t - waveStart).toFixed(1), dmg: Math.round(state.damageTaken - dmgAtWave) });
       lastWave = state.wave;
@@ -138,7 +146,7 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange }) {
   }
   return {
     bot, t: +t.toFixed(1), over: state.over, wave: state.wave, kills: state.kills, shots: state.shots, hits: state.hits,
-    acc: state.shots ? +(state.hits / state.shots).toFixed(2) : 0, perfects: state.perfects || 0, bestSkewer: state.bestSkewer || 0, skewers: state.skewers || 0, dmg: Math.round(state.damageTaken), score: state.score, firstHit: +firstHit.toFixed(1), waves: wavesLog,
+    acc: state.shots ? +(state.hits / state.shots).toFixed(2) : 0, perfects: state.perfects || 0, bestSkewer: state.bestSkewer || 0, skewers: state.skewers || 0, tally: state.tally || {}, carry, dmg: Math.round(state.damageTaken), score: state.score, firstHit: +firstHit.toFixed(1), waves: wavesLog,
   };
 }
 
@@ -169,6 +177,11 @@ for (const spec of botList.split(',')) {
     bestSkewer: med(res.map((r) => r.bestSkewer)),
     skewersPerMin: +med(res.map((r) => (r.skewers / r.t) * 60)).toFixed(1),
   };
+  const tl = {};
+  for (const r of res) for (const [k, v] of Object.entries(r.tally)) tl[k] = (tl[k] || 0) + v;
+  const mins = res.reduce((a, r) => a + r.t, 0) / 60;
+  row.perMin = Object.fromEntries(Object.entries(tl).map(([k, v]) => [k, +(v / mins).toFixed(2)]));
+  row.focusCarry = res.reduce((a, r) => a + r.carry.kept, 0) + '/' + res.reduce((a, r) => a + r.carry.had, 0);
   out.push(row);
   console.log(JSON.stringify(row));
   if (process.env.VERBOSE) console.log(JSON.stringify(res[0].waves));
