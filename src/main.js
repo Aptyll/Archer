@@ -8,12 +8,13 @@ import { Hud, fmtTime } from './hud.js';
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
 import { Flow, makeTarget } from './flow.js';
+import { store } from './store.js';
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 const params = new URLSearchParams(location.search);
-let styleId = params.get('style') || localStorage.getItem('archer-style') || 'toon';
+let styleId = params.get('style') || store.get('archer-style') || 'toon';
 if (params.get('hud') === '0') document.body.classList.add('nohud');
 if (!STYLES[styleId]) styleId = 'toon';
 const S = STYLES[styleId];
@@ -230,7 +231,7 @@ addEventListener('contextmenu', (e) => e.preventDefault());
 
 function setStyle(id) {
   if (id === styleId) return;
-  localStorage.setItem('archer-style', id);
+  store.set('archer-style', id);
   const u = new URL(location.href);
   u.searchParams.set('style', id);
   location.href = u.toString();
@@ -248,9 +249,9 @@ function setPaused(p) {
 // F3 toggles it and the choice is remembered; ?dev=1 forces it on.
 function setDev(on) {
   document.body.classList.toggle('dev', on);
-  localStorage.setItem('archer-dev', on ? '1' : '0');
+  store.set('archer-dev', on ? '1' : '0');
 }
-if (params.get('dev') === '1' || localStorage.getItem('archer-dev') === '1') document.body.classList.add('dev');
+if (params.get('dev') === '1' || store.get('archer-dev') === '1') document.body.classList.add('dev');
 
 // Restart in place: no page reload, so a retry costs a fraction of a second.
 function restart() {

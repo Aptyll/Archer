@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { store } from './store.js';
 
 // First-run flow. There is no title screen: the game drops straight into the glade.
 //   Warm-up : on a player's very first run, wave 1 waits while four short steps teach
@@ -98,7 +99,7 @@ export class Flow {
   constructor(g, { enabled }) {
     this.g = g;
     const force = g.params.get('warmup');
-    const taught = localStorage.getItem(TAUGHT_KEY) === '1';
+    const taught = store.get(TAUGHT_KEY) === '1';
     this.active = force === '1' || (enabled && force !== '0' && !taught);
     this.step = 0;
     this.moved = 0;
@@ -111,7 +112,7 @@ export class Flow {
     this.hintGap = 0;
     this.v = new THREE.Vector3();
     try {
-      this.shown = new Set(JSON.parse(localStorage.getItem(HINT_KEY) || '[]'));
+      this.shown = new Set(JSON.parse(store.get(HINT_KEY) || '[]'));
     } catch {
       this.shown = new Set();
     }
@@ -215,7 +216,7 @@ export class Flow {
 
   finish(skipped) {
     this.active = false;
-    localStorage.setItem(TAUGHT_KEY, '1');
+    store.set(TAUGHT_KEY, '1');
     this.el.classList.add('hidden');
     if (this.target && !this.target.dead && !(this.target.dying >= 0)) this.g.remove(this.target);
     this.target = null;
@@ -228,7 +229,7 @@ export class Flow {
     this.hintId = id;
     this.hintT = 7;
     this.shown.add(id);
-    localStorage.setItem(HINT_KEY, JSON.stringify([...this.shown]));
+    store.set(HINT_KEY, JSON.stringify([...this.shown]));
     this.chip.innerHTML = HINTS[id];
     this.chip.classList.add('show');
   }

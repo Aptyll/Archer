@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLADE_R } from './world.js';
+import { store } from './store.js';
 
 // Desktop HUD, laid out for mouse and keyboard:
 //   top left     : trial (wave, progress, remaining, run timer) + FPS
@@ -125,7 +126,7 @@ export class Hud {
     this.hpLag = 1;
     this.bannerT = 0;
     this.floaters = [];
-    this.best = +(localStorage.getItem('archer-best') || 0);
+    this.best = +(store.get('archer-best') || 0);
     this.el.best.textContent = this.best ? `Best ${this.best.toLocaleString()}` : '';
     this.lastScore = -1;
     this.v = new THREE.Vector3();
@@ -350,7 +351,7 @@ export class Hud {
   saveBest(score) {
     if (score > this.best) {
       this.best = score;
-      localStorage.setItem('archer-best', String(score));
+      store.set('archer-best', String(score));
       return true;
     }
     return false;
