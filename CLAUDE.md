@@ -32,7 +32,7 @@ new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for an
 repeated, and run `npm run perf` before and after adding world detail.
 
 `npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
-perfect window, steady hold, pierce, weak points, ricochet, wall slam, snap shots, nock
+perfect window, steady hold, pierce, weak points, ricochet, wall slam, bow curve, nock
 beat, bodies fly, slime lunge, focus, beetle shell, boar charge, lead aim) through the
 real draw-and-release input and compares the outcome with the design numbers. It needs
 `window.__g` and a spawn helper (`g.spawn` or `window.__spawn`) under `?test=1`. It runs
@@ -96,7 +96,7 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/creature-parts.js` | Looks only for slimes, golem and spitter: merged, vertex painted meshes and their materials. View them at `/tools/creatures.html` under `npm run dev` |
 | `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
-| `src/combat.js` | Decided core combat rules: nock beat and snap shots, slime lunge, pack spawns, bodies fly, bounce preview |
+| `src/combat.js` | Decided core combat rules: nock beat, creatures lead their aim, slime lunge, pack spawns, bodies fly, bounce preview |
 | `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |

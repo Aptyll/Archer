@@ -486,8 +486,12 @@ async function toggleGui() {
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01], ['rollExitSpeed', 0, 14, 0.1], ['rollCarry', 0, 1, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
   {
+    const b = gui.addFolder('Bow curve');
+    for (const [k, min, max, step] of [['rangeMin', 0.5, 10, 0.1], ['rangeMax', 10, 34, 0.5], ['rangeCurve', 0.5, 3, 0.05], ['damageMax', 1, 6, 0.1], ['damageCurve', 0.5, 3, 0.05], ['knockMax', 0, 24, 0.5], ['perfectDamage', 3, 12, 0.5], ['perfectWindow', 0.04, 0.3, 0.01]]) b.add(ARROW, k, min, max, step);
+  }
+  {
     const c = gui.addFolder('Combat rules');
-    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['snapRange', 3, 14, 0.5], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
   }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
@@ -725,10 +729,11 @@ function hitEnemy(e, arrow) {
   }
   e.bar.set(Math.max(0, e.hp) / e.type.hp);
   tmp.copy(arrow.vel).setY(0).normalize();
-  const kb = arrow.snap ? 0 : arrow.perfect ? 22 : 4 + arrow.power * 8;
+  const kb = arrow.perfect ? 22 : ARROW.knock(arrow.power);
   e.kb.addScaledVector(tmp, kb / e.r / (e.type.kbResist || 1));
   if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
-  hud.floater(at, tag === 'weak' ? `${dmg}!` : String(dmg), tag);
+  const shown = String(Math.round(dmg * 10) / 10);
+  hud.floater(at, tag === 'weak' ? `${shown}!` : shown, tag);
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow);
@@ -954,8 +959,8 @@ const axis = (pos, neg) => {
 };
 
 const FOCUS_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
-// How far an arrow released at this draw will reach: snap shots stop short.
-const shotRange = (draw) => (draw < 0.5 ? COMBAT.snapRange : ARROW.range(draw));
+// How far an arrow released at this draw will reach (the bow curve in fx.js).
+const shotRange = (draw) => ARROW.range(draw);
 const isPerfect = () => player.draw >= 1 && player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow;
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -967,13 +972,9 @@ function fireArrow() {
   const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
   const a = arrows.fire(origin, dir, player.draw, perfect);
   tally(perfect ? 'shotPerfect' : player.draw >= 1 ? 'shotFull' : player.draw >= 0.5 ? 'shotHalf' : 'shotTap');
-  // Nock beat: a short re-nock after every arrow. Under half draw is a snap shot:
-  // short and soft, enough to interrupt a lunge, not enough to farm with.
+  // Nock beat: a short re-nock after every arrow. A short draw is short and soft by the
+  // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
   player.nockT = COMBAT.nockTime;
-  if (player.draw < 0.5) {
-    a.snap = true;
-    a.range = COMBAT.snapRange;
-  }
   sfx.release(player.draw, perfect);
   state.shots++;
   flow.onShot();
@@ -1547,7 +1548,7 @@ if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
 window.__wardrobe = wardrobe;
 
 const timer = new THREE.Timer();
-const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => ARROW.damage(d), perfect: () => isPerfect() };
+const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => Math.min(3, Math.floor(ARROW.damage(d) + 1e-6)), perfect: () => isPerfect() };
 let frames = 0;
 applyTier();
 player.hp = TUNE.maxHp;
