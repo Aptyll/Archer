@@ -282,6 +282,11 @@ function devSkipWave() {
   state.toSpawn = 0;
   for (const e of enemies) if (!(e.dying >= 0) && !e.dead) killEnemy(e);
 }
+// Counts how often each mechanic actually happens in a run (read by tools/bots.mjs).
+const tally = (k, n = 1) => {
+  const t = (state.tally ||= {});
+  t[k] = (t[k] || 0) + n;
+};
 
 // ---------------------------------------------------------------------------
 // Input
@@ -414,6 +419,7 @@ function restart() {
     over: false, paused: false, hitStop: 0, shake: 0,
   });
   player.nockT = 0;
+  state.tally = {};
   flow.reset();
   document.getElementById('gameover').classList.add('hidden');
   camTarget.copy(player.pos);
@@ -627,6 +633,7 @@ function hitEnemy(e, arrow) {
   if (e.hooded && side < -0.3 && !e.hoodOpen()) {
     if (arrow.perfect) {
       e.breakHood();
+      tally('hoodBreak');
       hud.floater(at, 'Hood broken', 'crit');
       fx.burst(arrow.pos, P.leaf, 12, { speed: 3.5, up: 3, size: 0.1, life: 0.6 });
     } else {
@@ -634,6 +641,7 @@ function hitEnemy(e, arrow) {
       hud.floater(at, 'Blocked', 'block');
       fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
       sfx.hit('block');
+      tally('hoodBlock');
       return 'deflect';
     }
   }
@@ -649,10 +657,12 @@ function hitEnemy(e, arrow) {
   if (e.weakBack && side > 0.45) {
     dmg *= 3;
     tag = 'weak';
+    tally('weakHit');
   }
   e.hp -= dmg;
   e.flash = 1;
   e.hitT = 1;
+  if (arrow.bounced) tally('bankHit');
   if (!arrow.counted) {
     arrow.counted = true;
     state.hits++;
@@ -904,6 +914,8 @@ function fireArrow() {
   // so the arrow travels exactly along the drawn indicator.
   const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
   const a = arrows.fire(origin, dir, player.draw, perfect);
+  tally(perfect ? 'shotPerfect' : player.draw >= 1 ? 'shotFull' : player.draw >= 0.5 ? 'shotHalf' : 'shotTap');
+  if (swayAmount() > 0.02) tally('shotSwayed');
   if (LAB.nock) {
     player.nockT = LAB_TUNE.nockTime;
     if (player.draw < 0.5) {
@@ -923,6 +935,7 @@ function fireArrow() {
   // Small recoil nudge opposite the shot, then speed recovers.
   player.vel.addScaledVector(dir, -TUNE.releaseNudge);
   player.recoverT = 0;
+  return a;
 }
 
 const rolling = () => player.rollAge >= 0;
@@ -1246,6 +1259,7 @@ function updateEnemies(dt) {
         // Wall slam: a perfect knockback into cover.
         a.slamWatch = 0;
         a.stun = 0.6;
+        tally('wallSlam');
         a.kb.set(0, 0, 0);
         a.hp -= 2;
         a.flash = 1;
@@ -1268,6 +1282,7 @@ function updateEnemies(dt) {
           if (d < (a.r + b.r) * 1.05) {
             (a.bowled ||= new Set()).add(b);
             (b.bowled ||= new Set()).add(a); // no bowling back
+            tally('bowlHit');
             b.kb.addScaledVector(a.kb, 0.7);
             b.hp -= 1;
             b.flash = 1;
@@ -1480,7 +1495,10 @@ function step(dt) {
   feedFoliage(dt);
   if (state.focusT > 0) {
     state.focusT -= dt;
-    if (state.focusT <= 0) state.focus = 0;
+    if (state.focusT <= 0) {
+      tally(enemies.length ? 'focusLostInFight' : 'focusLostBetweenWaves');
+      state.focus = 0;
+    }
   }
   if (!state.over && state.wave > 0) state.runTime += dt;
   world.update(state.time);
@@ -1491,7 +1509,7 @@ function step(dt) {
   state.warmup = flow.holding;
   updateThorns(dt);
   updateShockwaves(dt);
-  arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P });
+  arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P, onBounce: () => tally('bounce') });
   fx.update(dt);
   updateCamera(dt);
   hud.update(dt, hudCtx);
@@ -1514,6 +1532,43 @@ if (params.has('test')) {
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (dashBufferT = TUNE.rollBuffer),
     slide: () => (slideBufferT = TUNE.rollBuffer),
+    // Scenario helpers for per-mechanic checks (tools/mechanics.mjs).
+    // spawn: an enemy at (x, z), already past its spawn animation.
+    spawn(typeId, x, z) {
+      const e = spawnEnemy(typeId, x, z);
+      e.spawn = 1;
+      return e;
+    },
+    // fire: one arrow at the given draw power, perfect or not, along the current
+    // aim or along (dx, dz) when given. Returns the arrow.
+    fire(power = 1, perfect = false, dx, dz) {
+      if (dx !== undefined) aimDir.set(dx, 0, dz).normalize();
+      player.draw = power;
+      player.fullAge = power >= 1 ? (perfect ? 0 : ARROW.perfectWindow + 1e-3) : -1;
+      const a = fireArrow();
+      player.draw = 0;
+      player.drawing = false;
+      player.fullAge = -1;
+      return a;
+    },
+    // clear: an empty glade with wave spawning held until restart.
+    clear() {
+      for (const e of enemies) {
+        e.bar.dispose(scene);
+        scene.remove(e.group);
+      }
+      enemies.length = 0;
+      for (const t of thorns) {
+        scene.remove(t.mesh);
+        thornPool.push(t.mesh);
+      }
+      thorns.length = 0;
+      while (arrows.list.length) arrows.remove(0);
+      if (flow.holding) flow.skip();
+      state.toSpawn = 0;
+      state.phase = 'intermission';
+      state.phaseT = 1e9;
+    },
   };
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
