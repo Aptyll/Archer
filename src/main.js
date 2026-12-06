@@ -9,7 +9,7 @@ import { Sound } from './audio.js';
 const sfx = new Sound();
 import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
-import { LAB, LAB_TUNE, initLab, toggleLabPanel, packPlan, skewerName, skewerBonus } from './lab.js';
+import { LAB, LAB_TUNE, initLab, toggleLabPanel, packPlan, skewerName, skewerBonus, launchBody, flyStep, BankPreview } from './lab.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, Records } from './trial.js';
 import { store } from './store.js';
@@ -148,6 +148,7 @@ const M = matCache(S);
 const world = buildWorld(scene, S, M, mulberry32(1337));
 const fx = new Particles(scene, S);
 const indicator = new DrawIndicator(scene, S);
+const bankPreview = new BankPreview(scene, '#fff1c1');
 const arrows = new Arrows(scene, S, M);
 
 const archer = createArcher(S, M);
@@ -581,7 +582,8 @@ function spawnPoint(typeId) {
   return [Math.cos(a) * (PLAY_R - 0.5), Math.sin(a) * (PLAY_R - 0.5)];
 }
 
-function killEnemy(e, arrow) {
+const SLIMES = new Set(['small', 'purple', 'big']);
+function killEnemy(e, arrow, launch) {
   // Score now; the body inflates for a beat and then pops (see updateEnemies).
   e.dying = 0;
   const pts = Math.round(e.type.score * FOCUS_MULT[state.focus]);
@@ -590,6 +592,12 @@ function killEnemy(e, arrow) {
   if (pts) hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), `+${pts}`, 'heal');
   state.hitStop = 0.05;
   if (e.lunge) e.mat.emissive.set(0xffffff);
+  if (LAB.bodies && arrow && !e.practice && SLIMES.has(e.typeId)) {
+    // Bodies fly: strong arrows launch what they kill; a body knocked loose by
+    // another body keeps most of that body's speed.
+    if (launch) launchBody(e, launch.x, launch.z, launch.speed, arrow);
+    else if (arrow.power >= 1) launchBody(e, arrow.vel.x, arrow.vel.z, arrow.perfect ? LAB_TUNE.bodySpeedPerfect : LAB_TUNE.bodySpeed, arrow);
+  }
   if (arrow && !e.practice) {
     arrow.kills = (arrow.kills || 0) + 1;
     const n = arrow.kills;
@@ -677,7 +685,7 @@ function hitEnemy(e, arrow) {
   const kb = arrow.snap ? 0 : arrow.perfect ? 22 : 4 + arrow.power * 8;
   e.kb.addScaledVector(tmp, kb / e.r / (e.type.kbResist || 1));
   if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
-  if (e.typeId === 'small' || e.typeId === 'purple') e.bowling = 0.4;
+  if ((e.typeId === 'small' || e.typeId === 'purple') && !LAB.bodies) e.bowling = 0.4;
   hud.floater(at, tag === 'weak' ? `${dmg}!` : String(dmg), tag);
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
@@ -895,7 +903,7 @@ const axis = (pos, neg) => {
 const FOCUS_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
 const isPerfect = () => player.draw >= 1 && player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow;
 const swayAmount = () =>
-  player.draw >= 1 && player.fullAge > ARROW.perfectWindow
+  !LAB.steady && player.draw >= 1 && player.fullAge > ARROW.perfectWindow
     ? THREE.MathUtils.degToRad(TUNE.sway) * Math.min(1, (player.fullAge - ARROW.perfectWindow) / TUNE.swayRamp)
     : 0;
 const swayDir = new THREE.Vector3();
@@ -1182,6 +1190,27 @@ function updatePlayer(dt) {
   player.bar.update(dt, player.pos, 2.35, camera);
 
   indicator.update(dt, state.time, player.pos, player.yaw, player.drawing ? swayedAim() : aimDir, player.draw, ARROW.range(Math.max(player.draw, TUNE.minDraw)), player.drawing);
+  {
+    // Bounce preview: only full and perfect arrows ricochet, so only show it near full draw.
+    const d = swayedAim();
+    const o = tmp.set(player.pos.x + d.x * (ARROW.muzzle + ARROW.tip), 0, player.pos.z + d.z * (ARROW.muzzle + ARROW.tip));
+    bankPreview.update(dt, LAB.bank && player.drawing && player.draw >= 0.85, o, d, ARROW.range(1), world.colliders);
+  }
+}
+
+// A flying body bumps a living enemy: 1 damage and a shove, once per body.
+function bodyBump(b, f, speed) {
+  tally('bodyHit');
+  b.hp -= 1;
+  b.flash = 1;
+  b.hitT = 1;
+  b.bar.set(Math.max(0, b.hp) / b.type.hp);
+  const l = Math.hypot(f.vx, f.vz) || 1;
+  b.kb.x += ((f.vx / l) * 7) / b.r / (b.type.kbResist || 1);
+  b.kb.z += ((f.vz / l) * 7) / b.r / (b.type.kbResist || 1);
+  hud.floater(new THREE.Vector3(b.pos.x, b.barHeight(), b.pos.z), '1', '');
+  sfx.hit('');
+  if (b.hp <= 0) killEnemy(b, f.arrow, { x: f.vx, z: f.vz, speed: speed * LAB_TUNE.bodyChain });
 }
 
 const enemyCtx = {
@@ -1205,6 +1234,19 @@ function updateEnemies(dt) {
       e.bar.dispose(scene);
       scene.remove(e.group);
       enemies.splice(i, 1);
+      continue;
+    }
+    if (e.dying >= 0 && e.fly) {
+      const end = flyStep(e, dt, enemies, collideCircle, bodyBump);
+      if (end) {
+        if (end === 'splat') {
+          tally('splat');
+          fx.burst(tmp.set(e.pos.x, 0.6, e.pos.z), P[e.type.color], 16, { speed: 6, up: 4, size: 0.16, life: 0.6 });
+          state.shake = Math.max(state.shake, 0.22);
+        }
+        e.group.rotation.z = 0;
+        popEnemy(e);
+      }
       continue;
     }
     if (e.dying >= 0) {
@@ -1493,7 +1535,7 @@ function frame() {
 
 function step(dt) {
   feedFoliage(dt);
-  if (state.focusT > 0) {
+  if (state.focusT > 0 && !(LAB.focus && enemies.length === 0)) {
     state.focusT -= dt;
     if (state.focusT <= 0) {
       tally(enemies.length ? 'focusLostInFight' : 'focusLostBetweenWaves');

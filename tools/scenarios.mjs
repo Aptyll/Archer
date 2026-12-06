@@ -6,7 +6,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 async function run(name, fn, arg) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.on('pageerror', (e) => console.log('pageerror', e.message));
-  await page.goto(`${base}?test=1&seed=7&lab=`);
+  await page.goto(`${base}?test=1&seed=7&lab=${process.env.LABQ || ""}`);
   await page.waitForFunction(() => !!window.__g);
   console.log(name, JSON.stringify(await page.evaluate(fn, arg)));
   await page.close();
