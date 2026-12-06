@@ -28,7 +28,8 @@ new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for an
 repeated, and run `npm run perf` before and after adding world detail.
 
 `npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
-perfect window, pierce, weak points, ricochet, wall slam, bowling, focus) through the
+perfect window, pierce, weak points, ricochet, wall slam, bowling, focus, beetle shell,
+boar charge) through the
 real draw-and-release input and compares the outcome with the design numbers. It needs
 `window.__g` and a spawn helper (`g.spawn` or `window.__spawn`) under `?test=1`. It runs
 on every pull request and gates the deploy together with the smoke check. When you add

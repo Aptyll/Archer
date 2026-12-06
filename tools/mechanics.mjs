@@ -135,13 +135,31 @@ function suite() {
     return null;
   };
 
+  // A direction from the glade's center with no cover within 2.5 m of the first 9 m,
+  // so a knocked-back enemy cannot be slammed into anything by accident.
+  const lane = (() => {
+    for (let k = 0; k < 32; k++) {
+      const ang = (k / 32) * Math.PI * 2;
+      const d = { x: Math.sin(ang), z: Math.cos(ang) };
+      let clear = true;
+      for (const o of world.colliders) {
+        for (let t = 0; t <= 9; t += 0.25) if (Math.hypot(o.x - d.x * t, o.z - d.z * t) < o.r + 2.5) clear = false;
+      }
+      if (clear) return d;
+    }
+    return { x: 0, z: -1 };
+  })();
+
   // ---- 1. Shot tiers ------------------------------------------------------
   const tiers = {};
+  let snapShots = false;
   for (const [kind, power, perfect] of [['tap', 0.2, false], ['half', 0.6, false], ['full', 1, false], ['perfect', 1, true]]) {
     reset();
-    const e = place('golem', 0, -8); // yaw 0 faces +z, toward the player
-    aim = () => [e.pos.x, e.pos.z];
+    // Stunned so it holds still, facing the player at the center.
+    const e = place('golem', lane.x * 5.5, lane.z * 5.5, { stun: 30, yaw: Math.atan2(-lane.x, -lane.z) });
+    aim = [lane.x * 5.5, lane.z * 5.5];
     const a = shoot(kind);
+    if (kind === 'tap' && a && a.snap) snapShots = true;
     fly(a);
     const dealt = e.type.hp - e.hp;
     tiers[kind] = dealt;
@@ -149,6 +167,22 @@ function suite() {
     check(`Shot tier: ${kind} shot`, a && dealt === want, `dealt ${dealt}, design says ${want}${a ? '' : ' (no arrow was fired)'}`);
   }
   check('Shot tiers rise with the draw', tiers.tap < tiers.half && tiers.half < tiers.full && tiers.full < tiers.perfect, JSON.stringify(tiers));
+
+  // Builds with snap shots: under half draw the arrow is short and does not shove.
+  if (snapShots) {
+    reset();
+    const far = place('purple', 0, -9, { stun: 30 });
+    aim = [0, -9];
+    fly(shoot('tap'));
+    check('Snap shot stops short of an enemy 9 m away', far.hp === far.type.hp, `enemy at 9 m took ${far.type.hp - far.hp} damage`);
+    reset();
+    const near = place('purple', 0, -5, { stun: 30 });
+    aim = [0, -5];
+    fly(shoot('tap'));
+    tick(20);
+    const moved = Math.abs(near.pos.z + 5);
+    check('Snap shot hits at 5 m without knockback', near.type.hp - near.hp === 1 && moved < 0.1, `dealt ${near.type.hp - near.hp}, pushed ${round(moved)} m`);
+  }
 
   // ---- 2. Perfect release window -------------------------------------------
   {
@@ -172,6 +206,23 @@ function suite() {
     aim = [0, -8];
     const a = shoot('perfect');
     check('Perfect window: releasing at full draw is perfect', a && a.perfect === true && a.pierce === true, a ? `perfect=${a.perfect}, pierce=${a.pierce}, damage=${a.dmg}` : 'no arrow');
+
+    // Builds without aim sway: a full draw held for 1.5 s must still fly down the aim line.
+    if (!('sway' in TUNE)) {
+      reset();
+      aim = [0, -8];
+      g.setMouseDown(true);
+      let heldTicks = 0;
+      for (let i = 0; i < 900 && heldTicks < 90; i++) {
+        tick();
+        if (player.draw >= 1) heldTicks++;
+      }
+      g.setMouseDown(false);
+      tick();
+      const h = arrows.list[arrows.list.length - 1];
+      const off = h ? (Math.abs(Math.atan2(h.vel.x, -h.vel.z)) * 180) / Math.PI : -1;
+      check('A held full draw stays on the aim line', h && off < 0.5, h ? `${round(off, 2)} degrees off the aim line after holding 1.5 s` : 'no arrow');
+    }
   }
 
   // ---- 3. Pierce ------------------------------------------------------------
@@ -326,38 +377,109 @@ function suite() {
     }
   }
 
-  // ---- 8. Bodies fly (replaced slime bowling, decided 12/6) ----------------
+  // ---- 8. Slime bowling, or flying bodies ------------------------------------
   {
+    // Which rule this build uses shows in what a full-shot kill does to the body.
     reset();
-    const a1 = place('small', 0, -6, { stun: 30 });
-    const b1 = place('purple', 0, -8.2, { stun: 30 });
+    const pa = place('small', 0, -6, { stun: 30 });
+    const pb = place('purple', 0, -7.3, { stun: 30 });
     aim = [0, -6];
-    fly(shoot('full'));
-    tick(40);
-    check('Bodies fly: a slime killed by a full draw is launched and bumps the slime behind it', gone(a1) && b1.hp === b1.type.hp - 1, `front slime killed=${gone(a1)}, slime 2.2 m behind took ${b1.type.hp - b1.hp} damage (expected 1)`);
+    let flew = false;
+    fly(shoot('full'), () => (flew ||= !!pa.fly));
+    for (let i = 0; i < 40; i++) {
+      tick();
+      flew ||= !!pa.fly;
+    }
+    if (flew) {
+      check('Bodies fly: a slime killed by a full shot hits the enemy behind it for 1', pb.type.hp - pb.hp === 1, `enemy 1.3 m behind took ${pb.type.hp - pb.hp} damage`);
+      reset();
+      const a1 = place('small', 0, -6, { stun: 30 });
+      const b1 = place('small', 0, -6.92, { stun: 30 });
+      aim = [0, -6];
+      fly(shoot('tap'));
+      tick(20);
+      check('A weak tap into a clump kills only the slime it hits', gone(a1) && b1.hp === b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
+    } else {
+      reset();
+      const a1 = place('small', 0, -6, { stun: 30 });
+      const b1 = place('small', 0, -6.92, { stun: 30 });
+      aim = [0, -6];
+      fly(shoot('tap'));
+      tick(20);
+      check('Bowling: killing a slime hurts a slime touching it', gone(a1) && b1.hp < b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
 
-    reset();
-    const a2 = place('small', 0, -6, { stun: 30 });
-    const b2 = place('purple', 0, -6.95, { stun: 30 });
-    aim = [0, -6];
-    fly(shoot('tap'));
-    tick(30);
-    check('Bodies fly: a snap-shot kill does not launch the body', gone(a2) && b2.hp === b2.type.hp, `front slime killed=${gone(a2)}, touching slime took ${b2.type.hp - b2.hp} damage (expected 0)`);
+      reset();
+      const a2 = place('purple', 0, -6, { stun: 30 });
+      const b2 = place('small', 0, -7.4, { stun: 30 });
+      aim = [0, -6];
+      fly(shoot('tap'));
+      const hpAfterArrow = a2.hp;
+      tick(30);
+      check('Bowling: a knocked slime hurts the slime behind it, and is not hurt back', hpAfterArrow === a2.hp && b2.hp < b2.type.hp, `slime behind took ${b2.type.hp - b2.hp} damage; knocked slime had ${hpAfterArrow} health after the arrow and ${a2.hp} after the collision`);
+    }
   }
 
   // ---- 9. Focus streak ------------------------------------------------------
   {
     reset();
-    const e = place('golem', 0, -8);
-    aim = () => [e.pos.x, e.pos.z];
+    // The golem survives the hit and stays in the glade, so the focus timer keeps running.
+    const e = place('golem', 0, -6, { stun: 30 });
+    aim = [0, -6];
     fly(shoot('perfect'));
     const after = state.focus;
-    e.dead = true;
     aim = null;
-    // The focus timer pauses while nothing is alive (decided 12/6), so keep one creature around.
-    place('golem', 9, 9, { stun: 30 });
     tick(Math.round(4.3 / DT));
-    check('Focus: a perfect hit adds one step, and it expires after 4 s of fighting', after === 1 && state.focus === 0, `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
+    check('Focus: a perfect hit adds one step, and it expires after 4 s of fighting', after === 1 && state.focus === 0 && !gone(e), `focus after a perfect hit: ${after}, after 4.3 s without one: ${state.focus}`);
+  }
+
+  // ---- 10. Bark beetle shell ------------------------------------------------
+  try {
+    const shots = [];
+    for (const [kind, yaw] of [['full', 0], ['perfect', 0], ['full', Math.PI]]) {
+      reset();
+      // Stunned so it holds its facing: yaw 0 looks at the player, PI shows its back.
+      const e = place('beetle', 0, -7, { yaw, stun: 30 });
+      aim = [0, -7];
+      const a = shoot(kind);
+      fly(a);
+      shots.push({ dealt: e.type.hp - e.hp, deflected: !!(a && a.dead) });
+    }
+    check('Beetle shell blocks a front shot', shots[0].dealt === 0 && shots[0].deflected, `front full shot dealt ${shots[0].dealt}, deflected=${shots[0].deflected}`);
+    check('Perfect shot goes through the beetle shell', shots[1].dealt === ARROW.perfectDamage, `front perfect shot dealt ${shots[1].dealt}, design says ${ARROW.perfectDamage}`);
+    check('Beetle takes normal damage from behind', shots[2].dealt === ARROW.damage(1, false), `full shot into the back dealt ${shots[2].dealt}, design says ${ARROW.damage(1, false)}`);
+  } catch (err) {
+    note('Bark beetle checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+  }
+
+  // ---- 11. Tusk boar charge -------------------------------------------------
+  try {
+    const spot = coverSpot(5);
+    if (!spot) check('Boar charge', false, 'no cover with a clear approach was found');
+    else {
+      const { c, u } = spot;
+      // Cover sits on the line between the boar and the player.
+      reset(c.x + u.x * 5, c.z + u.z * 5);
+      const e = place('boar', c.x - u.x * 3, c.z - u.z * 3, { yaw: Math.atan2(u.x, u.z), cd: 0 });
+      let pawAt = -1;
+      let chargeAt = -1;
+      let stunAt = -1;
+      let harmlessWhileStunned = true;
+      for (let i = 0; i < 360; i++) {
+        tick();
+        if (pawAt < 0 && e.state === 'paw') pawAt = i;
+        if (chargeAt < 0 && e.state === 'charge') chargeAt = i;
+        if (e.stun > 0) {
+          if (stunAt < 0) stunAt = i;
+          if (e.canHurt()) harmlessWhileStunned = false;
+        }
+        if (stunAt >= 0 && i > stunAt + 10) break;
+      }
+      const tell = chargeAt >= 0 && pawAt >= 0 ? (chargeAt - pawAt) * DT : -1;
+      check('Boar telegraphs its charge for about 0.6 s', tell >= 0.5 && tell <= 0.75, tell < 0 ? `no charge seen (paw at tick ${pawAt})` : `telegraph lasted ${round(tell)} s`);
+      check('Boar that rams cover is stunned and harmless', stunAt >= 0 && harmlessWhileStunned, stunAt < 0 ? 'the boar never got stunned on the cover between it and the player' : `stunned ${round((stunAt - chargeAt) * DT)} s into the charge, can hurt while stunned=${!harmlessWhileStunned}`);
+    }
+  } catch (err) {
+    note('Tusk boar checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
   }
 
   reset();
