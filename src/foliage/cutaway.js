@@ -19,7 +19,12 @@ export function patchCutaway(mat, U) {
     sh.uniforms.uCamDir = U.uCamDir;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vCutW;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvCutW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+vCutW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+#else
+vCutW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+#endif`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${HEAD}`)
       .replace(
