@@ -33,19 +33,24 @@ await run('clump, one perfect arrow', new Function('arg', sim + `
   tick(1.2);
   return { type: arg.type, kills: g.state.kills - before, alive: g.enemies.filter((e) => !(e.dying >= 0)).length, tally: g.state.tally, spread: g.enemies.map((e) => +Math.hypot(e.pos.x - g.player.pos.x, e.pos.z - g.player.pos.z).toFixed(1)) };
 `), { type: 'purple' });
-// Aim sway: how far off does a held full draw drift at 12 m?
-await run('sway at 12 m', new Function('arg', sim + `
+// Focus streak: a streak alive at wave clear should still be alive 6 s later with nothing alive.
+await run('focus across an empty glade', new Function('arg', sim + `
   g.clear(); tick(0.1);
-  const out = [];
-  for (const hold of [0.2, 0.5, 1.0, 2.0]) {
-    g.mouse.set(0.3, 0.3); g.setMouseDown(true); tick(g.TUNE.drawTime + hold);
-    let max = 0;
-    for (let i = 0; i < 60; i++) { tick(1 / 60); }
-    g.setMouseDown(false); tick(0.02);
-    const a = g.arrows.list[g.arrows.list.length - 1];
-    out.push({ hold, speed: +Math.hypot(a.vel.x, a.vel.z).toFixed(1) });
-    tick(0.6);
-  }
-  return { swayDeg: g.TUNE.sway, ramp: g.TUNE.swayRamp, offAt12m: +(Math.tan(g.TUNE.sway * Math.PI / 180) * 12).toFixed(2), slimeRadius: 0.5 };
+  g.spawn('small', g.player.pos.x, g.player.pos.z + 6); tick(0.05);
+  g.fire(1, true, 0, 1); tick(0.5);
+  const after = g.state.focus;
+  tick(6);
+  return { focusAfterPerfectKill: after, focusSixSecondsLater: g.state.focus };
+`), {});
+// Snap shot: reach and knockback of a shot under half draw.
+await run('snap shot', new Function('arg', sim + `
+  g.clear(); tick(0.1);
+  const near = g.spawn('purple', g.player.pos.x, g.player.pos.z + 6);
+  const far = g.spawn('purple', g.player.pos.x + 3, g.player.pos.z + 9);
+  tick(0.05);
+  const z0 = near.pos.z;
+  g.fire(0.3, false, 0, 1); tick(0.4);
+  g.fire(0.3, false, 3, 9); tick(0.6);
+  return { nearHp: near.hp, nearPushed: +(near.kb.length()).toFixed(2), farHp: far.hp, nock: g.TUNE ? undefined : undefined };
 `), {});
 await browser.close();
