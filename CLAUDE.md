@@ -15,6 +15,7 @@ npm run perf     # draw calls and triangles per frame (not frame rate)
 npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
 npm run trial    # the whole trial from wave one to the win card (structure, not difficulty)
 npm run launch   # a fresh visit with no test hook reaches wave 1 (title, warm-up, first wave)
+npm run layout   # checks the hand-placed cover against its rules, scores it, draws it top-down
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -96,18 +97,19 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
 | `src/vision.js` | Fog of war: what the hunter can see (a radius, minus sight shadows behind cover with `sight: true` or `h > 0.9`), which creatures, bars and shots are drawn, and the sight mask that post.js dims hidden ground with. Values in `FOG` (panel: Fog of war). `vision.fade = 0` lifts it for a title shot or cutscene |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
+| `src/layout.js` | The arena's size (`GLADE_R`, `PLAY_R`; never hard-code them) and the hand-placed cover table: where each tree, stump, boulder and fallen log stands and what it is for. Data only. Run `npm run layout` after editing it |
 | `src/archer.js` | Ranger model and animation |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
 | `src/creature-parts.js` | Looks only for every creature (slimes, golem, spitter, boar, beetle, guardians): merged, vertex painted meshes and their materials, all in the simple round style Noah chose. View them at `/tools/creatures.html` under `npm run dev` |
 | `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
-| `src/combat.js` | Decided core combat rules: nock beat, guard and opening (chip values, open ring), creatures lead their aim, slime lunge, pack spawns, bodies fly, bounce preview |
+| `src/combat.js` | Decided core combat rules: nock beat, guard and opening (chip values, open ring), creatures lead their aim, slime lunge, where creatures appear (`spawnSpot`: out of sight, 14 to 17 m from the archer) and pack spawns, bodies fly |
 | `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
 | `src/wind.js` | The one wind field (direction, gusts, travelling fronts) for grass, trees and clouds: `windAt` in GLSL and in JavaScript |
 | `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars |
-| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map. Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
+| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map, no aim line and no bounce preview (Noah, 7 December: arrows still ricochet, the path is not drawn). Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
 | `src/trialtrack.js` | The trial track: a bead per wave, diamonds for guardians, the current wave as a ring with one segment per creature, a sweep for the rest between waves. It shows under the wave banner between waves and as a wave begins, then leaves |
 | `src/edge-arrows.js` | Arrows on the screen edge that point at creatures in sight but out of view. They respect the fog of war; `EDGE` holds the switches (tuning panel, Edge arrows) |
 | `src/guardians.js` | Named guardians and the guardian bar |
@@ -120,6 +122,7 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
+| `tools/layout.mjs` | Checks the layout rules, scores the cover for the plays it offers and draws it top-down (no browser needed for the numbers) |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |

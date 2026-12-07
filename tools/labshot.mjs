@@ -21,23 +21,6 @@ console.log(await page.evaluate(new Function(tick + `
 `)));
 await page.waitForTimeout(700);
 await page.screenshot({ path: `${out}/bodies.png` });
-// Bounce preview: hold a full draw aimed at the nearest rock.
-console.log(await page.evaluate(new Function(tick + `
-  g.clear(); tick(0.6);
-  const c = g.world.colliders.filter((c) => c.h < 3).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0];
-  g.player.pos.set(c.x - 5, 0, c.z - 2.2);
-  tick(0.3);
-  const v = new g.THREE.Vector3(c.x - 0.3, g.ARROW.height, c.z - 0.45).project(g.camera);
-  g.mouse.set(v.x, v.y);
-  g.setMouseDown(true);
-  tick(0.9);
-  const v2 = new g.THREE.Vector3(c.x - 0.3, g.ARROW.height, c.z - 0.45).project(g.camera);
-  g.mouse.set(v2.x, v2.y);
-  tick(0.05);
-  return JSON.stringify({ rock: [c.x, c.z, c.r], draw: g.player.draw });
-`)));
-await page.waitForTimeout(700);
-await page.screenshot({ path: `${out}/bank.png` });
 // Open cue: a golem stuck after its slam shows the cool ring; a boar trotting does not.
 console.log(await page.evaluate(new Function(tick + `
   g.setMouseDown(false);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeArrowMesh } from './archer.js';
+import { bounceNormal } from './layout.js';
 
 // ---------------------------------------------------------------------------
 // Particles: one instanced mesh, pooled.
@@ -249,6 +250,8 @@ export class Arrows {
         continue;
       }
       for (const c of colliders) {
+        // An arrow that banked off a log never meets that log again: its side is flat.
+        if (a.offLog && c.id === a.offLog) continue;
         const t = segCircle(p0, p1, c.x, c.z, c.r);
         if (t >= 0 && a.bounces > 0) {
           // Ricochet: reflect the horizontal velocity about the surface normal.
@@ -256,14 +259,14 @@ export class Arrows {
           a.bounced = true;
           ctx.onBounce?.(a);
           a.pos.addScaledVector(a.vel, -dt * (1 - t));
-          // Normal at the tip that touched the cover, not the arrow's center.
+          // Normal at the tip that touched the cover, not the arrow's center. Round
+          // cover bounces off its curve, a log's long side like a flat mirror.
           const tipP = tipOf(a, _p1);
-          const nx = tipP.x - c.x;
-          const nz = tipP.z - c.z;
-          const nl = Math.hypot(nx, nz) || 1;
-          const dot = (a.vel.x * nx + a.vel.z * nz) / nl;
-          a.vel.x -= (2 * dot * nx) / nl;
-          a.vel.z -= (2 * dot * nz) / nl;
+          const [nx, nz] = bounceNormal(c, tipP.x, tipP.z);
+          if (c.nx !== undefined) a.offLog = c.id;
+          const dot = a.vel.x * nx + a.vel.z * nz;
+          a.vel.x -= 2 * dot * nx;
+          a.vel.z -= 2 * dot * nz;
           a.vel.y = 0;
           a.traveled = Math.min(a.traveled, a.range * 0.4); // a bank shot gets some reach back
           a.hit.clear();
