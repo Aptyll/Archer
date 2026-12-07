@@ -850,6 +850,8 @@ export function createAbilities(g) {
   }
 
   function update(dt) {
+    // Leaving for another place (a journey between worlds): what lies on this ground stays behind.
+    if (g.locked() && !state.over && (traps.length || zones.length)) clearWorld();
     for (const h of hunters) {
       const st = stateOf(h);
       h.castT = Math.max(0, (h.castT || 0) - dt);
@@ -881,6 +883,16 @@ export function createAbilities(g) {
     updateRings(dt);
   }
 
+  // Everything an ability left in the world: rains, traps, marks, rings, streaks.
+  function clearWorld() {
+    for (const zn of zones) drop(zn.group);
+    for (const t of traps) drop(t.group);
+    for (const m of marks) drop(m.m);
+    for (const q of rings) drop(q.m);
+    zones.length = traps.length = marks.length = rings.length = bolts.length = later.length = live.length = segs.length = 0;
+    if (streaks) streaks.visible = false;
+  }
+
   // A new run: every cooldown ready, nothing left on the ground or in the air.
   function reset() {
     for (const h of hunters) {
@@ -895,12 +907,7 @@ export function createAbilities(g) {
       h.drawRate = 1;
       h.eagleT = 0;
     }
-    for (const zn of zones) drop(zn.group);
-    for (const t of traps) drop(t.group);
-    for (const m of marks) drop(m.m);
-    for (const q of rings) drop(q.m);
-    zones.length = traps.length = marks.length = rings.length = bolts.length = later.length = live.length = segs.length = 0;
-    if (streaks) streaks.visible = false;
+    clearWorld();
   }
 
   // Put an ability on a slot (0 Q, 1 E, 2 R). A skill that already sits on the other

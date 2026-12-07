@@ -2095,7 +2095,7 @@ const abilities = createAbilities({
   threat: (e, h, dmg) => party.addThreat(e, h, dmg),
   dmgMul: () => gearB.dmgMul * perkB.dmgMul,
   rolling,
-  locked: () => state.over || flow.holding,
+  locked: () => state.over || flow.holding || state.phase === 'travel', // travel: between worlds (no fighting there)
   busy: () => state.paused || menuUp() || wardrobe.active || opening.active,
   onCast: () => flow.onAbility?.(),
 });
