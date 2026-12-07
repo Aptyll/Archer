@@ -863,6 +863,8 @@ async function toggleGui() {
   {
     const c = gui.addFolder('Title shot');
     for (const [k, min, max, step] of [['pitch', 8, 55, 0.5], ['yaw', -45, 45, 0.5], ['zoom', 1, 5, 0.05], ['ahead', 0, 12, 0.1], ['side', -6, 6, 0.1], ['facing', -180, 180, 1], ['clear', 1, 16, 0.5], ['driftYaw', 0, 12, 0.1], ['driftPitch', 0, 5, 0.1], ['driftZoom', 0, 0.2, 0.005], ['driftPan', 0, 3, 0.05], ['driftPeriod', 10, 120, 1], ['settle', 0.3, 4, 0.05], ['vitalsAt', 0, 4, 0.05]]) c.add(OPENING, k, min, max, step);
+    const e = gui.addFolder('Ending shot');
+    for (const [k, min, max, step] of [['endZoom', 1, 4, 0.05], ['endPitch', 15, 55, 0.5], ['endTurn', -30, 30, 0.5], ['endSide', 0, 0.4, 0.01], ['endClear', 1, 16, 0.5], ['endIn', 0.5, 6, 0.1], ['endDrift', 0, 0.06, 0.002], ['endCard', 0.3, 4, 0.05], ['endPace', 0.05, 1, 0.01], ['endRing', 0, 4, 0.1]]) e.add(OPENING, k, min, max, step);
   }
 }
 
@@ -1372,7 +1374,7 @@ function showEnd(won, bonus = 0) {
   const run = state.runId;
   setTimeout(() => {
     if (run === state.runId && state.over) $('gameover').classList.remove('hidden');
-  }, won ? 1800 : 450);
+  }, won ? 1800 : opening.cardDelay); // after a fall the ending shot plays first (src/opening.js)
 }
 
 // ---------------------------------------------------------------------------
@@ -2168,6 +2170,22 @@ const opening = createOpening({
   },
 });
 if (opening.active) player.bar.group.visible = false;
+// A way back to the title: a quiet line under the end card. A cut to black, a fresh run
+// behind it, then the title shot as on a visit. (The pause menu gets its own line for
+// it once it is a registered list.)
+if (opening.canReplay) {
+  const toTitle = () =>
+    opening.replay(() => {
+      setPaused(false);
+      restart();
+      for (const h of hunters) h.bar.group.visible = false;
+    });
+  const b = document.createElement('button');
+  b.className = 'to-title';
+  b.textContent = 'Back to title';
+  b.addEventListener('click', toTitle);
+  document.querySelector('#gameover .card')?.append(b);
+}
 // Music moods, creature tells and where sounds sit on screen (src/soundscape.js).
 const soundscape = createSoundscape({
   sfx, music, state, enemies, hunters, camera,
@@ -2257,10 +2275,14 @@ function frame() {
   // The opening runs on real time, so a slow machine does not stretch the settle.
   const openDt = state.paused ? 0 : Math.min(realDt, 0.25);
   if (opening.active) return titleFrame(dt, openDt);
-  opening.update(openDt, state.wave);
-  if (!state.paused) step(dt);
+  opening.update(openDt, state.wave, state.over ? hunters : null); // a fall begins the ending shot
+  if (!state.paused) step(dt * opening.pace); // the ending shot slows the world
   heroPop.update();
+  // No health bars in the ending shot.
+  const bars = barOverlay.visible;
+  if (opening.ending) barOverlay.visible = false;
   post.render(scene, camera, true);
+  barOverlay.visible = bars;
 }
 
 function step(dt) {
@@ -2303,6 +2325,7 @@ function step(dt) {
   }
   perks.update(dt, { hit: (e, d) => allyHit(e, d, player), burst: (p, c, n, o) => fx.burst(p, c, n, o) });
   updateEnemies(dt);
+  opening.standBack(enemies); // only once the run is over
   soundscape.step();
   updateOpenCue(dt);
   updateWaves(dt);
@@ -2388,6 +2411,7 @@ if (params.has('test')) {
   };
   Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
   window.__g.HERO = HERO; // the hunter's light, for stills
+  window.__g.OPENING = OPENING; // tools/opening.mjs
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
