@@ -18,6 +18,7 @@ import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js'
 import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
+import { createOpening, OPENING } from './opening.js';
 import { store } from './store.js';
 import { createCamZoom } from './camzoom.js';
 import { createWardrobe } from './wardrobe.js';
@@ -141,7 +142,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
-camZoom = createCamZoom({ isBlocked: () => state.paused || state.over });
+camZoom = createCamZoom({ isBlocked: () => state.paused || state.over || opening.active });
 resize();
 
 // ---------------------------------------------------------------------------
@@ -337,7 +338,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => {
-  if (!state.over && !SHOT) setPaused(true);
+  if (!state.over && !SHOT && !opening.active) setPaused(true);
   keys.clear();
   mouseDown = false;
 });
@@ -490,8 +491,12 @@ async function toggleGui() {
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01], ['rollExitSpeed', 0, 14, 0.1], ['rollCarry', 0, 1, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
   {
+    const b = gui.addFolder('Bow curve');
+    for (const [k, min, max, step] of [['rangeMin', 0.5, 10, 0.1], ['rangeMax', 10, 34, 0.5], ['rangeCurve', 0.5, 3, 0.05], ['damageMax', 1, 6, 0.1], ['damageCurve', 0.5, 3, 0.05], ['knockMax', 0, 24, 0.5], ['perfectDamage', 3, 12, 0.5], ['perfectWindow', 0.04, 0.3, 0.01]]) b.add(ARROW, k, min, max, step);
+  }
+  {
     const c = gui.addFolder('Combat rules');
-    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['snapRange', 3, 14, 0.5], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
   }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
@@ -502,6 +507,10 @@ async function toggleGui() {
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
+  {
+    const c = gui.addFolder('Title shot');
+    for (const [k, min, max, step] of [['pitch', 8, 55, 0.5], ['yaw', -45, 45, 0.5], ['zoom', 1, 5, 0.05], ['ahead', 0, 12, 0.1], ['side', -6, 6, 0.1], ['facing', -180, 180, 1], ['clear', 1, 16, 0.5], ['driftYaw', 0, 12, 0.1], ['driftPitch', 0, 5, 0.1], ['driftZoom', 0, 0.2, 0.005], ['driftPan', 0, 3, 0.05], ['driftPeriod', 10, 120, 1], ['settle', 0.3, 4, 0.05], ['vitalsAt', 0, 4, 0.05]]) c.add(OPENING, k, min, max, step);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -735,10 +744,11 @@ function hitEnemy(e, arrow) {
   }
   e.bar.set(Math.max(0, e.hp) / e.type.hp);
   tmp.copy(arrow.vel).setY(0).normalize();
-  const kb = arrow.snap ? 0 : arrow.perfect ? 22 : 4 + arrow.power * 8;
+  const kb = arrow.perfect ? 22 : ARROW.knock(arrow.power);
   e.kb.addScaledVector(tmp, kb / e.r / (e.type.kbResist || 1));
   if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
-  hud.floater(at, tag === 'weak' ? `${dmg}!` : String(dmg), tag);
+  const shown = String(Math.round(dmg * 10) / 10);
+  hud.floater(at, tag === 'weak' ? `${shown}!` : shown, tag);
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow);
@@ -964,8 +974,8 @@ const axis = (pos, neg) => {
 };
 
 const FOCUS_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
-// How far an arrow released at this draw will reach: snap shots stop short.
-const shotRange = (draw) => (draw < 0.5 ? COMBAT.snapRange : ARROW.range(draw));
+// How far an arrow released at this draw will reach (the bow curve in fx.js).
+const shotRange = (draw) => ARROW.range(draw);
 const isPerfect = () => player.draw >= 1 && player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow;
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -977,13 +987,9 @@ function fireArrow() {
   const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
   const a = arrows.fire(origin, dir, player.draw, perfect);
   tally(perfect ? 'shotPerfect' : player.draw >= 1 ? 'shotFull' : player.draw >= 0.5 ? 'shotHalf' : 'shotTap');
-  // Nock beat: a short re-nock after every arrow. Under half draw is a snap shot:
-  // short and soft, enough to interrupt a lunge, not enough to farm with.
+  // Nock beat: a short re-nock after every arrow. A short draw is short and soft by the
+  // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
   player.nockT = COMBAT.nockTime;
-  if (player.draw < 0.5) {
-    a.snap = true;
-    a.range = COMBAT.snapRange;
-  }
   sfx.release(player.draw, perfect);
   state.shots++;
   flow.onShot();
@@ -1493,6 +1499,7 @@ function updateCamera(dt) {
   camera.position.x += (Math.random() - 0.5) * sh * 1.5;
   camera.position.z += (Math.random() - 0.5) * sh * 1.5;
   camera.lookAt(camera.position.x - camOffset.x, camera.position.y - camOffset.y, camera.position.z - camOffset.z);
+  opening.applyCamera(camTarget); // title shot and settle; does nothing in play
 }
 
 // ---------------------------------------------------------------------------
@@ -1542,7 +1549,10 @@ function stageShot() {
 function applySight() {
   vision.update(player.pos.x, player.pos.z);
   for (const e of enemies) {
-    const seen = vision.seen(e, e.pos.x, e.pos.z, e.r);
+    // A creature winding up a shot gives itself away for a moment (its glowing
+    // core is the attack warning), and the warm-up's straw target is never hidden.
+    if (e.wind > 0) e.shownUntil = state.time + 0.7;
+    const seen = vision.seen(e, e.pos.x, e.pos.z, e.r) || e.practice || state.time < e.shownUntil;
     vision.setHidden(e.group, !seen);
     e.bar.group.visible = seen;
   }
@@ -1578,8 +1588,32 @@ onLoadoutChange(() => archer.setLoadout(resolveLoadout()));
 if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
 window.__wardrobe = wardrobe;
 
+// Title shot, opening reveal and staged HUD (src/opening.js). Presentation only.
+const opening = createOpening({
+  params, camera, playPitch: PITCH, playYaw: YAW, dist: 60, cutWide: world.foliage.uniforms.uCutWide, fog: vision,
+  onBegin: () => {
+    player.bar.group.visible = true;
+    // Wave 1 waits for the camera to land.
+    state.phaseT = Math.max(state.phaseT, OPENING.settle + 0.2);
+    sfx.init();
+    sfx.swell();
+  },
+});
+if (opening.active) player.bar.group.visible = false;
+// The glade is alive behind the title: wind, fireflies, the ranger standing idle.
+function titleFrame(dt, openDt) {
+  opening.update(openDt, 0);
+  feedFoliage(dt);
+  world.update(state.time);
+  archer.root.rotation.y = OPENING.facing * (Math.PI / 180);
+  archer.animate(dt, { speed: 0, drawing: false, roll: -1, hurt: 0, dead: -1, t: state.time });
+  fx.update(dt);
+  opening.applyCamera(camTarget);
+  post.render(scene, camera);
+}
+
 const timer = new THREE.Timer();
-const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => ARROW.damage(d), perfect: () => isPerfect() };
+const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => Math.min(3, Math.floor(ARROW.damage(d) + 1e-6)), perfect: () => isPerfect() };
 let frames = 0;
 applyTier();
 player.hp = TUNE.maxHp;
@@ -1628,6 +1662,10 @@ function frame() {
     return;
   }
 
+  // The opening runs on real time, so a slow machine does not stretch the settle.
+  const openDt = state.paused ? 0 : Math.min(realDt, 0.25);
+  if (opening.active) return titleFrame(dt, openDt);
+  opening.update(openDt, state.wave);
   if (!state.paused) step(dt);
   post.render(scene, camera, true);
 }
