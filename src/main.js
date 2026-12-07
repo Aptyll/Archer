@@ -677,7 +677,8 @@ function updateOpenCue(dt) {
     const dx = e.pos.x - player.pos.x;
     const dz = e.pos.z - player.pos.z;
     const d = Math.hypot(dx, dz) || 1;
-    list.push({ e, open: isOpen(e, (dx * Math.sin(e.yaw || 0) + dz * Math.cos(e.yaw || 0)) / d) });
+    // A creature hidden by the fog of war shows no ring: the ring would give it away.
+    list.push({ e, open: e.seen !== false && isOpen(e, (dx * Math.sin(e.yaw || 0) + dz * Math.cos(e.yaw || 0)) / d) });
   }
   openCue.update(dt, list);
 }
@@ -1539,6 +1540,7 @@ function applySight() {
     const seen = vision.seen(e, e.pos.x, e.pos.z, e.r) || e.practice || state.time < e.shownUntil;
     vision.setHidden(e.group, !seen);
     e.bar.group.visible = seen;
+    e.seen = seen; // for anything else that marks a creature, such as the open ring
   }
   for (const th of thorns) th.mesh.visible = vision.seen(th, th.pos.x, th.pos.z, 0.3);
 }
