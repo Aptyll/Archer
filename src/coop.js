@@ -130,7 +130,6 @@ export function createCoop(g) {
     hunters.length = 1;
     scene.remove(second.rig.root);
     second.bar.group.visible = false;
-    second.bank.update(0, false, v.set(0, 0, 0), second.aimDir, 1, []);
     second.drawing = false;
     second.draw = 0;
     second.downed = false;
