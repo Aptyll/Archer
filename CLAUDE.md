@@ -93,7 +93,7 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/main.js` | Game loop, input, player, bow draw, waves, damage, camera, test hooks |
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
-| `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
+| `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
 | `src/vision.js` | Fog of war: what the hunter can see (a radius, minus sight shadows behind cover with `sight: true` or `h > 0.9`), which creatures, bars and shots are drawn, and the sight mask that post.js dims hidden ground with. Values in `FOG` (panel: Fog of war). `vision.fade = 0` lifts it for a title shot or cutscene |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
 | `src/archer.js` | Ranger model and animation |

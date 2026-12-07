@@ -21,6 +21,17 @@ export const ATMO = {
   fillPower: 1.05,
   // Grade: how far sunlit gold and blue shade are pushed apart on screen.
   splitTone: 0.8,
+  // Rim shade: the forest's shadow at the glade's edge is painted, not cast, so
+  // tall trees and a low sun do not put the fighting ground in the dark.
+  rimShade: 0.9, // 0 turns it off
+  rimStart: 12.5, // metres from the centre where the shade begins
+  rimWidth: 4.5, // metres over which it deepens
+  rimReach: 3, // how much further the shade reaches in on the sun's side
+  rimDapple: 0.7, // pools of sun inside the shade
+  rimColor: '#93a8dc',
+  // Soft bloom: only light brighter than sunlit white glows (eyes, fireflies, shots).
+  bloom: 0.55, // 0 turns it off
+  bloomThreshold: 1.0,
   // Cloud shadows drifting over the ground, downwind.
   cloudShade: 0.6, // 0 turns them off
   cloudSize: 30, // metres across one cloud
@@ -110,6 +121,7 @@ export function createAtmosphere(scene, post) {
   scene.add(hemi, sun, sun.target);
 
   const sunDir = new THREE.Vector3();
+  let dappleT = 0;
   function apply() {
     const el = THREE.MathUtils.degToRad(ATMO.sunElevation);
     const az = THREE.MathUtils.degToRad(ATMO.sunAzimuth);
@@ -129,6 +141,8 @@ export function createAtmosphere(scene, post) {
     if (!post) return;
     const u = post.material.uniforms;
     u.splitTone.value = ATMO.splitTone;
+    u.bloom.value = ATMO.bloom;
+    post.bloomMat.uniforms.threshold.value = ATMO.bloomThreshold;
     u.cloudAmt.value = ATMO.cloudShade;
     u.cloudScale.value = 1 / ATMO.cloudSize;
     // Threshold on the noise: the field is roughly uniform, so cover maps straight to it.
@@ -136,6 +150,12 @@ export function createAtmosphere(scene, post) {
     u.cloudSoft.value = ATMO.cloudSoft;
     u.cloudTint.value.set(ATMO.cloudColor);
     u.sunSlide.value.set(sunDir.x / sunDir.y, sunDir.z / sunDir.y);
+    u.rimAmt.value = ATMO.rimShade;
+    u.rim.value.set(ATMO.rimStart, ATMO.rimWidth, ATMO.rimDapple);
+    u.rimTint.value.set(ATMO.rimColor);
+    // Shift the shade's circle away from the sun, so it reaches in on the sun's side.
+    const flat = Math.hypot(sunDir.x, sunDir.z) || 1;
+    u.rimCentre.value.set((-sunDir.x / flat) * ATMO.rimReach, (-sunDir.z / flat) * ATMO.rimReach);
   }
   if (post) post.material.uniforms.tNoise.value = noiseTexture();
   apply();
@@ -155,6 +175,9 @@ export function createAtmosphere(scene, post) {
       u.cloudOff.value.y -= d.y * k;
       u.fogDrift.value.x -= d.x * dt * 0.02;
       u.fogDrift.value.y -= d.y * dt * 0.02;
+      // Dapples sway a little with the crowns above them.
+      dappleT += dt * (0.5 + WIND.uGust.value);
+      u.dappleOff.value.set(Math.sin(dappleT * 0.7) * 0.006, Math.cos(dappleT * 0.53) * 0.006);
     },
     // Tuning panel folder.
     gui(root) {
@@ -169,6 +192,14 @@ export function createAtmosphere(scene, post) {
       live(f.addColor(ATMO, 'groundColor'));
       live(f.add(ATMO, 'fillPower', 0.2, 1.6, 0.02));
       live(f.add(ATMO, 'splitTone', 0, 1, 0.02));
+      live(f.add(ATMO, 'rimShade', 0, 1, 0.02));
+      live(f.add(ATMO, 'rimStart', 6, 20, 0.25));
+      live(f.add(ATMO, 'rimWidth', 0.5, 10, 0.25));
+      live(f.add(ATMO, 'rimReach', 0, 8, 0.25));
+      live(f.add(ATMO, 'rimDapple', 0, 1, 0.02));
+      live(f.addColor(ATMO, 'rimColor'));
+      live(f.add(ATMO, 'bloom', 0, 2, 0.05));
+      live(f.add(ATMO, 'bloomThreshold', 0.5, 2, 0.02));
       live(f.add(ATMO, 'cloudShade', 0, 1, 0.02));
       live(f.add(ATMO, 'cloudSize', 8, 80, 1));
       live(f.add(ATMO, 'cloudCover', 0, 1, 0.02));
