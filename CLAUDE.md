@@ -26,6 +26,7 @@ npm run samelook # the render path in use against the experimental one (?fast=1)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
 npm run perks    # pick 1 of 3 perks after each wave: the pick opens, pauses, and every perk does what it says
 npm run firstlook  # pictures of what a new player sees, title to win card, on one sheet (a few minutes, run by hand, then look)
+npm run mood     # the light follows the run: morning to dusk over the waves, a hush for guardians, a calm after a wave
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -151,6 +152,17 @@ holds creatures, pick-ups per run, healing between waves) with the AI teammates 
 checks what it did. It checks the rule, not today's value. Run it before merging a change in its area.
 For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 
+`npm run mood` plays the whole trial and reads what the light and wind were told
+(`src/mood.js`): the run begins in the morning and the last wave is fought at dusk, the
+sun moves on with every wave and crosses the sky, the wind dies and a cloud covers the
+sun before a guardian, the sky stays dark and the wind blows hard while it lives, and
+the glade brightens when a wave is cleared or a guardian falls. It checks that the
+mood follows the run, not how it looks. If you change how
+waves, rests or guardians are counted (a new wave table, a new world), run it. The day
+is one per world: a level past the table is a stage of the next world's day, and a newly
+loaded world begins in the morning at once (`worldKey`, or call `mood.newDay()` under
+the loading screen).
+
 ## Landing work
 
 - There is no CI (Noah, 7 December: he does not want it). GitHub only builds and deploys
@@ -208,6 +220,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
 | `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
+| `src/mood.js` | The forest answers the trial, with values that already exist and no added render cost: a day passes over the waves (`DAY`: morning, midday, afternoon, dusk; the sun moves on during the rest between waves, so shadows swing round and the light changes color; the afternoon key is `ATMO` itself), a hush before a guardian (the wind dies, a cloud covers the sun, then wind and dark while it lives), a calm when a wave is cleared or a guardian falls (clouds part, the glade brightens). It lays its values over `ATMO` and hands them to `atmo.apply`, scales the wind through `WIND_MOOD` and the fireflies through `FIREFLIES.glow`. Values in `MOOD` and `DAY` (panel: Day and mood, with buttons to try the hush and the calm) |
 | `src/shadows.js` | Holds the sun's soft-shadow filter shader (`SHADOW.taps` is the sample count), and four experiments that draw the same shadows for less work, all OFF by default because they did not pay on a real card: a cover map so fragments in plain sun or deep shade skip the 12 filter samples, drawing only the casters the view can see, cheaper sample math, and drawing the shadow map ahead of the scene. `FAST` switches each (`?fast=1` turns all on). With `once` on, every light in the glade scene must be on layer 30 (createSunShadow does this for the lights that exist when it is called) |
 | `src/gpuclock.js` | `?gpu=1`: milliseconds on the graphics card per render pass, shown in a corner and in `window.__gpu`. `?gpu=4` renders each frame four times for steadier numbers on a strong card |
 | `src/vision.js` | Fog of war: what the hunter can see (a radius, minus sight shadows behind cover with `sight: true` or `h > 0.9`), which creatures, bars and shots are drawn, and the sight mask that post.js dims hidden ground with. Values in `FOG` (panel: Fog of war). `vision.fade = 0` lifts it for a title shot or cutscene |
@@ -262,6 +275,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
+| `tools/mood.mjs` | Mood check: the hour, the hush and the calm follow the run through the whole trial |
 | `share/`, `tools/share.mjs` | What a shared link and a phone's home screen show: `share/og.jpg` (the title shot at 1200 x 630, named in the `og:` tags of `index.html` by the live site's full address) and `share/icon-180.png`. `vite.config.js` copies the folder into the build unchanged, so the address also works when the raw source is served. `npm run share` renders the picture again; do it when the title or the hunter's look changes |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart, and that no shader is built between the title and the first creature |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
@@ -270,6 +284,9 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
 `?hud=0` hides the HUD, `?fog=0` turns the fog of war off and `?sight=N` sets its radius
 in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills),
+`?hour=0` to `?hour=1` holds a time of day (0 morning, 0.36 midday, 0.68 afternoon, 1 dusk; a still shows
+the morning unless told otherwise), `?mood=0` turns the day, hush and calm off, and on a still `?hush=1` stages the
+hush before a guardian, `?hush=2` the dark while it lives and `?calm=1` the calm after a wave,
 `?touch=1` forces the touch controls and phone settings on and `?touch=0` off,
 `?quality=mobile` or `?quality=high` forces a render preset,
 `?fast=1` turns on the shadow experiments in src/shadows.js and `?fast=fold:1` or

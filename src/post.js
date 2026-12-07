@@ -24,6 +24,8 @@ uniform float vignette;
 uniform float saturation;
 uniform float warmth;
 uniform float splitTone;
+uniform vec3 toneWarm;
+uniform vec3 toneCool;
 uniform sampler2D tBloom;
 uniform float bloom;
 uniform float worldOn;
@@ -134,7 +136,7 @@ void main() {
   c *= vec3(1.0 + warmth, 1.0, 1.0 - warmth);
   // Split tone: sunlit areas lean gold, shade leans blue. The light itself already
   // does this; the grade only pushes the two apart a little further.
-  c *= mix(vec3(1.0), mix(vec3(0.92, 0.99, 1.09), vec3(1.09, 1.01, 0.86), smoothstep(0.08, 0.75, l)), splitTone);
+  c *= mix(vec3(1.0), mix(toneCool, toneWarm, smoothstep(0.08, 0.75, l)), splitTone);
 
   // Soft bloom: light that is brighter than sunlit white (creature eyes, fireflies,
   // arrows of light) spills a little. Added before the vignette and tone mapping.
@@ -210,6 +212,9 @@ export class Post {
         saturation: { value: this.cfg.saturation },
         warmth: { value: this.cfg.warmth },
         splitTone: { value: 0 },
+        // What sunlit and shaded areas are multiplied by. The time of day moves them (src/mood.js).
+        toneWarm: { value: new THREE.Vector3(1.09, 1.01, 0.86) },
+        toneCool: { value: new THREE.Vector3(0.92, 0.99, 1.09) },
         tBloom: { value: null },
         bloom: { value: 0 },
         worldOn: { value: 0 },

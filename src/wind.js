@@ -20,6 +20,10 @@ export const WIND_TUNE = {
   sheen: 0.55, // how much grass tips brighten as a front passes (what you see from above)
 };
 
+// What the moment does to the wind on top of the feel values: the forest goes still
+// before a guardian and blows hard while one lives (src/mood.js). 1 changes nothing.
+export const WIND_MOOD = { strength: 1, gust: 1 };
+
 export const WIND = {
   uWindTime: { value: 0 },
   uWindDir: { value: new THREE.Vector2(0.8, 0.6).normalize() },
@@ -111,8 +115,8 @@ export function updateWind(dt, t) {
       gustT = 7 + rnd() * 9;
     }
   }
-  WIND.uGust.value = gust * WIND_TUNE.gustiness;
-  WIND.uWindStr.value = WIND_TUNE.strength;
+  WIND.uGust.value = gust * WIND_TUNE.gustiness * WIND_MOOD.gust;
+  WIND.uWindStr.value = WIND_TUNE.strength * WIND_MOOD.strength;
   const a = 0.65 + Math.sin(t * 0.05) * 0.4;
   WIND.uWindDir.value.set(Math.cos(a), Math.sin(a));
   WIND.uWindBand.value.x = t * WIND_TUNE.bandSpeed * BAND_K;

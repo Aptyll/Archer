@@ -45,11 +45,19 @@ export const ATMO = {
 };
 
 // Stills and comparisons: ?atmo=sunElevation:50,sunColor:ffffff overrides any value.
+// The keys set this way are listed in ATMO_FIXED: nothing that moves the light (the
+// time of day, src/mood.js) touches them, so a still shows what its address asked for.
+export const ATMO_FIXED = new Set();
 for (const pair of (new URLSearchParams(location.search).get('atmo') || '').split(',')) {
   const [k, v] = pair.split(':');
   if (!(k in ATMO)) continue;
+  ATMO_FIXED.add(k);
   ATMO[k] = typeof ATMO[k] === 'number' ? parseFloat(v) : '#' + v.replace('#', '');
 }
+
+// The split tone's two ends: what sunlit and shaded areas are multiplied by on screen.
+// The afternoon's pair; other times of day bring their own (src/mood.js).
+export const TONE = { warm: [1.09, 1.01, 0.86], cool: [0.92, 0.99, 1.09] };
 
 // The camera looks from yaw 45 degrees. Screen right and screen up on the ground:
 const RIGHT = new THREE.Vector3(Math.SQRT1_2, 0, -Math.SQRT1_2);
@@ -118,7 +126,12 @@ export function createAtmosphere(scene, post) {
 
   const sunDir = new THREE.Vector3();
   let dappleT = 0;
-  function apply() {
+  // `v` is what to show: ATMO itself, or ATMO as the moment has changed it
+  // (src/mood.js: the time of day, the hush before a guardian, the calm after a wave).
+  let shown = ATMO;
+  function apply(v = shown) {
+    shown = v;
+    const ATMO = v; // every line below reads the values to show
     const el = THREE.MathUtils.degToRad(ATMO.sunElevation);
     const az = THREE.MathUtils.degToRad(ATMO.sunAzimuth);
     sunDir
@@ -138,6 +151,8 @@ export function createAtmosphere(scene, post) {
     if (!post) return;
     const u = post.material.uniforms;
     u.splitTone.value = ATMO.splitTone;
+    u.toneWarm.value.fromArray(ATMO.toneWarm || TONE.warm);
+    u.toneCool.value.fromArray(ATMO.toneCool || TONE.cool);
     u.bloom.value = ATMO.bloom;
     post.bloomMat.uniforms.threshold.value = ATMO.bloomThreshold;
     u.cloudAmt.value = ATMO.cloudShade;
@@ -168,7 +183,7 @@ export function createAtmosphere(scene, post) {
       if (!post) return;
       const u = post.material.uniforms;
       const d = WIND.uWindDir.value;
-      const k = (ATMO.cloudSpeed * dt) / ATMO.cloudSize;
+      const k = (shown.cloudSpeed * dt) / shown.cloudSize;
       u.cloudOff.value.x -= d.x * k;
       u.cloudOff.value.y -= d.y * k;
       u.fogDrift.value.x -= d.x * dt * 0.02;
@@ -180,7 +195,7 @@ export function createAtmosphere(scene, post) {
     // Tuning panel folder.
     gui(root) {
       const f = root.addFolder('Atmosphere');
-      const live = (c) => c.onChange(apply);
+      const live = (c) => c.onChange(() => apply());
       live(f.add(ATMO, 'sunElevation', 12, 80, 1));
       live(f.add(ATMO, 'sunAzimuth', -60, 150, 1));
       live(f.addColor(ATMO, 'sunColor'));

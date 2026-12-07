@@ -16,6 +16,7 @@ import { Particles, Arrows, ARROW, HpBar, barOverlay, setBarView, segCircle } fr
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
+import { createMood } from './mood.js';
 import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, arrivalPlan, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
@@ -849,6 +850,7 @@ async function toggleGui() {
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
+  mood.gui(gui);
   camZoom.gui(gui);
   coop.gui(gui);
   touch.gui(gui);
@@ -2125,6 +2127,7 @@ function applySight() {
 // ---------------------------------------------------------------------------
 function feedFoliage(dt, t = state.time) {
   const fol = world.foliage;
+  mood.update(dt); // the hour, the hush, the calm: before the wind and light it moves
   updateWind(dt, t);
   atmo.update(dt);
   fol.beginFrame();
@@ -2172,6 +2175,8 @@ const opening = createOpening({
   },
 });
 if (opening.active) player.bar.group.visible = false;
+// The forest answers the trial: a day passes over the waves, a hush for guardians, a calm after a wave (src/mood.js).
+const mood = createMood({ atmo, state, enemies, hunters, waves: WAVES, isTitle: () => opening.active, still: !!SHOT, worldKey: () => world.def });
 // Music moods, creature tells and where sounds sit on screen (src/soundscape.js).
 const soundscape = createSoundscape({
   sfx, music, state, enemies, hunters, camera,
@@ -2392,6 +2397,7 @@ if (params.has('test')) {
   };
   Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
   window.__g.HERO = HERO; // the hunter's light, for stills
+  window.__g.mood = mood; // the hour, the hush and the calm, for tools/mood.mjs
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
