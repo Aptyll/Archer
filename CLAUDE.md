@@ -72,8 +72,9 @@ input slot, moves, draws and rolls only from its own device, creatures hunt it, 
 hunter is picked up by the other, the run ends when both are down, the one camera keeps
 both on screen, the fog of war sees for both, a second hunter takes one bot's place, two
 hunters can play the whole trial, and leaving puts the solo game back. Player 2 is driven
-through a virtual input source, so it needs no controller. It runs on every pull request
-and gates the deploy.
+through a virtual input source, and then through two fake gamepads behind the real
+Gamepad API (one controller with keyboard and mouse, and two controllers), so it needs
+no controller. It runs on every pull request and gates the deploy.
 
 ## Landing work
 
