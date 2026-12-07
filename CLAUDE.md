@@ -27,8 +27,7 @@ npm run rules    # the trial's difficulty rules do what they say, for the hunter
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
-console error, simulation stuck, nothing killable). It runs on every pull request and
-gates the deploy. Run it before every push. It cannot judge feel or frame rate.
+console error, simulation stuck, nothing killable). Run it before every push. It cannot judge feel or frame rate.
 
 `npm run perf` reports render cost that is the same on every machine. On 6 December
 the empty glade cost 538 draw calls and 438,000 triangles per frame before the foliage
@@ -63,16 +62,14 @@ perfect window, steady hold, pierce, weak points, ricochet, wall slam, bow curve
 beat, bodies fly, slime lunge, focus, beetle shell, boar charge, fog of war, lead aim, guard
 and opening) through the
 real draw-and-release input and compares the outcome with the design numbers. It needs
-`window.__g` and a spawn helper (`g.spawn` or `window.__spawn`) under `?test=1`. It runs
-on every pull request and gates the deploy together with the smoke check. When you add
+`window.__g` and a spawn helper (`g.spawn` or `window.__spawn`) under `?test=1`. Run it before every merge. When you add
 or change a mechanic on purpose, update its check in `tools/mechanics.mjs` in the same
 change.
 
 `npm run trial` plays the whole run in about ten seconds: the player is kept unharmed
 and each wave is cleared with `window.__killAll`, so it proves that ten waves start in
 order, every pack spawns, a guardian arrives on waves 4, 6, 8 and 10, wave ten wins the
-run, the win card shows and the clear is saved. It runs on every
-pull request and gates the deploy. It says nothing about difficulty; `tools/bots.mjs`
+run, the win card shows and the clear is saved. Run it before every merge. It says nothing about difficulty; `tools/bots.mjs`
 measures that.
 
 `npm run launch` opens the plain address in a fresh browser with no saved data and no
@@ -80,12 +77,11 @@ measures that.
 announces wave 1. It is the only check that sees what a first visit shows (a title, the
 warm-up), so anything that is skipped under `?test` is covered here and nowhere else.
 If you change how a run begins, keep Enter working as "begin" and "skip", or update
-`tools/launch.mjs` in the same change. It runs on every pull request and gates the deploy.
+`tools/launch.mjs` in the same change. Run it before every merge.
 
 `npm run touch` plays the touch controls on an emulated phone with real multi-touch
 events: the move stick, hold and drag to draw and fire, the cancel, Roll, Slide, pinch
-zoom, and that a desktop visit gets no touch controls or phone settings. It runs on
-every pull request. It cannot judge feel or frame rate on a real phone.
+zoom, and that a desktop visit gets no touch controls or phone settings. Run it before merging a change in its area. It cannot judge feel or frame rate on a real phone.
 `QUERY=quality=mobile node tools/perf.mjs` reports render cost under the phone preset.
 
 `npm run gamepad` puts a fake standard gamepad behind `navigator.getGamepads` and drives
@@ -93,7 +89,7 @@ the real game with it: analog run, stick aim (screen direction, camera pitch tak
 out), triggers with hair release, roll and slide edges, aim assist (partial pull, never
 backward, nothing for hidden creatures or the mouse), hand-over to and from the mouse,
 rumble, zoom, pause, the button highlight in menus, unplugging, the end card, the title
-and the key hints. It runs on every pull request. It checks rules, not how a thumbstick
+and the key hints. Run it before merging a change in its area. It checks rules, not how a thumbstick
 feels: nobody in the cloud can hold a controller. When you change input, the pad
 layout or a menu's keys on purpose, update `tools/gamepad.mjs` in the same change.
 
@@ -104,7 +100,7 @@ both on screen, the fog of war sees for both, a second hunter takes one bot's pl
 hunters can play the whole trial, and leaving puts the solo game back. Player 2 is driven
 through a virtual input source, and then through two fake gamepads behind the real
 Gamepad API (one controller with keyboard and mouse, and two controllers), so it needs
-no controller. It runs on every pull request and gates the deploy.
+no controller. Run it before every merge.
 
 `npm run warmup` forces the first-run warm-up (`?test=1&warmup=1`) and plays its five
 steps through the real keyboard and mouse: move, hit the straw target, a full draw, roll,
@@ -112,14 +108,13 @@ then the guarded target, which only chips from the front and ends the lesson fro
 It also checks that both targets stand in clear view, on a desktop and on a phone-sized
 screen, where the panel sits at the top.
 Every other check skips the warm-up, so this is the only one that notices when a step can
-no longer be finished. It runs on every pull request. If you change the guard rule, the
+no longer be finished. Run it before merging a change in its area. If you change the guard rule, the
 open ring, the roll or the draw on purpose, run it.
 
 `npm run settings` opens the settings plaque from the pause menu and checks that each row
 does what it says (volume, mute, screen shake, teammate chat, replaying the warm-up), that
 the values survive a reload, that Escape goes back one screen at a time, and that a
-controller's highlight and a phone-sized touch screen can use it. It runs on every pull
-request. A new setting is a row: `settings.add({...})` from the module that owns the
+controller's highlight and a phone-sized touch screen can use it. Run it before merging a change in its area. A new setting is a row: `settings.add({...})` from the module that owns the
 option (see the top of `src/settings.js`), not a new screen.
 
 `npm run sound` is how sound is checked where nobody can hear it. It renders every sound
@@ -130,20 +125,24 @@ every creature tell rises toward the strike and no two tells have the same spect
 band's instruments are in tune, combat is louder than calm, ducking and the pause muffle
 work. Then it plays the live game and checks that the music's mood follows it (calm,
 combat, guardian, lose), that a wind-up plays its tell and that the volume settings hold.
-It prints peak and loudness for everything, which is what levels are set from. It runs on
-every pull request. `node tools/sound.mjs --clips <dir>` also writes listenable files (one
+It prints peak and loudness for everything, which is what levels are set from. Run it before merging a change in its area. `node tools/sound.mjs --clips <dir>` also writes listenable files (one
 clip per music style, a sheet of the sound effects). It cannot say whether anything sounds
 good: that is for Noah's ears. A new sound effect gets a line in `CUES` in
 `tools/sound.mjs`; a new creature gets its tell in `tellOf` in `src/soundscape.js`.
 `npm run rules` turns each difficulty rule of the trial by hand (`RULES` in
 `src/trial.js`: creature damage, creature health, teammate healing, how well the tank
 holds creatures, pick-ups per run, healing between waves) with the AI teammates on and
-checks what it did. It checks the rule, not today's value. It runs on every pull request.
+checks what it did. It checks the rule, not today's value. Run it before merging a change in its area.
 For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 
 ## Landing work
 
-- Run `npm run smoke` before you push. A red check on `main` blocks the deploy.
+- There is no CI (Noah, 7 December: he does not want it). GitHub only builds and deploys
+  `main` to Pages (`.github/workflows/pages.yml`); it runs none of the checks. The checks
+  in `tools/` are run by hand: the merging thread runs smoke, trial, mechanics, launch,
+  coop, gamepad, touch, warmup, settings and rules before every push to `main`. Do not add
+  a workflow that runs tests.
+- Run `npm run smoke` before you push. Nothing on GitHub checks it: a broken `main` deploys broken.
 - Keep changes small and rebase on the latest `main` right before you push. Several
   threads work in this repository at the same time.
 - `src/main.js` is the shared hot file (loop, input, player, waves, damage, camera).
@@ -263,7 +262,7 @@ still, `?coop=1` starts with a second hunter (no controller needed; nothing driv
 ## Cloud workspace notes
 
 - Playwright and Chromium are preinstalled in Claude cloud sessions. Do not add
-  Playwright to `package.json`; the workflows install it themselves.
+  Playwright to `package.json`.
 - Asset sites (kenney.nl, opengameart.org, freesound.org) and CDNs are not reachable
   from the cloud workspace. GitHub and npm are.
 - Headless runs use software rendering, so frame rate measured there means nothing.
