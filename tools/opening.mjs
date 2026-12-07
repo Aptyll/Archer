@@ -9,8 +9,11 @@
 // What it checks: the title shows and the veil lifts, the run waits behind the title,
 // Enter begins without leaking into the game (the warm-up is not skipped by the same
 // key press), health arrives before the trial plaque, the plaque arrives with wave 1,
-// the camera lands back on the play view, a restart does not replay the title, and
-// nothing throws. It says nothing about how the title looks. It takes about half a
+// the camera lands back on the play view, every shader is built behind the veil and none
+// between the title and the first creature, a restart does not replay the title, the
+// ending shot (camera in on the fallen hunter, creatures off the body, the end card a
+// moment later, a restart hands the camera back), the way back to the title from the
+// end card, and nothing throws. It says nothing about how the title looks. It takes about half a
 // minute (software rendering runs at about 3 frames per second), so it is run by hand
 // before a push that touches the opening; tools/launch.mjs is the gate for "a new
 // player reaches wave 1".
@@ -62,6 +65,9 @@ try {
   check((await hidden('.hud-bc')) && (await hidden('.hud-tl')) && (await hidden('.hud-tr')) && (await hidden('#reticle')), 'no HUD on the title');
   check((await hidden('#warmup')) && (await hidden('#hint')), 'the warm-up panel and hint chip wait behind the title');
   check(await page.evaluate(() => !!document.querySelector('.party-ui') && getComputedStyle(document.querySelector('.party-ui')).visibility === 'hidden'), 'the party frames wait behind the title');
+  // Every shader is built behind the veil (src/prewarm.js), none on the frames after it.
+  const warm = await page.evaluate(() => ({ ...(window.__warm || {}), guests: 0, now: window.__renderer.info.programs.length }));
+  check(warm.programs > 0 && warm.now === warm.programs, `the warm-up frame built every shader behind the veil (${warm.programs} shaders, ${Math.round(warm.ms)} ms here)`);
   const before = await page.evaluate(() => ({ wave: window.__g.state.wave, phaseT: window.__g.state.phaseT, zoom: window.__g.camera.zoom }));
   await page.waitForTimeout(700);
   const after = await page.evaluate(() => ({ wave: window.__g.state.wave, phaseT: window.__g.state.phaseT, zoom: window.__g.camera.zoom, time: window.__g.state.time }));
@@ -84,6 +90,11 @@ try {
   await page.keyboard.press('Enter'); // skip the warm-up
   check(await until(() => window.__g.state.wave >= 1), 'wave 1 starts');
   check(await until(() => !document.body.classList.contains('hud-wait-trial'), null, 5000), 'the trial plaque arrives with wave 1');
+  // The first creature walks in without a new shader: nothing was left to build mid-play.
+  check(await until(() => window.__g.enemies.length > 0), 'the first creature of wave 1 arrives');
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+  const built = await page.evaluate(() => window.__renderer.info.programs.length);
+  check(built === warm.programs, `no shader is built between the title and the first creature (${built - warm.programs} new)`);
   // Sections come and go with HUD redesigns: check the ones this build has.
   const full = (sels) => sels.every((s) => !document.querySelector(s) || +getComputedStyle(document.querySelector(s)).opacity > 0.99);
   check(await until(full, ['.hud-tl', '.hud-tr', '.hud-bc'], 10000), 'the staged HUD sections are fully shown in play');
@@ -93,6 +104,44 @@ try {
   await page.keyboard.press('r');
   const again = await page.evaluate(() => ({ title: document.body.classList.contains('title'), wait: /hud-wait/.test(document.body.className), over: window.__g.state.over, paused: !!window.__g.state.paused }));
   check(!again.title && !again.wait && !again.over && !again.paused, 'a restart does not replay the title');
+
+  // 6. The ending shot: the run ends, the camera moves in on the fallen hunter, the
+  // creatures keep off the body and the end card waits a moment.
+  const cardUp = () => !document.getElementById('gameover').classList.contains('hidden');
+  await page.evaluate(() => {
+    const g = window.__g;
+    g.spawn('small', g.player.pos.x + 0.2, g.player.pos.z); // right on the hunter
+    g.party.wipe();
+  });
+  const first = await page.evaluate(() => ({ over: window.__g.state.over, card: !document.getElementById('gameover').classList.contains('hidden') }));
+  check(first.over && !first.card, 'the end card waits while the ending shot begins');
+  check(await until(() => document.body.classList.contains('ending') && window.__g.camera.zoom > 1.05, null, 10000), 'the camera moves in on the fallen hunter');
+  check(await until(cardUp, null, 10000), 'the end card arrives');
+  const ring = () => {
+    const g = window.__g;
+    const p = g.player.pos;
+    return g.enemies.every((e) => Math.hypot(e.pos.x - p.x, e.pos.z - p.z) >= g.OPENING.endRing);
+  };
+  check(await until(ring, null, 10000), 'creatures keep off the fallen hunter');
+  // A restart from the ending is instant and hands the play camera back.
+  await page.keyboard.press('r');
+  check(await until(() => !window.__g.state.over && window.__g.camera.zoom === 1 && !document.body.classList.contains('ending'), null, 5000), 'a restart from the ending hands the play camera back');
+
+  // 7. Back to the title from the end card: black, a fresh run, the title again, and
+  // it begins as on a first visit.
+  await page.evaluate(() => window.__g.party.wipe());
+  check(await until(cardUp, null, 10000), 'the end card arrives after a second fall');
+  await page.evaluate(() => document.querySelector('#gameover .to-title').click());
+  check(await until(() => document.body.classList.contains('title') && document.body.classList.contains('title-in') && !!document.getElementById('title')?.isConnected), 'the end card goes back to the title');
+  const back = await page.evaluate(() => ({ over: window.__g.state.over, paused: !!window.__g.state.paused, wave: window.__g.state.wave, wait: document.body.classList.contains('hud-wait-vitals') }));
+  check(!back.over && !back.paused && back.wave === 0 && back.wait, 'a fresh run waits behind the second title');
+  check(await page.evaluate(() => getComputedStyle(document.querySelector('.party-ui')).visibility === 'hidden'), 'the party frames wait behind the second title');
+  check(await until(() => !document.getElementById('veil') || +getComputedStyle(document.getElementById('veil')).opacity < 0.05), 'the cut to black lifts again');
+  await page.keyboard.press('Enter');
+  check(await until(() => !document.body.classList.contains('title'), null, 5000), 'Enter begins from the second title');
+  check(await until(() => window.__g.camera.zoom === 1 && !document.body.classList.contains('hud-wait-vitals')), 'the second run lands on the play view with its health bar');
+  const late = await page.evaluate(() => window.__renderer.info.programs.length);
+  check(late === warm.programs, `the ending and the second title build no new shader (${late - warm.programs} new)`);
 } catch (e) {
   fails.push(`check crashed: ${e.message}`);
 }

@@ -1,4 +1,5 @@
-import { WAVES } from './trial.js';
+import { WAVES, waveAt } from './trial.js';
+import { stageOf, worldIndex, firstLevel } from './worlds.js';
 import { padNames } from './padui.js';
 
 // The pause screen (Esc, Start on a controller, the pause button on a phone).
@@ -39,10 +40,12 @@ const thumb = (kind) =>
       ? '<svg class="pz-thumb" viewBox="0 0 74 50" aria-hidden="true"><circle class="body" cx="15" cy="34" r="11"/><circle class="body" cx="59" cy="16" r="11"/><path class="ln" d="M28 28l18-7"/></svg>'
       : '<svg class="pz-thumb" viewBox="0 0 50 50" aria-hidden="true"><circle class="body" cx="25" cy="25" r="21"/><circle class="lit" cx="25" cy="25" r="8"/></svg>';
 
-// One bead per wave, a diamond for a guardian wave. `done` waves are filled, `at` is a ring.
-function beads(done, at) {
+// One bead per level of a world, a diamond for a guardian's level. `done` levels are
+// filled, `at` is a ring. `first` is the world's first level (1 for the glade): a run
+// goes on past ten levels, into worlds with their own guardians (src/worlds.js).
+function beads(done, at, first = 1) {
   let s = '';
-  for (let w = 1; w <= WAVES.length; w++) s += `<i class="${WAVES[w - 1].guardian ? 'g ' : ''}${w <= done ? 'd' : w === at ? 'c' : ''}"></i>`;
+  for (let w = 1; w <= WAVES.length; w++) s += `<i class="${waveAt(first + w - 1).guardian ? 'g ' : ''}${w <= done ? 'd' : w === at ? 'c' : ''}"></i>`;
   return `<span class="pz-beads">${s}</span>`;
 }
 
@@ -66,7 +69,7 @@ function createPauseMenu() {
 
   const visible = (e) => !e.when || e.when();
   // Another screen is drawn over the pause screen: its keys are not ours.
-  const covered = () => document.body.classList.contains('wardrobe-open') || !!document.querySelector('.gear-ui:not(.hidden)');
+  const covered = () => /\b(wardrobe-open|book-open)\b/.test(document.body.className) || !!document.querySelector('.gear-ui:not(.hidden)');
   // A narrow window or a phone shows a page in place of the list.
   const stacked = () => !!nav && getComputedStyle(nav.closest('.pz-col')).display === 'none';
 
@@ -123,9 +126,9 @@ function createPauseMenu() {
   function drawRun(run) {
     if (!runEl || !run) return;
     const w = run.wave | 0;
-    // A run can go past the last wave of the table (later worlds): the beads show the place in the current ten.
-    const s = w ? ((w - 1) % WAVES.length) + 1 : 0;
-    runEl.innerHTML = `${beads(run.fighting ? s - 1 : s, run.fighting ? s : 0)}<span>${run.label || ''}${w ? `, wave ${w}` : ''}</span>`;
+    // The beads are the ten levels of the world the run is in; the words count the whole run.
+    const s = w ? stageOf(w) : 0;
+    runEl.innerHTML = `${beads(run.fighting ? s - 1 : s, run.fighting ? s : 0, firstLevel(worldIndex(w)))}<span>${run.label || ''}${w ? `, level ${w}` : ''}</span>`;
   }
 
   // ---- Records: the trial ladder, and the pick for the next run ----
@@ -135,7 +138,7 @@ function createPauseMenu() {
       const head = `<b>${t.numeral}</b><span class="nm">${t.name}`;
       if (t.locked && t.n > rec.pickable)
         return `<div class="pz-trial lock">${head}</span><span class="lk">${ICON.lock}Clear Trial ${rec.tiers[t.n - 2].numeral}</span></div>`;
-      const note = t.locked ? 'Locked, developer pick' : t.clears ? (t.clears === 1 ? 'Cleared once' : `Cleared ${t.clears} times`) : t.wave ? `Reached wave ${t.wave}` : 'Not tried yet';
+      const note = t.locked ? 'Locked, developer pick' : t.clears ? `${t.clears === 1 ? 'Cleared once' : `Cleared ${t.clears} times`}${t.wave > WAVES.length ? `, reached level ${t.wave}` : ''}` : t.wave ? `Reached level ${t.wave}` : 'Not tried yet';
       const best = t.time || t.score ? `<span class="t">${t.time ? rec.time(t.time) : ''}<small>${t.score ? `${t.score.toLocaleString()} points` : ''}</small></span>` : '<span class="t"></span>';
       return `<button class="pz-trial${t.n === rec.next ? ' next' : ''}" data-n="${t.n}" aria-label="Trial ${t.numeral}, ${t.name}">${head}<small>${note}</small></span>${beads(t.clears ? WAVES.length : Math.max(0, t.wave - 1), t.clears ? 0 : t.wave)}${best}</button>`;
     });
@@ -160,11 +163,12 @@ function createPauseMenu() {
           ${g(`<div class="wasd">${kc('W')}${kc('A')}${kc('S')}${kc('D')}</div>`, 'Move')}
           ${g(mouse('left'), 'Aim and draw', 'hold, then let go')}
           ${g(mouse('wheel'), 'Zoom', '&nbsp;')}
-          ${g(kc('Space', 'sp'), 'Roll', '', 'two')}
+          ${g(kc('Space', 'sp'), 'Roll')}
           ${g(kc('Shift', 'sh'), 'Slide')}
+          ${g(`<span class="pz-dpad">${kc('Q')}${kc('E')}${kc('R')}</span>`, 'Abilities', 'K chooses them')}
         </div>
         <div class="pz-minor">${minor(['1', '2', '3'], 'Party orders')}${minor(['I'], 'Gear')}${minor(['C'], 'Wardrobe')}${minor(['M'], 'Mute')}${extra.join('')}
-          ${minor(['H'], 'Hitboxes', 'devonly')}${minor(['`'], 'Tuning panel', 'devonly')}${minor([']'], 'Clear the wave', 'devonly')}${minor(['F3'], 'Developer overlay')}</div>`;
+          ${minor(['H'], 'Hitboxes', 'devonly')}${minor(['`'], 'Tuning panel', 'devonly')}${minor([']'], 'Clear the level', 'devonly')}${minor(['F3'], 'Developer overlay')}</div>`;
     } else if (dev === 'pad') {
       pic = `<div class="pz-ctl">
           ${g(stick('L'), 'Move')}
@@ -172,15 +176,16 @@ function createPauseMenu() {
           ${g(kc(N.rt, 'tr'), 'Draw', 'hold, then let go')}
           ${g(kc(N.lb, 'tr'), 'Roll', `or ${N.a}`)}
           ${g(kc(N.lt, 'tr'), 'Slide', `or ${N.b}`)}
-          ${g(`<span class="pz-dpad">${kc('&uarr;', 's')}${kc('&darr;', 's')}</span>`, 'Zoom', 'D-pad')}
+          ${g(`<span class="pz-dpad">${kc(N.x, 's')}${kc(N.rb, 's')}${kc(N.y, 's')}</span>`, 'Abilities', `${N.r3} while paused chooses them`)}
         </div>
-        <div class="pz-minor">${minor([N.start], 'Pause')}${minor([N.r3, '&larr;', '&rarr;'], 'Party orders')}${minor([N.x], 'Gear')}${extra.join('')}</div>`;
+        <div class="pz-minor">${minor([N.start], 'Pause')}${minor(['&uarr;', '&darr;'], 'Zoom')}${minor([N.r3, '&larr;', '&rarr;'], 'Party orders')}${minor([N.x], 'Gear, while paused')}${extra.join('')}</div>`;
     } else {
       pic = `<div class="pz-ctl">
           ${g(thumb('stick'), 'Move', 'left thumb, anywhere on the left')}
-          ${g(thumb('drag'), 'Aim and draw', 'hold and drag on the right, lift to fire')}
+          ${g(thumb('drag'), 'Aim and draw', 'hold on the right, drag to aim yourself, lift to fire')}
           ${g(thumb('pinch'), 'Zoom', 'two fingers on one side')}
-          ${g(`<span class="pz-dpad">${kc('Roll', 'rnd')}${kc('Slide', 'rnd')}</span>`, 'Roll and slide', 'the two buttons on the right', 'two')}
+          ${g(`<span class="pz-dpad">${kc('Roll', 'rnd')}${kc('Slide', 'rnd')}</span>`, 'Roll and slide', 'the two buttons on the right')}
+          ${g(`<span class="pz-dpad">${kc('', 'rnd')}${kc('', 'rnd')}${kc('', 'rnd')}</span>`, 'Abilities', 'the three round buttons: tap, or drag to aim')}
           ${g(thumb('drag').replace('pz-thumb', 'pz-thumb back'), 'Let a draw go', 'slide the thumb back, then lift')}
         </div>${extra.length ? `<div class="pz-minor">${extra.join('')}</div>` : ''}`;
     }
@@ -202,6 +207,7 @@ function createPauseMenu() {
       entries.push(e);
       entries.sort((a, b) => a.order - b.order); // stable
       build();
+      api.fit();
       return api;
     },
     // Add a line under the controls picture: { keys: ['View'], label, on: ['keys', 'pad', 'touch'] }
@@ -256,7 +262,18 @@ function createPauseMenu() {
         },
         true
       );
+      addEventListener('resize', () => api.fit());
       return api;
+    },
+    // The list always fits the window's height, however many lines modules have added:
+    // past the steps in the stylesheet, the column is scaled by what is still missing.
+    fit() {
+      const box = nav?.closest('.pz-in');
+      if (!box || !shown) return;
+      root.style.setProperty('--pz-fit', 1);
+      const h = box.getBoundingClientRect().height;
+      const room = innerHeight - 44;
+      if (h > room) root.style.setProperty('--pz-fit', Math.max(0.5, room / h).toFixed(3));
     },
     // The pause screen came up or left. `run`: { label, wave, fighting }.
     opened(on, run) {
@@ -267,6 +284,7 @@ function createPauseMenu() {
       build(); // an entry's `when` may have changed
       drawRun(run);
       select(entries.find((e) => e.id === 'resume')?.el);
+      api.fit();
     },
     // Open an entry's page.
     show(id) {

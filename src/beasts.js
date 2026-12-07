@@ -144,6 +144,14 @@ function makeBoar(S, M, cfg = BOAR) {
     laneMat.opacity = 0;
     laneEdgeMat.opacity = 0;
   };
+  // Pinned or blown back (src/abilities.js): the charge it was pawing for, or was in, is off.
+  e.interrupt = () => {
+    if (e.state !== 'paw' && e.state !== 'charge') return;
+    e.state = 'trot';
+    e.cd = Math.max(e.cd, 1.2);
+    type.contact = 10;
+    hideLane();
+  };
 
   e.update = (dt, ctx) => {
     e.spawn = Math.min(1, e.spawn + dt * 1.8);
@@ -312,6 +320,15 @@ function makeBeetle(S, M) {
     state: 'crawl', t: 0, cd: 1, walk: Math.random() * 6,
   };
   e.shelled = true;
+  // Pinned or blown back (src/abilities.js): the lunge it was winding up, or was in, is off.
+  e.interrupt = () => {
+    if (e.state !== 'wind' && e.state !== 'lunge') return;
+    e.state = 'crawl';
+    e.cd = Math.max(e.cd, 1);
+    type.contact = 15;
+    lungeMat.opacity = 0;
+    body.position.z = 0;
+  };
   e.barHeight = () => 1.45;
   e.canHurt = () => true;
   e.hurtbox = () => ({ r: 0.6, y0: 0, y1: 1.05 });

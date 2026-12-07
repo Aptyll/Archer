@@ -305,6 +305,7 @@ export class Music {
     this.rnd = mulberry(seed);
     this.mood = 'calm';
     this.fam = 'main';
+    this.heard = 'calm'; // the mood whose part is playing: it changes with the chord loop
     this.x = 0.3;
     this.level = 1;
     this.pos = 0;
@@ -416,7 +417,11 @@ export class Music {
       const s = this.pos % st.stepsPerBar;
       const bar = Math.floor(this.pos / st.stepsPerBar);
       const prog = st.prog[this.fam];
-      if (this.mood !== 'off') st.play(this, { s, bar, pbar: bar % prog.length, cycle: Math.floor(bar / prog.length), chord: prog[bar % prog.length], mood: this.mood, x: this.x, t: this.nextTime });
+      // A guardian or the end of a run moves to its own chord loop on the next bar. Until
+      // then the old loop is still playing, so the old mood's part plays with it: the new
+      // mood's part is written for its own loop and has no notes for the old one's bars.
+      if (FAMILY[this.mood] === this.fam && this.mood !== 'off') this.heard = this.mood;
+      if (this.mood !== 'off') st.play(this, { s, bar, pbar: bar % prog.length, cycle: Math.floor(bar / prog.length), chord: prog[bar % prog.length], mood: this.heard, x: this.x, t: this.nextTime });
       this.nextTime += st.step;
       this.pos++;
     }

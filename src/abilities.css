@@ -1,0 +1,76 @@
+/* Abilities: the three icons at the bottom of the screen (src/abilities.js) and the
+   skill book where they are chosen (src/skillbook.js). Theme tokens from style.css:
+   wood plaques, brass edges, Cinzel headings. Skills are cyan, ultimates white-gold. */
+
+/* ---- The three icons. Small on purpose: the play screen stays bare. ---- */
+.abil-bar { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 9px; opacity: 0; transition: opacity 0.3s ease; }
+.abil-bar.show { opacity: 1; }
+.abil-slot { position: relative; width: 44px; height: 44px; border-radius: 8px; color: var(--player); background: linear-gradient(180deg, rgba(30, 37, 30, 0.92), rgba(13, 17, 13, 0.92)); border: 1px solid var(--edge-hi); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(241, 234, 217, 0.08); }
+.abil-slot.ult { width: 50px; height: 50px; color: var(--perfect); border-color: rgba(240, 211, 145, 0.7); }
+.abil-slot .ic svg, .sb-ic svg { position: absolute; inset: 15%; width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.abil-slot .ic { transition: opacity 0.15s; }
+.abil-slot.wait .ic { opacity: 0.38; }
+/* The cooldown: a shade that opens clockwise from the top. */
+.abil-slot .cd { position: absolute; inset: 0; border-radius: 7px; background: conic-gradient(transparent calc((1 - var(--cd, 0)) * 360deg), rgba(4, 6, 4, 0.74) 0); }
+.abil-slot .t { position: absolute; inset: 0; display: grid; place-items: center; font: 700 16px/1 var(--font); color: #fff; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
+.abil-bar kbd { position: absolute; right: -6px; bottom: -7px; margin: 0; padding: 2px 4px 1px; font-size: 10px; background: #1b211b; border-color: rgba(241, 234, 217, 0.3); }
+.abil-slot.pop { animation: abil-pop 0.45s ease-out; }
+.abil-slot.deny { animation: abil-deny 0.2s linear; }
+@keyframes abil-pop { 0% { transform: scale(1.22); box-shadow: 0 0 0 2px currentColor, 0 0 18px currentColor; } 100% { transform: none; } }
+@keyframes abil-deny { 0%, 100% { transform: none; } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+.abil-book { position: relative; width: 20px; height: 26px; margin-left: 4px; padding: 0; background: none; border: 0; cursor: pointer; pointer-events: auto; opacity: 0.75; }
+.abil-book:hover { opacity: 1; }
+.abil-book kbd { position: static; display: block; }
+body.touch .abil-bar, body.shot .abil-bar, body.title .abil-bar { display: none; }
+body.hud-wait-vitals .abil-bar, body.paused .abil-bar { opacity: 0; }
+
+/* ---- The skill book ---- */
+.skillbook { position: fixed; inset: 0; z-index: 32; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(8, 12, 8, 0.55), rgba(4, 6, 4, 0.86)); backdrop-filter: blur(3px); color: var(--text); font-family: var(--font); pointer-events: auto; cursor: default; }
+.skillbook.hidden { display: none; }
+/* The pause plaques wait behind the book. */
+body.book-open #pause, body.book-open #gameover { visibility: hidden; }
+.sb { width: min(980px, calc(100vw - 40px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 18px 22px 16px; border-radius: 8px; }
+.sb-head { display: flex; align-items: flex-end; gap: 20px; }
+.sb-head > div:first-child { flex: 1; }
+.sb h2 { margin: 3px 0 0; font: 700 26px/1.15 var(--display); letter-spacing: 0.03em; color: var(--gold-hi); }
+.sb h3 { margin: 14px 0 7px; font: 700 13px var(--display); letter-spacing: 0.05em; color: var(--gold); }
+.sb h3 small { margin-left: 8px; font: 500 12px var(--font); letter-spacing: 0; color: var(--muted); }
+.sb-close { font: 600 13px var(--font); color: var(--text); background: none; border: 1px solid var(--edge-hi); border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+.sb-close:hover { background: rgba(241, 234, 217, 0.1); }
+.sb-close kbd { margin: 0 0 0 8px; }
+.sb-ic { position: relative; flex: none; width: 40px; height: 40px; border-radius: 7px; color: var(--player); background: rgba(8, 11, 8, 0.6); border: 1px solid var(--edge); }
+.ult > .sb-ic { color: var(--perfect); }
+
+/* The three slots: what is equipped now. */
+.sb-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.sb-slot, .sb-card { display: flex; align-items: center; gap: 11px; text-align: left; font: inherit; color: inherit; cursor: pointer; background: rgba(241, 234, 217, 0.04); border: 1px solid var(--edge); border-radius: 7px; }
+.sb-slot { padding: 9px 11px; }
+.sb-slot:hover, .sb-card:hover { border-color: var(--edge-hi); background: rgba(241, 234, 217, 0.08); }
+.sb-slot.on { border-color: var(--gold-hi); background: linear-gradient(180deg, rgba(216, 180, 106, 0.2), rgba(216, 180, 106, 0.06)); box-shadow: 0 0 0 1px rgba(240, 211, 145, 0.35); }
+.sb-slot kbd { margin: 0; font-size: 14px; padding: 5px 8px 4px; }
+.sb-slot .sb-ic { width: 46px; height: 46px; }
+.sb-name { display: block; font: 700 15px/1.2 var(--font); color: #fff; }
+.sb-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.sb-note { margin-top: 9px; font-size: 13px; color: var(--muted); }
+.sb-note b { color: var(--text); font-weight: 600; }
+
+/* The pool: one card per ability. */
+.sb-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+.sb-card { position: relative; padding: 8px 10px; align-items: flex-start; }
+.sb-card .sb-body { flex: 1; min-width: 0; }
+.sb-card .sb-what { display: block; margin-top: 3px; font-size: 13px; line-height: 1.3; color: var(--text); opacity: 0.86; }
+.sb-kind { font: 600 10px/1 var(--font); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-left: 7px; }
+.sb-cd { flex: none; font: 600 12px/1 var(--font); color: var(--muted); padding-top: 3px; white-space: nowrap; }
+.sb-card.eq { border-color: rgba(191, 248, 255, 0.5); background: rgba(191, 248, 255, 0.06); }
+.sb-card.ult.eq { border-color: rgba(240, 211, 145, 0.6); background: rgba(240, 211, 145, 0.07); }
+.sb-card .sb-on { position: absolute; right: 8px; bottom: 6px; margin: 0; }
+.sb-card:not(.eq) .sb-on { display: none; }
+.sb-card.dim { opacity: 0.45; }
+.sb-foot { margin-top: 12px; font-size: 12px; color: var(--muted); }
+
+/* Phones: one column, bigger touch targets, no key hints. */
+body.touch .sb-grid { grid-template-columns: 1fr; }
+body.touch .sb-card, body.touch .sb-slot { min-height: calc(48px / var(--mz, 1)); align-items: center; }
+body.touch .sb-slot kbd, body.touch .sb-close kbd { display: none; }
+body.mobile .sb { zoom: var(--mz, 1); max-height: calc((100vh - 16px) / var(--mz, 1)); padding: 12px 14px; }
+@media (max-width: 760px) { .sb-grid { grid-template-columns: 1fr; } }

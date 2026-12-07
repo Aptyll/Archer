@@ -178,6 +178,8 @@ export function coverPiece(p) {
   let c;
   if (p.kind === 'log') return { ...p, x, z, r: p.size / 2, h: (p.thick || LOG.r) * 2, sight: false, circles: logCircles(p) };
   if (p.kind === 'tree') c = { ...p, x, z, r: 0.42 * p.size + 0.1, h: 5, sight: true };
+  // The elder tree (src/worlds.js): size is its trunk's radius at walking height.
+  else if (p.kind === 'elder') c = { ...p, x, z, r: p.size, h: 30, sight: true };
   else if (p.kind === 'stump') c = { ...p, x, z, r: p.size * 1.15, h: p.size * 1.2, sight: false };
   else c = { ...p, x, z, r: p.size * 1.15, h: p.size * 1.3, sight: p.size >= 1.2 };
   c.circles = [{ x, z, r: c.r, h: c.h, kind: c.kind, id: c.id, sight: c.sight, size: p.size }];

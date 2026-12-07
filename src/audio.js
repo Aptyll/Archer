@@ -530,6 +530,101 @@ export class Sound {
     }
   }
 
+  // ---- Abilities (src/abilities.js) ------------------------------------------------
+  // One cue per kind of cast, so a new ability picks the nearest one instead of adding
+  // a sound: 'shot' (arrows loosed at once), 'pin' (a tight fast bolt), 'pinHit' (it
+  // bites and holds), 'blast', 'gust', 'trap' (a snare set or sprung), 'buff' (a
+  // skill takes hold), 'ult' (an ultimate is let go), 'rain' (arrows sent up),
+  // 'rainFall' (a wave of them landing), 'ready' (a cooldown ends) and 'deny'
+  // (pressed while it cools).
+  ability(kind, pos = null) {
+    if (!this.ready()) return;
+    if (kind === 'ready') {
+      if (!this.voice('abilReady', 2, 0.12)) return;
+      // Two soft notes rising: unlike the roll's single wooden tick.
+      this.tone({ freq: 1175, dur: 0.07, type: 'sine', peak: 0.05 });
+      this.tone({ t0: 0.06, freq: 1760, dur: 0.11, type: 'sine', peak: 0.055 });
+      return;
+    }
+    if (kind === 'deny') {
+      if (!this.voice('abilDeny', 1, 0.12)) return;
+      this.tone({ freq: 196, to: 150, dur: 0.07, type: 'triangle', peak: 0.09 });
+      this.noiseBurst({ freq: 500, q: 1.2, dur: 0.03, peak: 0.03, type: 'lowpass' });
+      return;
+    }
+    if (kind === 'rainFall') {
+      if (!this.voice('rainFall', 3, 0.12)) return;
+      // A handful of arrows landing: short whistles down into soft thuds.
+      const o = this.out({ pos, wet: 0.2, gain: 0.8 });
+      for (let i = 0; i < 3; i++) {
+        const t0 = i * 0.045 + this.rand() * 0.02;
+        this.noiseBurst({ t0, freq: this.vary(4200, 0.15), sweepTo: 1300, q: 1.6, dur: 0.07, peak: 0.045, attack: 0.01, dest: o });
+        this.noiseBurst({ t0: t0 + 0.06, freq: this.vary(300, 0.1), q: 1, dur: 0.05, peak: 0.07, type: 'lowpass', dest: o });
+      }
+      return;
+    }
+    if (!this.voice(`abil-${kind}`, 2, 0.1)) return;
+    const o = this.out({ pos, wet: kind === 'ult' || kind === 'rain' ? 0.35 : 0.15, gain: 0.85, floor: 0.6 });
+    if (kind === 'shot') {
+      // Several strings at once: three quick twangs and one rush of air.
+      for (let i = 0; i < 3; i++) {
+        const f = this.vary(205 + i * 22, 0.04);
+        this.twang({ t0: i * 0.016, freq: f, to: f * 0.74, peak: 0.13, dur: 0.16, dest: o });
+      }
+      this.noiseBurst({ freq: 3000, sweepTo: 1000, q: 0.8, dur: 0.18, peak: 0.1, attack: 0.008, dest: o });
+      this.tone({ freq: this.vary(150, 0.04), to: 80, dur: 0.11, type: 'triangle', peak: 0.1, dest: o });
+    } else if (kind === 'pin') {
+      // A tight, high string and a thin hiss: fast and narrow.
+      const f = this.vary(330, 0.03);
+      this.twang({ freq: f, to: f * 0.8, peak: 0.2, dur: 0.12, dest: o });
+      this.noiseBurst({ freq: 5200, sweepTo: 2400, q: 2, dur: 0.14, peak: 0.07, attack: 0.004, dest: o });
+    } else if (kind === 'pinHit') {
+      // A stake driven home: a wooden knock, a short ring.
+      this.tone({ freq: this.vary(240, 0.05), to: 120, dur: 0.09, type: 'triangle', peak: 0.16, dest: o });
+      this.noiseBurst({ freq: 900, q: 1.5, dur: 0.05, peak: 0.1, type: 'lowpass', dest: o });
+      this.tone({ t0: 0.01, freq: this.vary(1480, 0.02), dur: 0.22, type: 'sine', peak: 0.06, dest: o });
+    } else if (kind === 'blast') {
+      // A bright burst over a short thump. No rumble: it is the hunter's, not a creature's.
+      this.noiseBurst({ freq: 2600, sweepTo: 700, q: 0.7, dur: 0.22, peak: 0.16, attack: 0.004, dest: o });
+      this.tone({ freq: 130, to: 60, dur: 0.16, type: 'sine', peak: 0.16, dest: o });
+      for (const [f, at] of [[1568, 0], [2349, 0.02]]) this.tone({ t0: at, freq: this.vary(f, 0.004), dur: 0.26, type: 'sine', peak: 0.05, dest: o });
+      this.duck(2, 0.1, 0.25);
+    } else if (kind === 'gust') {
+      // Wind: a wide rush that swells and sweeps away.
+      this.noiseBurst({ freq: 380, sweepTo: 2400, q: 0.6, dur: 0.3, peak: 0.17, attack: 0.05, dest: o });
+      this.noiseBurst({ t0: 0.1, freq: 2000, sweepTo: 500, q: 0.8, dur: 0.3, peak: 0.08, attack: 0.03, dest: o });
+      this.tone({ freq: 110, to: 70, dur: 0.14, type: 'sine', peak: 0.09, dest: o });
+    } else if (kind === 'trap') {
+      // A snare: a click and a taut string.
+      this.noiseBurst({ freq: 2600, q: 4, dur: 0.02, peak: 0.1, dest: o });
+      this.tone({ t0: 0.02, freq: this.vary(620, 0.03), to: 880, dur: 0.09, type: 'triangle', peak: 0.08, dest: o });
+      this.noiseBurst({ t0: 0.02, freq: 700, q: 1.2, dur: 0.05, peak: 0.06, type: 'lowpass', dest: o });
+    } else if (kind === 'buff') {
+      // A skill takes hold: a rising pair of soft notes and a breath.
+      this.tone({ freq: 587, dur: 0.14, type: 'triangle', peak: 0.08, dest: o });
+      this.tone({ t0: 0.07, freq: 880, dur: 0.22, type: 'triangle', peak: 0.08, dest: o });
+      this.noiseBurst({ freq: 1800, sweepTo: 4200, q: 0.8, dur: 0.22, peak: 0.035, attack: 0.06, dest: o });
+    } else if (kind === 'ult') {
+      // An ultimate: the heavy string, a low kick and a white-gold chord over it.
+      this.twang({ freq: this.vary(120, 0.03), to: 78, peak: 0.26, dur: 0.3, dest: o });
+      this.tone({ freq: 92, to: 46, dur: 0.24, type: 'sine', peak: 0.16, dest: o });
+      for (const [f, g, at] of [[880, 0.08, 0], [1320, 0.08, 0.02], [1760, 0.06, 0.04], [2640, 0.035, 0.06]]) {
+        this.tone({ t0: at, freq: this.vary(f, 0.003), dur: 0.5, type: 'sine', peak: g, attack: 0.006, dest: o });
+      }
+      this.noiseBurst({ freq: 5000, sweepTo: 1500, q: 0.7, dur: 0.3, peak: 0.07, attack: 0.01, dest: o });
+      this.duck(3, 0.15, 0.3);
+    } else if (kind === 'rain') {
+      // Arrows sent up: strings, then a whistle that climbs away.
+      for (let i = 0; i < 3; i++) {
+        const f = this.vary(190 + i * 18, 0.04);
+        this.twang({ t0: i * 0.03, freq: f, to: f * 0.76, peak: 0.12, dur: 0.18, dest: o });
+      }
+      this.noiseBurst({ t0: 0.04, freq: 1400, sweepTo: 5200, q: 2.2, dur: 0.38, peak: 0.07, attack: 0.05, dest: o });
+      this.tone({ t0: 0.04, freq: 700, to: 1900, dur: 0.36, type: 'sine', peak: 0.035, attack: 0.05, dest: o });
+      this.duck(2, 0.15, 0.3);
+    }
+  }
+
   // An arrow glancing off a log or a stone.
   ricochet(pos) {
     if (!this.ready() || !this.voice('rico', 3, 0.15)) return;
@@ -623,6 +718,40 @@ export class Sound {
     this.noiseBurst({ freq: 1400, sweepTo: 500, q: 0.8, dur: 0.16, peak: 0.4, attack: 0.002, dest: o });
     for (let i = 0; i < 4; i++) this.noiseBurst({ t0: 0.12 + i * 0.06 + this.rand() * 0.04, freq: this.vary(700, 0.4), q: 3, dur: 0.035, peak: 0.05, dest: o });
     this.duck(5, 0.25, 0.4);
+  }
+
+  // The hatchet bites the elder tree: a dry knock and the crack of wood. The stroke
+  // that finishes a cut rings deeper, with a splintering tail.
+  chop(pos = null, last = false) {
+    if (!this.ready() || !this.voice('chop', 3, 0.12)) return;
+    const o = this.out({ pos, wet: 0.16, gain: 1.5, floor: 0.6 });
+    const f = this.vary(last ? 150 : 210, 0.08);
+    this.tone({ freq: f, to: f * 0.62, dur: 0.11, type: 'triangle', peak: 0.2, dest: o });
+    this.noiseBurst({ freq: 1700, sweepTo: 800, q: 1.4, dur: 0.05, peak: 0.26, attack: 0.001, dest: o });
+    this.noiseBurst({ t0: 0.012, freq: 3600, q: 3, dur: 0.03, peak: 0.07, dest: o });
+    if (last) {
+      this.tone({ t0: 0.03, freq: 92, to: 58, dur: 0.3, type: 'sine', peak: 0.17, dest: o });
+      for (let i = 0; i < 5; i++) this.noiseBurst({ t0: 0.06 + i * 0.045 + this.rand() * 0.02, freq: this.vary(1500, 0.4), q: 5, dur: 0.03, peak: 0.07, dest: o });
+    }
+  }
+
+  // The great bird (src/journey.js). Its call: two low, round hoots, the second higher.
+  birdCall() {
+    if (!this.ready() || !this.voice('birdCall', 1, 1)) return;
+    const o = this.out({ wet: 0.5, gain: 1.6 });
+    for (const [t0, f, dur] of [[0, 392, 0.34], [0.42, 494, 0.5]]) {
+      this.tone({ t0, freq: f * 0.94, to: f, dur, type: 'sine', peak: 0.2, attack: 0.05, dest: o });
+      this.tone({ t0, freq: f * 1.88, to: f * 2, dur: dur * 0.8, type: 'sine', peak: 0.035, attack: 0.06, dest: o });
+      this.noiseBurst({ t0, freq: f * 2.2, q: 2, dur: dur * 0.6, peak: 0.02, attack: 0.08, dest: o });
+    }
+  }
+
+  // One beat of its wings: a soft push of air.
+  wing(pos = null) {
+    if (!this.ready() || !this.voice('wing', 2, 0.2)) return;
+    const o = this.out({ pos, wet: 0.2, gain: 1.5, floor: 0.7 });
+    this.noiseBurst({ freq: 300, sweepTo: 150, q: 0.7, dur: 0.24, peak: 0.24, attack: 0.05, type: 'lowpass', dest: o });
+    this.noiseBurst({ t0: 0.02, freq: 900, sweepTo: 420, q: 0.9, dur: 0.16, peak: 0.06, attack: 0.04, dest: o });
   }
 
   spit(pos = null) {

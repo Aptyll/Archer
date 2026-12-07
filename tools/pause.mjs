@@ -111,22 +111,26 @@ try {
   await page.goto(`${base}?test=1&gear=1&party=1&wave=3`, { waitUntil: 'load' });
   await ready(page);
   await page.evaluate(() => window.__sim(2));
+  // A real visit has one more line, Back to title, which the title shot adds; the title
+  // is off under ?test, so a stand-in keeps the list as long as a player sees it.
+  const titleLine = () => window.__g.pauseMenu.add({ id: 'title', label: 'Back to title', order: 100, run() {} });
+  await page.evaluate(titleLine);
   await page.keyboard.press('Escape');
   let v = await view(page);
-  const want = ['resume', 'restart2', 'open-wardrobe', 'open-gear', 'open-records', 'open-controls', 'open-settings'];
-  check('Escape pauses on the list: Resume, Restart run, Wardrobe, Gear, Records, Controls, Settings', v.paused && v.lines.join() === want.join() && v.page === null, `paused ${v.paused}, lines ${v.lines.join(', ')}`);
+  const want = ['resume', 'restart2', 'open-wardrobe', 'open-abilities', 'open-gear', 'open-records', 'open-controls', 'open-settings', 'open-title'];
+  check('Escape pauses on the list: Resume, Restart run, Wardrobe, Abilities, Gear, Records, Controls, Settings, Back to title', v.paused && v.lines.join() === want.join() && v.page === null, `paused ${v.paused}, lines ${v.lines.join(', ')}`);
   check('the arrow starts on Resume and the marks of play leave the screen', v.sel === 'resume' && v.reticle === 0, `arrow on #${v.sel}, cursor ring opacity ${v.reticle}`);
-  check('the run shows as a bead per wave with the wave being fought marked', v.beads === 10 && v.beadAt === 3 && /Trial I, wave 3/i.test(v.run), `${v.beads} beads, ring on wave ${v.beadAt}, "${v.run}"`);
+  check('the run shows as a bead per level with the level being fought marked', v.beads === 10 && v.beadAt === 3 && /Trial I, level 3/i.test(v.run), `${v.beads} beads, ring on level ${v.beadAt}, "${v.run}"`);
   const fits = v.boxes.every((b) => b.top >= 0 && b.bottom <= v.h && b.left >= 0 && b.right <= v.w);
   check('every line is on screen in a 1280 x 720 window', fits, `lines from ${v.boxes[0].top} to ${v.boxes.at(-1).bottom} px of ${v.h}`);
   await snap(page, '1-list');
 
   // A module brings its own line.
-  await page.evaluate(() => window.__g.pauseMenu.add({ id: 'probe', label: 'Abilities', key: 'K', order: 45, run: () => (window.__probe = (window.__probe || 0) + 1) }));
+  await page.evaluate(() => window.__g.pauseMenu.add({ id: 'probe', label: 'Bestiary', key: 'B', order: 30, run: () => (window.__probe = (window.__probe || 0) + 1) }));
   v = await view(page);
   await page.click('#open-probe');
   const ran = await page.evaluate(() => window.__probe);
-  check('a module can add its own line, in its place, and a click runs it', v.lines.indexOf('open-probe') === v.lines.indexOf('open-wardrobe') + 1 && ran === 1, `lines ${v.lines.join(', ')}, ran ${ran} time(s)`);
+  check('a module can add its own line, in its place, and a click runs it', v.lines.indexOf('open-probe') === v.lines.indexOf('restart2') + 1 && ran === 1, `lines ${v.lines.join(', ')}, ran ${ran} time(s)`);
 
   // A page opens beside the list; Escape closes it first.
   await page.click('#open-records');
@@ -168,13 +172,17 @@ try {
   await page.keyboard.press('Escape'); // resume
   await page.keyboard.press('Escape'); // pause again: the arrow is back on Resume
   const first = (await view(page)).sel;
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
-  const moved = (await view(page)).sel;
+  let moved = first;
+  let downs = 0;
+  for (; downs < 12 && moved !== 'open-gear'; downs++) {
+    await page.keyboard.press('ArrowDown');
+    moved = (await view(page)).sel;
+  }
   await page.keyboard.press('Enter');
   v = await view(page);
   await page.keyboard.press('ArrowUp');
   const up = (await view(page)).sel;
-  check('the arrow keys move the arrow and Enter opens the line', first === 'resume' && moved === 'open-gear' && v.gear && up === 'open-gear', `starts on #${first}, four downs reach #${moved}, Enter opened the gear screen ${v.gear}, the menu ignores keys under it (arrow still on #${up})`);
+  check('the arrow keys move the arrow and Enter opens the line', first === 'resume' && moved === 'open-gear' && v.gear && up === 'open-gear', `starts on #${first}, ${downs} downs reach #${moved}, Enter opened the gear screen ${v.gear}, the menu ignores keys under it (arrow still on #${up})`);
   await page.keyboard.press('Escape'); // closes the gear screen
   await page.click('#open-wardrobe');
   v = await view(page);
@@ -241,6 +249,7 @@ try {
   watch(page3);
   await page3.goto(`${base}?test=1&touch=1&gear=1`, { waitUntil: 'load' });
   await ready(page3);
+  await page3.evaluate(titleLine);
   await page3.keyboard.press('Escape');
   v = await view(page3);
   await snap(page3, '5-phone-list');

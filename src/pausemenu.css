@@ -20,7 +20,7 @@ body.paused #reticle, body.paused .hud-run, body.paused #floaters, body.paused #
 /* ---- The column ---- */
 .pz-col { position: absolute; left: var(--pz-left); top: 50%; transform: translateY(-52%); transition: transform 0.25s ease-out; }
 #pause.hidden .pz-col { transform: translate(-14px, -52%); }
-.pz-in { zoom: var(--pz); width: 400px; }
+.pz-in { zoom: calc(var(--pz) * var(--pz-fit, 1)); width: 400px; } /* --pz-fit: pauseMenu.fit, when the list is taller than the window */
 .pz-run { display: flex; align-items: center; gap: 16px; min-height: 16px; font: 600 13px/1 var(--font); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
 .pz-col h2 { margin: 22px 0 16px -3px; font: 700 70px/1 var(--display); letter-spacing: 0.03em; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35); }
 .pz-rule { width: 62px; height: 2px; margin: 0 0 26px; background: var(--gold); }
@@ -148,4 +148,10 @@ body.mobile .pz-item { height: 46px; font-size: 24px; }
 body.mobile .pz-gap { height: 10px; }
 @media (max-height: 520px) { body.mobile #pause { --pz: 0.92; } }
 @media (max-height: 440px) { body.mobile #pause { --pz: 0.8; } }
+@media (max-height: 440px) {
+  /* A phone on its side: the heading gives its room to the lines, which stay thumb-sized. */
+  body.mobile .pz-col h2 { margin: 8px 0 6px -1px; font-size: 30px; }
+  body.mobile .pz-rule { margin-bottom: 8px; }
+  body.mobile .pz-gap { height: 4px; }
+}
 @media (max-height: 370px) { body.mobile #pause { --pz: 0.72; } }

@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { STYLES, matCache } from './styles.js';
 import { Post } from './post.js';
-import { buildWorld, PLAY_R } from './world.js';
+import { createStage, PLAY_R } from './world.js';
+import { WORLDS, WORLD_LEN, DEPTH, worldIndex, worldOf, stageOf, firstLevel, isLastOfWorld, deepen } from './worlds.js';
+import { createElder, CHOP } from './elder.js';
+import { createJourney, JOURNEY } from './journey.js';
 import { logDetour } from './layout.js';
 import { createArcher } from './archer.js';
 import { createEnemy, makeThornMesh, ENEMY_TYPES } from './enemies.js';
@@ -16,14 +19,18 @@ import { Particles, Arrows, ARROW, HpBar, barOverlay, setBarView, segCircle } fr
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
+import { createMood } from './mood.js';
 import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, arrivalPlan, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
-import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, RULES, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
+import { WAVES, WAVE_COUNT, waveAt, TIERS, MAX_TIER, modsFor, RULES, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { createOpening, OPENING } from './opening.js';
+import { prewarm, guests, PREWARM } from './prewarm.js';
+import { createHeroPop, HERO } from './heropop.js';
 import { store } from './store.js';
 import { createCamZoom, ZOOM_TUNE } from './camzoom.js';
+import { createGround, GROUND } from './ground.js';
 import { input } from './input.js';
 import { createTouch, MOBILE, TOUCH } from './touch.js';
 import { QUALITY } from './quality.js';
@@ -35,9 +42,12 @@ import { RunRewards } from './rewards.js';
 import { createParty, PARTY } from './party.js';
 import { Kit, chestRoll } from './gear.js';
 import { createGearUI } from './gearui.js';
+import { Perks, createPerkUI, PERKS } from './perks.js';
 import { createCoop } from './coop.js';
 import { settings, gameSettings, OPTIONS } from './settings.js';
 import { pauseMenu } from './pausemenu.js';
+import { createAbilities, ABIL } from './abilities.js';
+import { createSkillBook } from './skillbook.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -92,6 +102,10 @@ const TUNE = {
   slideMaxTime: 1.4,
   slideSteerK: 4, // how fast the slide direction bends toward held keys
   slideCooldown: 0.35,
+  vaultMaxH: 1.2, // a slide hops over cover this low or lower (logs, stumps, small rocks)
+  vaultReach: 0.25, // how close to the cover the hop starts
+  vaultMaxDist: 3.6, // longest hop; cover deeper than this stops the slide as before
+  vaultLift: 0.3, // apex above the cover's top, m
   readyFlash: 1, // roll-ready sparkle and cape toss, 0 turns it off
   skidMin: 0.7, // share of top speed a hard stop or reversal needs to kick up dust
   camFollowK: 8,
@@ -174,10 +188,22 @@ resize();
 // World and actors
 // ---------------------------------------------------------------------------
 const M = matCache(S);
-const world = buildWorld(scene, S, M, mulberry32(1337));
+// ?wave=N starts a practice run at level N, ?world=N at the first level of world N.
+const START_AT = (() => {
+  const w = parseInt(params.get('wave'), 10);
+  const wd = parseInt(params.get('world'), 10);
+  return w >= 1 ? w - 1 : wd >= 1 ? firstLevel(wd - 1) - 1 : 0;
+})();
+// The place the run is in (src/world.js). It is one object for the game's whole life;
+// `world.load(def)` swaps the glade for another world from src/worlds.js.
+const world = createStage(scene, S, M, worldOf(START_AT + 1));
 // Fog of war: what the hunter can see (src/vision.js). Post dims the rest.
 const vision = (post.vision = createVision({ colliders: world.colliders, half: PLAY_R + 11, dangerColor: P.danger }));
 const fx = new Particles(scene, S);
+let shakeClock = 0; // own clock for the shake noise: advances wherever the camera does
+// Mud slows, short moss speeds up (src/ground.js).
+const ground = createGround(scene, S);
+const GROUND_NONE = { kind: 'grass', speed: 1, slide: 1 };
 const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
 
@@ -224,6 +250,9 @@ function makeHunter(rig, slot = 0) {
     ghostT: 0,
     slideT: -1,
     slideCd: 0,
+    vaultT: -1,
+    vault: null,
+    groundMul: 1,
     bar: new HpBar(scene, { width: 1.15, height: 0.11, color: '#7be36b', sub: '#bff8ff', seg: 'hunter', max: () => TUNE.maxHp }),
   };
   // The helpers updateHunter calls, bound to this hunter.
@@ -248,7 +277,7 @@ function resetHunter(h, x = 0, z = 0) {
   Object.assign(h, {
     hp: TUNE.maxHp, drawing: false, draw: 0, fullFlash: false, invuln: 0, stepT: 0, dashCd: 0,
     rollAge: -1, rollEase: 0, rollV0: 0, rollV1: 0, endLag: 0, hurtT: 0, deadT: -1, releaseQueued: false, recoverT: 1, drawAge: 0, speedMul: 1,
-    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false, slideT: -1, slideCd: 0,
+    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false, slideT: -1, slideCd: 0, vaultT: -1, vault: null, groundMul: 1,
     downed: false, downT: 0, rez: 0, shield: 0, hot: 0, hotT: 0, gloopT: 0, nockT: 0, rollBuf: 0, slideBuf: 0,
   });
   h.bar.set(1);
@@ -260,6 +289,8 @@ function resetHunter(h, x = 0, z = 0) {
 // scripted checks see the solo game; ?party=1 and ?gear=1 turn them on there.
 const PARTY_ON = params.get('party') !== '0' && (!params.has('test') || params.has('party'));
 const GEAR_ON = !params.has('test') || params.has('gear');
+// Perks: pick 1 of 3 after each cleared wave (src/perks.js). Off under ?test=1 unless ?perks=1.
+const PERKS_ON = !params.has('test') || params.has('perks');
 const party = createParty({ scene, S, camera, hudEl: document.body, active: PARTY_ON });
 const kit = new Kit();
 const NO_GEAR = { dmgMul: 1, drawMul: 1, perfectAdd: 0, hpAdd: 0, rollMul: 1, crit: 0, fx: new Set() };
@@ -274,22 +305,40 @@ const gearUI = createGearUI({
   onChange: () => applyGear(true),
   onLoot: (it) => sfx.loot([0, 1, 1, 2, 3][it.rarity] ?? 0),
 });
+const perks = new Perks();
+let perkB = perks.bonuses();
+const perkUI = createPerkUI({
+  perks,
+  onPick: (id, level) => {
+    applyGear(true);
+    if (id === 'heart') for (const h of hunters) healPlayer(20, h);
+    sfx.loot(Math.min(3, level));
+    for (const h of hunters) fx.burst(tmp.set(h.pos.x, 0.4, h.pos.z), '#bff8ff', 18, { speed: 3.5, up: 3, size: 0.09, life: 0.6, gravity: -1 });
+    hud.banner(`${PERKS[id].name}${PERKS[id].max > 1 ? ` ${['', 'I', 'II', 'III'][level]}` : ''}<small>${PERKS[id].desc(level)}</small>`, 1.6);
+    if (state.phase === 'intermission') state.phaseT = Math.max(state.phaseT, 1.6);
+  },
+});
+// A screen that stops the run: the gear screen, a chest, or the perk pick.
+const menuUp = () => gearUI.open || perkUI.open;
 // Stats from gear: multipliers on the tuned values, undone and redone on every change so
 // the tuning panel's numbers stay the base.
 function applyGear(live = false) {
   gearB = GEAR_ON ? kit.bonuses() : NO_GEAR;
+  perkB = perks.bonuses();
   const prevMax = TUNE.maxHp;
-  TUNE.maxHp = trial.mods.maxHp + gearB.hpAdd;
+  TUNE.maxHp = trial.mods.maxHp + gearB.hpAdd + perkB.hpAdd;
   if (live) for (const h of hunters) h.hp = Math.min(TUNE.maxHp, h.hp + Math.max(0, TUNE.maxHp - prevMax));
-  TUNE.drawTime = (TUNE.drawTime / gearApplied.drawMul) * gearB.drawMul;
-  gearApplied.drawMul = gearB.drawMul;
+  const drawMul = gearB.drawMul * perkB.drawMul;
+  TUNE.drawTime = (TUNE.drawTime / gearApplied.drawMul) * drawMul;
+  gearApplied.drawMul = drawMul;
   const light = gearB.fx.has('lightfeet') ? 0.15 : 0;
-  TUNE.rollCooldown = Math.max(0.2, ((TUNE.rollCooldown + gearApplied.light) / gearApplied.rollMul) * gearB.rollMul - light);
-  gearApplied.rollMul = gearB.rollMul;
+  const rollMul = gearB.rollMul * perkB.rollMul;
+  TUNE.rollCooldown = Math.max(0.2, ((TUNE.rollCooldown + gearApplied.light) / gearApplied.rollMul) * rollMul - light);
+  gearApplied.rollMul = rollMul;
   gearApplied.light = light;
   ARROW.perfectWindow = ARROW.perfectWindow - gearApplied.perfectAdd + gearB.perfectAdd;
   gearApplied.perfectAdd = gearB.perfectAdd;
-  const stride = gearB.fx.has('stride') ? 1.08 : 1;
+  const stride = (gearB.fx.has('stride') ? 1.08 : 1) * perkB.speedMul;
   TUNE.topSpeed = (TUNE.topSpeed / gearApplied.stride) * stride;
   gearApplied.stride = stride;
   if (live) for (const h of hunters) h.bar.set(h.hp / TUNE.maxHp);
@@ -378,8 +427,8 @@ function downPlayer(player = hunters[0]) {
   player.slideT = -1;
   player.bar.set(0);
   sfx.down();
-  if (hunters.length === 1) hud.banner(`You are down<small>A teammate can pick you up${party.pickupsLeft(player) ? '' : '. The next fall ends the run'}</small>`, party.pickupsLeft(player) ? 1.6 : 2.4);
-  else coop.onDown(player);
+  // Alone, the words come from updateDownUi (one message, not a banner on top of it).
+  if (hunters.length > 1) coop.onDown(player);
 }
 party.hitEnemy = (e, dmg, by, kb) => allyHit(e, dmg, by, kb);
 party.healPlayer = (amount, h) => healPlayer(amount, h);
@@ -412,7 +461,7 @@ function updateDownUi(dt) {
   // their own mark over their head instead (src/coop.js).
   const solo = hunters.length === 1 && player.downed;
   downEl.style.display = solo ? '' : 'none';
-  if (solo) downEl.innerHTML = `Down<small>${player.rez > 0 ? `Being revived ${Math.round((player.rez / PARTY.reviveTime) * 100)}%` : `${Math.ceil(player.downT)} s for a teammate to reach you`}</small>`;
+  if (solo) downEl.innerHTML = `You are down<small>${player.rez > 0 ? `Being revived ${Math.round((player.rez / PARTY.reviveTime) * 100)}%` : `${Math.ceil(player.downT)} s for a teammate to reach you`}${party.pickupsLeft(player) ? '' : '<br>The next fall ends the run'}</small>`;
   for (const h of hunters) {
     if (h.hotT > 0) {
       h.hotT -= dt;
@@ -455,20 +504,22 @@ const state = {
 const records = new Records();
 // What this run unlocked for the wardrobe, shown on the end card.
 const rewards = new RunRewards();
-const trial = { tier: 1, next: records.tier, mods: modsFor(1), queue: [], startWave: 0 };
+const trial = { tier: 1, next: records.tier, mods: modsFor(1), queue: [], startWave: START_AT };
 {
   const t = parseInt(params.get('tier'), 10);
   if (t >= 1 && t <= MAX_TIER) trial.next = t;
-  const w = parseInt(params.get('wave'), 10);
-  if (w >= 1 && w <= WAVE_COUNT) trial.startWave = w - 1;
 }
 // ?rules=hurt:1.5,allyHeal:0.5 overrides tier rules for a measurement (under ?test=1 only).
 const RULE_TEST = params.has('test') ? Object.fromEntries((params.get('rules') || '').split(',').filter(Boolean).map((kv) => kv.split(':')).map(([k, v]) => [k, +v])) : {};
+// The tier's rules, made harder once for every world the run has flown past.
+function setDepth(index) {
+  trial.mods = Object.assign(deepen(modsFor(trial.tier), index), RULE_TEST);
+  party.rules = trial.mods; // hurt, allyHeal and pickups apply to teammates too
+}
 // Start a run on the chosen tier: every rule up to that tier applies.
 function applyTier() {
   trial.tier = trial.next;
-  trial.mods = Object.assign(modsFor(trial.tier), RULE_TEST);
-  party.rules = trial.mods; // hurt, allyHeal and pickups apply to teammates too
+  setDepth(worldIndex(trial.startWave + 1));
   trial.queue = [];
   trial.practice = false;
   trial.bestCalled = false;
@@ -521,6 +572,8 @@ function devSkipWave() {
   trial.practice = true;
   state.toSpawn = 0;
   for (const e of enemies) if (!(e.dying >= 0) && !e.dead) killEnemy(e);
+  const chop = goal();
+  if (chop && chop.active) chop.done = chop.need; // a chop level: the cut is through
 }
 // Counts how often each mechanic actually happens in a run (read by tools/bots.mjs).
 const tally = (k, n = 1) => {
@@ -552,11 +605,16 @@ addEventListener('keydown', (e) => {
   if (k === 'l') toggleLabPanel();
   if (k === 'h') debug.hitboxes = !debug.hitboxes;
   if (k === 'm') hud.banner(sfx.toggleMute() ? 'Sound off<small>M to turn it back on</small>' : 'Sound on', 1);
-  if (k === 'r' && (state.over || state.paused)) restart();
-  if (k === 'enter') flow.skip();
-  if ((k === 'q' || k === 'e') && (state.over || state.paused)) stepTier(k === 'e' ? 1 : -1);
+  // Q, E and R are the ability keys during play (src/abilities.js). In a menu they keep
+  // their old jobs; on the end card only once it has been up for a moment, so a key
+  // mashed while dying does not restart the run or change the trial unseen.
+  const menuKey = state.paused || (state.over && (!e.isTrusted || performance.now() - state.cardAt > 400));
+  if (!state.over && !state.paused && !e.repeat) abilities.key(k, player);
+  if (k === 'r' && menuKey && !e.repeat) restart();
+  if (k === 'enter' && !journey.skip()) flow.skip();
+  if ((k === 'q' || k === 'e') && menuKey) stepTier(k === 'e' ? 1 : -1);
   if (k === ']') devSkipWave();
-  if ((k === '1' || k === '2' || k === '3') && !state.over && !state.paused && !gearUI.open) party.order(+k, aimPoint, enemies, player);
+  if ((k === '1' || k === '2' || k === '3') && !state.over && !state.paused && !menuUp()) party.order(+k, aimPoint, enemies, player);
   if (k === 'i') openGear();
   if (k === 'f3') {
     e.preventDefault();
@@ -594,18 +652,21 @@ const hunterOf = (slot) => hunters.find((h) => h.slot === slot);
 input.on('roll', (slot) => hunterOf(slot) && (hunterOf(slot).rollBuf = TUNE.rollBuffer));
 input.on('slide', (slot) => hunterOf(slot) && (hunterOf(slot).slideBuf = TUNE.rollBuffer));
 input.on('pause', () => !state.over && !opening.active && setPaused(!state.paused));
-input.on('confirm', () => flow.skip());
+input.on('confirm', () => journey.skip() || flow.skip());
 // Sticks and buttons on touch screens (src/touch.js). Does nothing on desktop.
 const touch = createTouch({
   canvas: renderer.domElement,
   zoomBy: (m) => camZoom.zoomBy(m),
-  blocked: () => state.paused || state.over || opening.active || wardrobe.active || gearUI.open,
+  blocked: () => state.paused || state.over || opening.active || wardrobe.active || menuUp(),
   rollReady: () => player.dashCd <= 0,
   orders: () => party.active,
+  hunter: () => hunterOf(0),
+  targets: () => enemies,
+  abilities: () => (flow.holding ? null : abilities),
 });
 // The gear screen (I, or the bag button on touch).
 function openGear() {
-  if (gearUI.open || !GEAR_ON) return;
+  if (gearUI.open || perkUI.open || !GEAR_ON) return;
   gearUI.toggleScreen();
   mouseDown = false;
   player.drawing = false;
@@ -617,7 +678,7 @@ if (GEAR_ON) pauseMenu.add({ id: 'gear', label: 'Gear', key: 'I', order: 50, run
 for (const n of [1, 2, 3])
   input.on(`order${n}`, (slot) => {
     const h = hunterOf(slot) || player; // either hunter can give the order, at their own aim
-    if (!state.over && !state.paused && !gearUI.open) party.order(n, h.aimPoint, enemies, h);
+    if (!state.over && !state.paused && !menuUp()) party.order(n, h.aimPoint, enemies, h);
   });
 input.on('tierPrev', () => (state.over || state.paused) && stepTier(-1));
 input.on('tierNext', () => (state.over || state.paused) && stepTier(1));
@@ -654,7 +715,7 @@ const pads = createGamepads({
   hunter: hunterOf, // the hunter a pad's slot drives: the second one after it joins
   targets: () => enemies,
   mode: () =>
-    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : gearUI.open ? 'gear' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
+    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : perkUI.open ? 'perks' : skillBook.open ? 'book' : gearUI.open ? 'gear' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
   zoom: (n) => camZoom.nudge(n),
   notify: (html) => hud.banner(html, 1.2),
 });
@@ -707,23 +768,45 @@ function restart() {
   waves.length = 0;
   while (arrows.list.length) arrows.remove(0);
   hud.reset();
+  journey.cancel();
   applyTier();
+  // Back to the world the run starts in, with its objective as new.
+  world.load(worldOf(trial.startWave + 1));
+  goal()?.reset();
   party.reset(trial.tier);
+  placeParty();
   if (gearUI.open) gearUI.close();
+  perkUI.close();
+  perks.reset();
+  applyGear();
+  abilities.reset();
 
-  hunters.forEach((h, i) => resetHunter(h, ...coop.startSpot(i)));
+  hunters.forEach((h, i) => resetHunter(h, ...startSpot(i)));
   mouseDown = false;
 
   Object.assign(state, {
     score: 0, wave: trial.startWave, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
     focus: 0, focusT: 0, perfects: 0, waveHit: false, bestSkewer: 0, skewers: 0, chests: [], bulwark: 0,
     phase: 'intermission', phaseT: 1.2, waveT: 0, killedBy: '', toSpawn: 0, spawnT: 0,
-    over: false, paused: false, hitStop: 0, shake: 0,
+    over: false, paused: false, hitStop: 0, shake: 0, perkAt: 0,
+    clear: null, worlds: 0, goal: null, travelT: 0, travelChest: false, addT: 0,
   });
   state.tally = {};
   flow.reset();
   document.getElementById('gameover').classList.add('hidden');
-  camTarget.set(0, 0, 0);
+  camTarget.set(world.start.x, 0, world.start.z);
+}
+// Where hunter i stands when a run or a world begins: the world's own start (the elder
+// tree fills the middle of its world), plus the side by side spots for two hunters.
+function startSpot(i) {
+  const [x, z] = coop.startSpot(i);
+  return [world.start.x + x, world.start.z + z];
+}
+// The AI teammates stand beside the start too (party.reset puts them by the center).
+function placeParty() {
+  party.members.forEach((m, i) => {
+    m.pos.set(world.start.x + (i ? 1.6 : -1.6), 0, world.start.z + (i ? 1.6 : 1.2));
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -786,6 +869,8 @@ async function toggleGui() {
   f('Bow', [['drawTime', 0.2, 2, 0.05], ['drawSlow', 0.1, 1, 0.01], ['drawSlowFull', 0.1, 1, 0.01], ['drawSlowIn', 0, 0.5, 0.01], ['releaseRecover', 0, 0.6, 0.01], ['releaseNudge', 0, 2, 0.05]]);
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01], ['rollExitSpeed', 0, 14, 0.1], ['rollCarry', 0, 1, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
+  f('Vault', [['vaultMaxH', 0, 2, 0.05], ['vaultReach', 0, 1, 0.05], ['vaultMaxDist', 1, 6, 0.1], ['vaultLift', 0, 1, 0.05]]);
+  f('Ground', []).add(GROUND, 'mudSpeed', 0.3, 1, 0.01).parent.add(GROUND, 'mudSlide', 1, 8, 0.1).parent.add(GROUND, 'mossSpeed', 1, 1.5, 0.01);
   f('Movement effects', [['readyFlash', 0, 2, 0.05], ['skidMin', 0, 1.5, 0.05]]);
   {
     const b = gui.addFolder('Bow curve');
@@ -800,12 +885,24 @@ async function toggleGui() {
     const r = gui.addFolder('Trial rules (next run)');
     for (const [k, min, max, step, name] of [['hurt', 0.5, 3, 0.05, 'creature damage'], ['tough', 0.5, 3, 0.05, 'creature health'], ['allyHeal', 0, 1.5, 0.05, 'teammate healing'], ['hold', 0.1, 1.5, 0.01, 'tank holds creatures'], ['pickups', 0, 5, 1, 'pick-ups per run'], ['heal', 0, 2, 0.05, 'healing between waves']]) r.add(RULES, k, min, max, step).name(name);
   }
+  {
+    // Worlds: the chop at the elder tree, the flight between worlds, how each world deepens.
+    const w = gui.addFolder('Worlds');
+    for (const [o, k, min, max, step, name] of [
+      [CHOP, 'reach', 0.5, 3, 0.05, 'chop: reach from the bark'], [CHOP, 'stroke', 0.3, 1.5, 0.01, 'chop: seconds per stroke'], [CHOP, 'base', 3, 20, 1, 'chop: strokes on the first level'], [CHOP, 'grow', 0, 6, 1, 'chop: more strokes per level'],
+      [CHOP, 'still', 0.5, 7, 0.1, 'chop: stops above this speed'], [CHOP, 'stagger', 0, 2, 0.05, 'chop: a hit rests the axe'], [CHOP, 'crowd', 4, 30, 1, 'chop: no new pack above this many'],
+      [JOURNEY, 'land', 1, 5, 0.1, 'flight: glide in'], [JOURNEY, 'hop', 0.25, 1, 0.01, 'flight: one hop'], [JOURNEY, 'lift', 1.5, 6, 0.1, 'flight: take off'], [JOURNEY, 'load', 1, 8, 0.1, 'flight: loading screen'], [JOURNEY, 'view', 1, 1.8, 0.01, 'flight: wider view'],
+      [DEPTH, 'hurt', 0, 0.5, 0.01, 'each world: creature damage'], [DEPTH, 'tough', 0, 0.5, 0.01, 'each world: creature health'], [DEPTH, 'count', 0, 0.5, 0.01, 'each world: slimes'],
+    ]) w.add(o, k, min, max, step).name(name);
+  }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
+  mood.gui(gui);
   camZoom.gui(gui);
   coop.gui(gui);
+  abilities.gui(gui);
   touch.gui(gui);
   pads.gui(gui);
   soundscape.gui(gui);
@@ -815,9 +912,12 @@ async function toggleGui() {
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
+  heroPop.gui(gui);
   {
     const c = gui.addFolder('Title shot');
     for (const [k, min, max, step] of [['pitch', 8, 55, 0.5], ['yaw', -45, 45, 0.5], ['zoom', 1, 5, 0.05], ['ahead', 0, 12, 0.1], ['side', -6, 6, 0.1], ['facing', -180, 180, 1], ['clear', 1, 16, 0.5], ['driftYaw', 0, 12, 0.1], ['driftPitch', 0, 5, 0.1], ['driftZoom', 0, 0.2, 0.005], ['driftPan', 0, 3, 0.05], ['driftPeriod', 10, 120, 1], ['settle', 0.3, 4, 0.05], ['vitalsAt', 0, 4, 0.05]]) c.add(OPENING, k, min, max, step);
+    const e = gui.addFolder('Ending shot');
+    for (const [k, min, max, step] of [['endZoom', 1, 4, 0.05], ['endPitch', 15, 55, 0.5], ['endTurn', -30, 30, 0.5], ['endSide', 0, 0.4, 0.01], ['endClear', 1, 16, 0.5], ['endIn', 0.5, 6, 0.1], ['endDrift', 0, 0.06, 0.002], ['endCard', 0.3, 4, 0.05], ['endPace', 0.05, 1, 0.01], ['endRing', 0, 4, 0.1]]) e.add(OPENING, k, min, max, step);
   }
 }
 
@@ -937,6 +1037,10 @@ function killEnemy(e, arrow, launch) {
   // Score now; the body inflates for a beat and then pops (see updateEnemies).
   e.dying = 0;
   onKillParty(e, arrow);
+  if (!e.practice) {
+    const sap = perks.onKill(e, { enemies, hit: (o, d) => allyHit(o, d, player), burst: (p, c, n, o) => fx.burst(p, c, n, o) });
+    if (sap) healPlayer(sap, arrow?.by || player);
+  }
   const pts = Math.round(e.type.score * FOCUS_MULT[state.focus]);
   state.score += pts;
   if (!e.practice) state.kills++;
@@ -993,7 +1097,7 @@ function hitSide(e, arrow) {
 const GUARDED = new Set(['boar', 'beetle', 'golem', 'spitter']);
 function isOpen(e, side) {
   if (e.opens) return e.opens(side); // the warm-up's guarded straw target (src/flow.js)
-  if (e.stun > 0) return true;
+  if (e.stun > 0 || e.markT > 0) return true; // stunned, pinned or marked (src/abilities.js)
   if (e.typeId === 'boar') return e.state === 'skid' || !!e.weakNow?.();
   if (e.typeId === 'golem') return e.recover > 0 || side > 0.45;
   if (e.typeId === 'beetle') return side >= -0.3;
@@ -1017,7 +1121,7 @@ function updateOpenCue(dt) {
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
   const tough = GUARDED.has(e.typeId) || !!e.opens;
-  const guarded = tough && !isOpen(e, side) && !gearB.fx.has('ironbark');
+  const guarded = tough && !isOpen(e, side) && !gearB.fx.has('ironbark') && !arrow.noGuard;
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
   // Spitter hood: a perfect shot into it breaks it, and the spitter stays open after.
   if (e.hooded && guarded && arrow.perfect) {
@@ -1051,7 +1155,7 @@ function hitEnemy(e, arrow) {
     tag = 'weak';
     tally('weakHit');
   }
-  dmg *= gearB.dmgMul;
+  dmg *= gearB.dmgMul * perkB.dmgMul * (e.markT > 0 ? ABIL.mark.bonus : 1);
   if (tag === 'weak' && gearB.fx.has('hawkeye')) dmg *= 1.5;
   if (arrow.perfect && gearB.fx.has('widow')) dmg *= 1.5;
   if (gearB.crit && Math.random() < gearB.crit) {
@@ -1072,6 +1176,7 @@ function hitEnemy(e, arrow) {
       state.focusT = 4;
       if (gearB.fx.has('focus')) healPlayer(2, arrow.by);
       if (gearB.fx.has('gloop')) (arrow.by || player).gloopT = 3;
+      abilities.onPerfect(arrow.by || player); // a perfect hit shortens the cooldowns
     }
   }
   e.bar.set(Math.max(0, e.hp) / e.type.hp);
@@ -1084,7 +1189,9 @@ function hitEnemy(e, arrow) {
   sfx.hit(tag, { open: tough && !guarded, pos: e.pos });
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow, guarded);
-  if (e.hp <= 0) killEnemy(e, arrow);
+  if (!e.practice) perks.onHit(e);
+  arrow.onHit?.(e); // an ability's arrow: pin, leap on, burst (src/abilities.js)
+  if (e.hp <= 0 && !(e.dying >= 0)) killEnemy(e, arrow); // an ability's blast may have killed it already
   return 'hit';
 }
 
@@ -1176,8 +1283,9 @@ function updateShockwaves(dt) {
 }
 
 function damagePlayer(amount, from, by = '', player = hunters[0]) {
-  if (player.invuln > 0 || state.over || rollIframes(player) || player.downed) return;
+  if (player.invuln > 0 || state.over || rollIframes(player) || player.downed || state.phase === 'travel') return;
   amount = Math.round(amount * trial.mods.hurt); // the tier's rule (src/trial.js)
+  goal()?.stagger(player); // a hit knocks the axe down (the elder tree)
   if (gearB.fx.has('bramble')) brambleAt(from);
   if (state.bulwark > 0 || player.shield > 0) {
     // Gear (Bulwark, Mossback Mantle) or a healer's shield takes the hit first.
@@ -1227,80 +1335,167 @@ function gameOver() {
     h.rollAge = -1;
     h.rig.root.visible = true;
   }
-  showEnd(false);
+  showEnd();
 }
 
-// Wave 10 is cleared: the trial is won.
-function winRun() {
-  state.over = true;
-  state.won = true;
+// A world's tenth level is cleared. The run does not end (Noah, 7 December): the
+// great bird comes for the party and carries it to the next world (src/journey.js).
+// Clearing the first world is the tier's clear: it is recorded here, when it happens.
+function worldCleared() {
+  const def = world.def;
+  const index = worldIndex(state.wave);
+  state.phase = 'travel';
+  state.toSpawn = 0;
+  trial.groups = [];
   for (const h of hunters) {
     h.drawing = false;
+    h.draw = 0;
     h.invuln = 0;
+    h.chop = -1;
     h.rig.root.visible = true;
+    h.rig.setDraw(0, false);
   }
+  party.onWaveClear(); // anyone down is back on their feet for the flight
   // The health bonus is the party's average, so a second hunter does not double it.
-  const bonus = 1000 * trial.tier + Math.round(hunters.reduce((s, h) => s + h.hp, 0) / hunters.length) * 10;
+  const bonus = 1000 * trial.tier * (index + 1) + Math.round(hunters.reduce((s, h) => s + h.hp, 0) / hunters.length) * 10;
   state.score += bonus;
-  banner(`${tierLabel(trial.tier)} cleared<small>The forest lets you pass</small>`, 2.6);
+  state.worlds = (state.worlds || 0) + 1;
+  let small = def.cleared;
+  if (index === 0) {
+    // A run started from a later level (?wave=N) is practice: it never sets a record,
+    // except under ?test=1 where the scripted checks need the unlock.
+    const practice = (trial.startWave > 0 || trial.practice) && !params.has('test');
+    const res = records.clear(trial.tier, state.runTime, practice);
+    state.won = true;
+    state.clear = { time: state.runTime, newTime: res.newTime, prevTime: res.prevTime, unlockedTier: res.unlockedTier, bonus };
+    if (res.unlockedTier && !practice) trial.next = records.setTier(res.unlockedTier);
+    banner(`${tierLabel(trial.tier)} cleared<small>${small}</small>`, 2.6);
+  } else banner(`${def.name} cleared<small>${small}</small>`, 2.6);
   party.onEnd(true);
-  showEnd(true, bonus);
-  // The final chest: two picks from four, over the end card.
-  if (GEAR_ON) setTimeout(() => gearUI.openChest(chestRoll(trial.tier, null, Math.random, 4), 2, `${tierLabel(trial.tier)} cleared · final chest`), 1600);
+  renderTierPick();
+  // The elder tree comes down first, and takes what is left of the grove with it.
+  const chop = goal();
+  state.travelT = chop ? CHOP.fall + 1.6 : 1.6;
+  if (chop) chop.fell(hunters);
+  else for (const e of enemies) if (!(e.dying >= 0) && !e.dead) killEnemy(e);
+  state.travelChest = GEAR_ON;
+  // A cleared world earns a perk too, once the tree is down and before the bird.
+  if (PERKS_ON && !trial.practice) state.perkAt = state.time + Math.max(1.1, state.travelT - 0.4);
+}
+// Between the clear and the bird: the tree's fall, the world's chest, then the flight.
+function updateTravel(dt) {
+  if (journey.active || journey.flying) return;
+  state.travelT -= dt;
+  if (state.travelT > 0 || menuUp() || state.perkAt || (state.chests && state.chests.length)) return;
+  if (state.travelChest) {
+    // The world's chest: two picks from four, before the bird arrives.
+    state.travelChest = false;
+    state.travelT = 0.6;
+    gearUI.openChest(chestRoll(trial.tier, null, Math.random, 4), 2, `${world.def.name} cleared · final chest`);
+    return;
+  }
+  const next = worldIndex(state.wave) + 1;
+  const to = WORLDS[next % WORLDS.length];
+  journey.begin({ index: next, name: to.name, levels: [firstLevel(next), firstLevel(next) + WORLD_LEN - 1], goal: to.goal, how: to.how });
+}
+// Under the loading screen: the next world replaces this one, a little harder.
+function enterWorld(index) {
+  for (const e of enemies) {
+    e.bar.dispose(scene);
+    e.dispose?.();
+    scene.remove(e.group);
+  }
+  enemies.length = 0;
+  for (const t of thorns) {
+    scene.remove(t.mesh);
+    thornPool.push(t.mesh);
+  }
+  thorns.length = 0;
+  while (arrows.list.length) arrows.remove(0);
+  world.load(WORLDS[index % WORLDS.length]);
+  goal()?.reset();
+  setDepth(index);
+  hunters.forEach((h, i) => {
+    const [x, z] = startSpot(i);
+    h.pos.x = x;
+    h.pos.z = z;
+    h.vel.set(0, 0, 0);
+  });
+  placeParty();
+  camTarget.set(world.start.x, 0, world.start.z);
+}
+// Who flies: every hunter and every AI teammate.
+const riders = () => [...hunters.map((h) => ({ obj: h.rig.root, pos: h.pos })), ...party.members.map((m) => ({ obj: m.hero.g, pos: m.pos }))];
+// Open ground for the bird beside `near`: the closest of a ring of spots that is clear
+// of cover and inside the glade.
+function landingSpot(near) {
+  const out = new THREE.Vector3();
+  let best = 1e9;
+  for (let ring = 0; ring < 3; ring++) {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.4;
+      const d = 4.5 + ring * 2.5;
+      const x = near.x + Math.cos(a) * d;
+      const z = near.z + Math.sin(a) * d;
+      if (Math.hypot(x, z) > PLAY_R - 4) continue;
+      if (world.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 3.2)) continue;
+      if (hunters.some((h) => Math.hypot(h.pos.x - x, h.pos.z - z) < 3.4) || party.members.some((m) => Math.hypot(m.pos.x - x, m.pos.z - z) < 3.4)) continue;
+      // Prefer screen right of the party and a little up the screen: the bird lands in view.
+      const score = d - (x - near.x) * 0.5 + (z - near.z) * 0.9;
+      if (score < best) {
+        best = score;
+        out.set(x, 0, z);
+      }
+    }
+    if (best < 1e9) break;
+  }
+  if (best === 1e9) out.set(near.x * 0.5, 0, near.z * 0.5);
+  return out;
 }
 
-// The end card, for a death and for a clear. It records the run against the personal
+// The end card. A run ends only when the party falls (the worlds go on without end),
+// so the card says how far it got: the level and the world, and whether this run
+// cleared the trial's ten levels on the way. It records the run against the personal
 // bests of its tier and offers the tier for the next run.
-function showEnd(won, bonus = 0) {
+function showEnd() {
   const tier = trial.tier;
-  // A run started from a later wave (?wave=N) is practice: it never sets a record,
+  // A run started from a later level (?wave=N) is practice: it never sets a record,
   // except under ?test=1 where the scripted checks need the unlock.
   const practice = (trial.startWave > 0 || trial.practice) && !params.has('test');
-  const res = records.finish(tier, { score: state.score, wave: state.wave, time: state.runTime, won }, practice);
+  const res = records.finish(tier, { score: state.score, wave: state.wave }, practice);
   const prev = res.prev;
   hud.best = records.of(tier).score;
   const acc = state.shots ? Math.round((state.hits / state.shots) * 100) : 0;
   const bestLine = res.newScore
     ? prev.score ? `New best, up ${(state.score - prev.score).toLocaleString()}` : 'New best'
     : `${prev.score.toLocaleString()} (${(prev.score - state.score).toLocaleString()} short)`;
-  let rows;
-  let by;
-  if (won) {
-    rows = [
-      ['Time', fmtTime(state.runTime), true],
-      ['Best time', res.newTime ? (prev.time ? `New best, ${fmtTime(prev.time)} before` : 'New best') : fmtTime(prev.time)],
-      ['Creatures felled', state.kills],
-      ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
-      ['Damage taken', Math.round(state.damageTaken)],
-      ['Clear bonus', `+${bonus.toLocaleString()}`],
-      ['Score', state.score.toLocaleString(), true],
-      ['Best', bestLine],
-    ];
-    const u = res.unlockedTier ? TIERS[res.unlockedTier - 1] : null;
-    by = u ? `${tierLabel(u.n)} unlocked: ${u.name}. ${u.rule}` : 'You have earned your way home.';
-    if (u && !practice) trial.next = records.setTier(u.n);
-  } else {
-    rows = [
-      ['Wave reached', `${state.wave} of ${WAVE_COUNT}`],
-      ['Time survived', fmtTime(state.runTime)],
-      ['Creatures felled', state.kills],
-      ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
-      ['Score', state.score.toLocaleString(), true],
-      ['Best', bestLine],
-    ];
-    by = state.killedBy ? `Felled by ${state.killedBy} on wave ${state.wave}` : `Felled on wave ${state.wave}`;
-  }
+  const index = worldIndex(state.wave);
+  const clear = state.clear; // set when this run cleared the trial's ten levels
+  const won = !!clear;
+  const rows = [['Level reached', index > 0 ? `${state.wave} · world ${index + 1}, ${world.def.name}` : `${state.wave} of ${WAVE_COUNT}`, won]];
+  if (clear) rows.push(['Trial cleared in', `${fmtTime(clear.time)}${clear.newTime ? (clear.prevTime ? `, new best (${fmtTime(clear.prevTime)} before)` : ', new best') : ''}`]);
+  rows.push(
+    ['Time survived', fmtTime(state.runTime)],
+    ['Creatures felled', state.kills],
+    ['Accuracy', `${acc}% (${state.hits}/${state.shots})`],
+    ['Score', state.score.toLocaleString(), true],
+    ['Best', bestLine],
+  );
+  const u = clear && clear.unlockedTier ? TIERS[clear.unlockedTier - 1] : null;
+  const fell = state.killedBy ? `Felled by ${state.killedBy} on level ${state.wave}` : `Felled on level ${state.wave}`;
+  const by = u ? `${tierLabel(u.n)} unlocked: ${u.name}. ${fell}.` : fell;
   const $ = (id) => document.getElementById(id);
   $('gameover').classList.toggle('won', won);
   $('go-eyebrow').textContent = won ? `${tierLabel(tier)} cleared` : `${tierLabel(tier)} · ${TIERS[tier - 1].name}`;
-  $('go-title').textContent = won ? 'The forest lets you pass' : 'The glade falls quiet';
+  $('go-title').textContent = won ? 'The journey ends' : index > 0 ? 'The grove falls quiet' : 'The glade falls quiet';
   $('go-by').textContent = by;
-  // Ten pips: waves cleared, the wave the run ended on, and what was left.
-  const cleared = won ? WAVE_COUNT : Math.max(0, state.wave - 1);
+  // Ten pips for the world the run ended in: levels cleared, the one it fell on, and
+  // what was left.
+  const cleared = stageOf(Math.max(1, state.wave)) - 1;
   $('go-pips').replaceChildren(
-    ...WAVES.map((w, i) => {
+    ...Array.from({ length: WORLD_LEN }, (_, i) => {
       const p = document.createElement('i');
-      p.className = (i < cleared ? 'done' : !won && i === cleared ? 'fell' : '') + (w.guardian ? ' guardian' : '');
+      p.className = (i < cleared ? 'done' : i === cleared ? 'fell' : '') + (waveAt(firstLevel(index) + i).guardian ? ' guardian' : '');
       return p;
     })
   );
@@ -1320,9 +1515,12 @@ function showEnd(won, bonus = 0) {
   $('restart').firstChild.textContent = won ? 'Enter the trial again ' : 'Try again ';
   renderTierPick();
   const run = state.runId;
+  state.cardAt = Infinity;
   setTimeout(() => {
-    if (run === state.runId && state.over) $('gameover').classList.remove('hidden');
-  }, won ? 1800 : 450);
+    if (run !== state.runId || !state.over) return;
+    $('gameover').classList.remove('hidden');
+    state.cardAt = performance.now();
+  }, opening.cardDelay); // after a fall the ending shot plays first (src/opening.js)
 }
 
 // ---------------------------------------------------------------------------
@@ -1345,7 +1543,7 @@ const axis = (pos, neg) => {
 const FOCUS_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
 // How far an arrow released at this draw will reach (the bow curve in fx.js).
 // These take the hunter they are about; without one they mean the first hunter.
-const isPerfect = (player = hunters[0]) => player.draw >= 1 && player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow;
+const isPerfect = (player = hunters[0]) => player.draw >= 1 && (player.eagleT > 0 || (player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow)); // eagleT: Eagle Eye
 const UP = new THREE.Vector3(0, 1, 0);
 
 function fireArrow(player = hunters[0]) {
@@ -1359,6 +1557,11 @@ function fireArrow(player = hunters[0]) {
   a.by = player; // whose arrow: threat and on-hit gear effects go to that hunter
   if (perfect && gearB.fx.has('splitshot')) for (const sgn of [-1, 1]) arrows.fire(origin.clone(), dir.clone().applyAxisAngle(UP, sgn * 0.17), player.draw, true).by = player;
   if (!perfect && player.draw >= 1 && gearB.fx.has('razortusk')) a.pierce = true;
+  perks.onFire(a, {
+    power: player.draw, perfect, dir,
+    fire: (d) => Object.assign(arrows.fire(origin.clone(), d, player.draw, perfect), { by: player }),
+    rotate: (d, ang) => d.applyAxisAngle(UP, ang),
+  });
   tally(perfect ? 'shotPerfect' : player.draw >= 1 ? 'shotFull' : player.draw >= 0.5 ? 'shotHalf' : 'shotTap');
   // Nock beat: a short re-nock after every arrow. A short draw is short and soft by the
   // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
@@ -1380,6 +1583,36 @@ function fireArrow(player = hunters[0]) {
 
 const rolling = (player = hunters[0]) => player.rollAge >= 0;
 const sliding = (player = hunters[0]) => player.slideT >= 0;
+// A slide that meets low cover hops it: where the hop lands, or null when the cover is
+// too tall, the far side is blocked by tall cover or the rim, or it is too deep.
+function vaultLanding(pos, dir, r) {
+  let hit = null;
+  for (const c of world.colliders) {
+    const dx = c.x - pos.x;
+    const dz = c.z - pos.z;
+    const d = Math.hypot(dx, dz) || 1e-6;
+    if (d > c.r + r + TUNE.vaultReach) continue;
+    if ((dx * dir.x + dz * dir.z) / d < 0.5) continue;
+    if (c.h > TUNE.vaultMaxH) return null;
+    hit = hit && hit.h >= c.h ? hit : c;
+  }
+  if (!hit) return null;
+  for (let s = 0.2; s <= TUNE.vaultMaxDist; s += 0.1) {
+    const x = pos.x + dir.x * s;
+    const z = pos.z + dir.z * s;
+    if (Math.hypot(x, z) > PLAY_R - r) return null;
+    let blocked = false;
+    for (const c of world.colliders) {
+      if (Math.hypot(x - c.x, z - c.z) < c.r + r) {
+        if (c.h > TUNE.vaultMaxH) return null;
+        blocked = true;
+      }
+    }
+    if (!blocked) return { x, z, dist: s, h: hit.h };
+  }
+  return null;
+}
+
 function startSlide(dir, speed, player = hunters[0]) {
   player.slideT = 0;
   const v = Math.min(TUNE.slideMaxSpeed, Math.max(speed, TUNE.topSpeed * TUNE.slideBoost));
@@ -1390,6 +1623,10 @@ function startSlide(dir, speed, player = hunters[0]) {
 }
 function endSlide(player = hunters[0]) {
   player.slideT = -1;
+  if (player.vaultT >= 0) {
+    player.vaultT = -1;
+    player.pos.y = 0;
+  }
   player.slideCd = TUNE.slideCooldown;
   // Hand off to normal movement without the draw slowdown snapping in.
   player.speedMul = 1;
@@ -1451,7 +1688,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
   }
   player.rollBuf = Math.max(0, player.rollBuf - dt);
   player.endLag = Math.max(0, player.endLag - dt);
-  if (player.rollBuf > 0 && player.dashCd <= 0 && !rolling() && !state.over) {
+  if (player.rollBuf > 0 && player.dashCd <= 0 && !rolling() && !(player.vaultT >= 0) && !state.over) {
     player.rollBuf = 0;
     // Linear speed profile from v0 to v1 that covers rollDist (more if entered fast),
     // ending at a speed running or a slide can take over without a brake.
@@ -1486,15 +1723,45 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     startSlide(tmp.set(player.vel.x, 0, player.vel.z).divideScalar(hspd), hspd);
   }
 
-  if (sliding()) {
+  // What is underfoot, eased so crossing an edge does not snap the speed.
+  // Mud and moss are placed on the glade; another world (world.def, endless runs) has none.
+  const inGlade = !world.def || world.def.id === 'glade';
+  ground.group.visible = inGlade;
+  const under = inGlade ? ground.at(player.pos.x, player.pos.z) : GROUND_NONE;
+  player.groundMul = (player.groundMul ?? 1) + (under.speed - (player.groundMul ?? 1)) * expK(GROUND.blendK, dt);
+  const slideDrag = under.slide;
+
+  if (sliding() && player.vaultT >= 0) {
+    // ---- Vault: an arc over low cover that keeps the slide's speed. ----
+    const vt = player.vault;
+    player.vaultT = Math.min(vt.dur, player.vaultT + dt);
+    const k = player.vaultT / vt.dur;
+    player.pos.x = vt.fx + (vt.tx - vt.fx) * k;
+    player.pos.z = vt.fz + (vt.tz - vt.fz) * k;
+    player.pos.y = Math.sin(Math.PI * k) * (vt.h + TUNE.vaultLift);
+    if (k >= 1) {
+      player.vaultT = -1;
+      player.pos.y = 0;
+      fx.burst(tmp.set(player.pos.x, 0.1, player.pos.z), P.dust, 7, { speed: 2.2, up: 1.2, size: 0.13, life: 0.45 });
+      world.foliage.kick(player.pos.x, player.pos.z, player.vel.x, player.vel.z);
+      if (!inp.slideHeld || state.over) endSlide();
+    }
+  } else if (sliding()) {
     player.slideT += dt;
-    const floor = TUNE.topSpeed * TUNE.slideFloor;
+    const floor = TUNE.topSpeed * TUNE.slideFloor * player.groundMul;
     const v0 = Math.hypot(player.vel.x, player.vel.z);
-    const v = v0 > floor ? floor + (v0 - floor) * Math.exp(-TUNE.slideFriction * dt) : v0 * Math.exp(-TUNE.slideFriction * dt);
+    const fr = TUNE.slideFriction * slideDrag;
+    const v = v0 > floor ? floor + (v0 - floor) * Math.exp(-fr * dt) : v0 * Math.exp(-fr * dt);
     const dir = tmp.set(player.vel.x, 0, player.vel.z).normalize();
     if (move.lengthSq() > 0) dir.lerp(move, expK(TUNE.slideSteerK, dt)).normalize();
     player.vel.copy(dir).multiplyScalar(v);
-    player.pos.addScaledVector(player.vel, dt);
+    const hop = TUNE.vaultMaxH > 0 ? vaultLanding(player.pos, dir, TUNE.playerR) : null;
+    if (hop) {
+      player.vaultT = 0;
+      player.vault = { fx: player.pos.x, fz: player.pos.z, tx: hop.x, tz: hop.z, h: hop.h, dur: Math.max(0.2, hop.dist / Math.max(v, TUNE.topSpeed)) };
+      fx.burst(tmp.set(player.pos.x, 0.1, player.pos.z), P.dust, 5, { speed: 1.8, up: 1.4, size: 0.12, life: 0.4 });
+      sfx.slide();
+    } else player.pos.addScaledVector(player.vel, dt);
     player.stepT -= dt;
     if (player.stepT <= 0) {
       player.stepT = 0.05;
@@ -1550,7 +1817,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     if (player.endLag > 0 || player.deadT >= 0) mul = 0;
     player.speedMul = mul;
     const vlen = Math.hypot(player.vel.x, player.vel.z);
-    let cap = TUNE.topSpeed * mul;
+    let cap = TUNE.topSpeed * mul * player.groundMul;
     // Momentum: keep speed above run speed while moving the same way, bleeding it off
     // at overspeedDecay per second; the direction still follows the keys at accelK.
     let over = false;
@@ -1586,7 +1853,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     }
     player.pos.addScaledVector(player.vel, dt);
   }
-  if (collideCircle(player.pos, TUNE.playerR) && sliding()) {
+  if (!(player.vaultT >= 0) && collideCircle(player.pos, TUNE.playerR) && sliding()) {
     player.vel.multiplyScalar(0.5);
     endSlide();
   }
@@ -1597,12 +1864,16 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
   if (rolling()) {
     wantDir = player.rollDir;
     turnK = 60;
-  } else if (player.drawing) {
-    wantDir = aimDir;
+  } else if (player.drawing || player.castT > 0) {
+    wantDir = aimDir; // castT: an ability was just cast along the aim
     turnK = TUNE.turnAimK;
   } else if (sliding()) {
     wantDir = tmp2.set(player.vel.x, 0, player.vel.z);
     turnK = 20;
+  } else if (player.chop >= 0 && player.chopDir) {
+    // Chopping (the elder tree): face the trunk.
+    wantDir = player.chopDir;
+    turnK = 16;
   } else if (move.lengthSq() > 0 && player.deadT < 0) {
     wantDir = move;
   }
@@ -1628,7 +1899,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     }
     player.releaseQueued = false;
     player.drawAge += dt;
-    player.draw = Math.min(1, player.draw + dt / TUNE.drawTime);
+    player.draw = Math.min(1, player.draw + (dt / TUNE.drawTime) * (player.drawRate || 1)); // drawRate: Quickdraw, Eagle Eye
     if (!player.cued && player.draw >= 1 - 0.15 / TUNE.drawTime) {
       player.cued = true;
       sfx.perfectCue();
@@ -1676,6 +1947,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     slide: sliding(),
     hurt: player.hurtT,
     dead: player.deadT,
+    chop: player.chop ?? -1,
     t: state.time,
   });
   if (stepped && !sliding()) sfx.footstep(Math.min(1, spd / TUNE.topSpeed), player.drawing);
@@ -1734,7 +2006,7 @@ function updateEnemies(dt) {
   enemyCtx.lungers.n = 0;
   enemyCtx.lead = COMBAT.lead;
   for (const e of enemies) if (e.lunge && e.lunge.phase < 2 && !(e.dying >= 0)) enemyCtx.lungers.n++;
-  enemyCtx.lungers.max = 2 + Math.floor(state.wave / 4);
+  enemyCtx.lungers.max = Math.min(6, 2 + Math.floor(state.wave / 4));
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     if (e.dead) {
@@ -1847,22 +2119,58 @@ function updateEnemies(dt) {
   }
 }
 
+// The objective of the world the run is in, when it is not "clear the wave": the elder
+// tree's chop (src/elder.js). Null in the glade.
+function goal() {
+  const t = world.elder;
+  if (!t) return null;
+  return (t.goal ||= createElder(t, {
+    fx, P,
+    onStroke(h, at, done, need) {
+      sfx.chop(at, done >= need);
+      state.shake = Math.max(state.shake, 0.12);
+      input.feedback('hit', 0.5, h.slot);
+      world.foliage.impulse(at.x, at.z, 2.2);
+      tally('chop');
+    },
+    // The tree lands: the ground jumps, and every creature left in the grove is crushed.
+    onCrash(dx, dz) {
+      sfx.slam(null, 3);
+      state.shake = 1.1;
+      for (const h of hunters) input.feedback('hurt', 1, h.slot);
+      for (let d = 4; d < 30; d += 3) {
+        const p = new THREE.Vector3(t.x + dx * d, 0.3, t.z + dz * d);
+        fx.burst(p, P.dust, 10, { speed: 4.5, up: 3.2, size: 0.16, life: 0.9 });
+        fx.burst(p, P.stumpTop, 4, { speed: 5, up: 4, size: 0.1, life: 0.8 });
+        world.foliage.impulse(p.x, p.z, 5);
+      }
+      for (const e of enemies) if (!(e.dying >= 0) && !e.dead) killEnemy(e);
+    },
+  }));
+}
+
 function updateWaves(dt) {
   if (state.over || flow.holding) return;
+  if (state.phase === 'travel') return updateTravel(dt);
+  const chop = goal();
+  state.goal = null;
   if (state.phase === 'intermission') {
     state.phaseT -= dt;
     if (state.phaseT <= 0) {
       state.wave++;
       state.phase = 'fight';
+      const def = waveAt(state.wave);
       trial.queue = spawnList(state.wave, trial.mods);
-      trial.groups = arrivalPlan(trial.queue, (t) => SLIMES.has(t), spawnGap(state.wave), Object.keys(WAVES[state.wave - 1].pack));
+      trial.groups = arrivalPlan(trial.queue, (t) => SLIMES.has(t), spawnGap(state.wave), Object.keys(def.pack));
       state.toSpawn = trial.queue.length;
       state.waveTotal = state.toSpawn;
       state.waveHit = false;
       state.spawnT = 0.3;
       state.waveT = 0;
-      state.bulwark = gearB.fx.has('mossback') ? 2 : gearB.fx.has('bulwark') ? 1 : 0;
-      banner(`Wave ${state.wave}<small>${WAVES[state.wave - 1].line}</small>`);
+      state.addT = def.every || 0;
+      state.bulwark = (gearB.fx.has('mossback') ? 2 : gearB.fx.has('bulwark') ? 1 : 0) + perkB.ward;
+      if (chop) chop.begin(stageOf(state.wave), WORLD_LEN);
+      banner(`Level ${state.wave}<small>${def.line}</small>`);
     }
   } else {
     state.waveT += dt;
@@ -1881,9 +2189,33 @@ function updateWaves(dt) {
       state.toSpawn -= g.types.length;
       state.spawnT = trial.groups.length ? trial.groups[0].wait : 0;
     }
-    if (state.toSpawn === 0 && enemies.length === 0 && state.wave >= WAVE_COUNT) {
-      winRun();
-    } else if (state.toSpawn === 0 && enemies.length === 0) {
+    let cleared = state.toSpawn === 0 && enemies.length === 0;
+    if (chop) {
+      // A chop level ends when its cut is through, not when the grove is empty. Until
+      // then a pack of slimes arrives every few seconds, unless the grove is crowded.
+      const def = waveAt(state.wave);
+      state.goal = { total: chop.need, done: chop.done };
+      if (state.toSpawn === 0 && def.adds) {
+        state.addT -= dt;
+        if (state.addT <= 0) {
+          state.addT = def.every;
+          if (enemies.length < CHOP.crowd) {
+            const n = Math.max(1, Math.round(def.adds * trial.mods.countMul));
+            packPlan(n, PLAY_R, spawnAround(), world.colliders).forEach(([x, z], i) => spawnEnemy(i % 2 ? 'purple' : 'small', x, z));
+          }
+        }
+      }
+      cleared = chop.cutDone();
+      if (cleared) {
+        // Whatever had not arrived yet stays away; what is alive stays in the fight.
+        state.toSpawn = 0;
+        trial.groups = [];
+        chop.rest();
+      }
+    }
+    if (cleared && isLastOfWorld(state.wave)) {
+      worldCleared();
+    } else if (cleared) {
       state.phase = 'intermission';
       state.phaseT = restAfter(state.wave);
       const heal = (state.waveHit ? 10 : 25) * trial.mods.heal;
@@ -1894,7 +2226,8 @@ function updateWaves(dt) {
         h.bar.set(h.hp / TUNE.maxHp);
         if (heal) hud.floater(new THREE.Vector3(h.pos.x, 2.2, h.pos.z), `+${heal}`, 'heal');
       }
-      banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, Math.min(2.2, state.phaseT));
+      banner(`${chop ? 'Cut through' : 'Level cleared'}<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, Math.min(2.2, state.phaseT));
+      if (PERKS_ON && !trial.practice) state.perkAt = state.time + 1.1; // after the clear has a beat to breathe
     }
   }
 }
@@ -1912,10 +2245,13 @@ function updateCamera(dt) {
   if (len > camR) goal.multiplyScalar(camR / len);
   // Two hunters: look between them, and widen the view until both fit (src/coop.js).
   const duo = coop.frame(goal);
-  camTarget.lerp(goal, expK(TUNE.camFollowK, dt));
+  // The flight between worlds frames the bird and the party itself (src/journey.js).
+  const flight = journey.active;
+  if (flight) goal.copy(journey.camGoal);
+  camTarget.lerp(goal, expK(flight ? 3.2 : TUNE.camFollowK, dt));
 
   // Alone, the view widens a little with the draw. Shared, it only follows the pair.
-  const wantView = coop.active ? duo : 1 + TUNE.camWidenFull * (player.drawing ? player.draw : 0);
+  const wantView = (coop.active ? duo : 1 + TUNE.camWidenFull * (player.drawing ? player.draw : 0)) * journey.view;
   const zoomed = camZoom.update(dt);
   if (Math.abs(wantView - viewMul) > 1e-4) {
     viewMul += (wantView - viewMul) * expK(10, dt);
@@ -1923,10 +2259,11 @@ function updateCamera(dt) {
   } else if (zoomed) resize();
 
   state.shake = Math.max(0, state.shake - dt * 1.6);
+  shakeClock += dt;
   const sh = state.shake * state.shake * OPTIONS.shake; // the player's own setting
   camera.position.copy(camTarget).add(camOffset);
   // Smooth noise (layered sines) instead of per-frame jitter: reads as a jolt, not a buzz.
-  const nt = state.time * 23;
+  const nt = shakeClock * 23;
   camera.position.x += (Math.sin(nt * 1.0) * 0.6 + Math.sin(nt * 2.3 + 1.7) * 0.4) * sh * 0.75;
   camera.position.z += (Math.sin(nt * 1.3 + 4.1) * 0.6 + Math.sin(nt * 2.9 + 0.6) * 0.4) * sh * 0.75;
   camera.lookAt(camera.position.x - camOffset.x, camera.position.y - camOffset.y, camera.position.z - camOffset.z);
@@ -2003,6 +2340,7 @@ function applySight() {
 // ---------------------------------------------------------------------------
 function feedFoliage(dt, t = state.time) {
   const fol = world.foliage;
+  mood.update(dt); // the hour, the hush, the calm: before the wind and light it moves
   updateWind(dt, t);
   atmo.update(dt);
   fol.beginFrame();
@@ -2031,7 +2369,27 @@ const coop = createCoop({
   viewHalf: () => (innerWidth < innerHeight ? (VIEW * innerHeight) / innerWidth : VIEW) * camZoom.value,
   collide: collideCircle,
   drawFill: (d) => hudCtx.drawFill(d),
-  canJoin: () => !opening.active && !wardrobe.active && !gearUI.open,
+  canJoin: () => !opening.active && !wardrobe.active && !menuUp(),
+});
+// Abilities on Q, E and R (src/abilities.js) and the book they are chosen in (K).
+const abilities = createAbilities({
+  scene, hunters, enemies, thorns, state, arrows, fx, hud, sfx, input, playR: PLAY_R, tune: TUNE, hunterOf,
+  // The foliage of the world being played: it changes when the bird sets the party down.
+  foliage: { impulse: (...a) => world.foliage.impulse?.(...a), kick: (...a) => world.foliage.kick?.(...a) },
+  kill: (e) => !(e.dying >= 0) && killEnemy(e),
+  threat: (e, h, dmg) => party.addThreat(e, h, dmg),
+  dmgMul: () => gearB.dmgMul * perkB.dmgMul,
+  rolling,
+  locked: () => state.over || flow.holding || state.phase === 'travel', // travel: between worlds (no fighting there)
+  busy: () => state.paused || menuUp() || wardrobe.active || opening.active,
+  onCast: () => flow.onAbility?.(),
+});
+const skillBook = createSkillBook({
+  abilities, input, sfx,
+  canOpen: () => !opening.active && !wardrobe.active && !menuUp() && !flow.holding,
+  isPaused: () => state.paused,
+  isOver: () => state.over,
+  setPaused,
 });
 onLoadoutChange(() => archer.setLoadout(resolveLoadout()));
 if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
@@ -2050,14 +2408,53 @@ const opening = createOpening({
   },
 });
 if (opening.active) player.bar.group.visible = false;
+// A way back to the title: a quiet line under the end card and the last line of the
+// pause menu. A cut to black, a fresh run behind it, then the title shot as on a visit.
+if (opening.canReplay) {
+  const toTitle = () =>
+    opening.replay(() => {
+      setPaused(false);
+      restart();
+      for (const h of hunters) h.bar.group.visible = false;
+    });
+  const b = document.createElement('button');
+  b.className = 'to-title';
+  b.textContent = 'Back to title';
+  b.addEventListener('click', toTitle);
+  document.querySelector('#gameover .card')?.append(b);
+  pauseMenu.add({ id: 'title', label: 'Back to title', order: 100, run: toTitle });
+}
+// The forest answers the trial: a day passes over the waves, a hush for guardians, a calm after a wave (src/mood.js).
+const mood = createMood({ atmo, state, enemies, hunters, waves: WAVES, stageOf, waveAt, isTitle: () => opening.active, still: !!SHOT, worldKey: () => world.def });
 // Music moods, creature tells and where sounds sit on screen (src/soundscape.js).
 const soundscape = createSoundscape({
   sfx, music, state, enemies, hunters, camera,
   isTitle: () => opening.active,
-  isMenu: () => state.paused || gearUI.open || wardrobe.active,
+  isMenu: () => state.paused || menuUp() || wardrobe.active,
   chestOpen: () => gearUI.mode === 'chest',
   settings,
 });
+// The flight between worlds (src/journey.js): the great bird, the loading screen, and the
+// swap to the next world under it.
+const journey = createJourney({
+  scene, S, hudEl: document.body,
+  actors: riders,
+  landing: landingSpot,
+  load: () => enterWorld(worldIndex(state.wave) + 1),
+  spots: (i) => (i < hunters.length ? startSpot(i) : [world.start.x + (i - hunters.length ? 1.6 : -1.6), world.start.z + (i - hunters.length ? 1.6 : 1.2)]),
+  done() {
+    state.phase = 'intermission';
+    state.phaseT = START_REST;
+    for (const h of hunters) h.invuln = 0;
+  },
+  sound: {
+    call: () => sfx.birdCall(),
+    wing: (p) => sfx.wing(p),
+    thump: (p) => sfx.footstep(1, false),
+  },
+});
+// The hunter's light (src/heropop.js): a break in the clouds that walks with each hunter.
+const heroPop = createHeroPop({ post, hunters });
 // The glade is alive behind the title: wind, fireflies, the ranger standing idle.
 function titleFrame(dt, openDt) {
   opening.update(openDt, 0);
@@ -2071,7 +2468,9 @@ function titleFrame(dt, openDt) {
   for (const m of party.members) m.hero.g.visible = m.bar.group.visible = false;
   fx.update(dt);
   opening.applyCamera(camTarget);
-  post.render(scene, camera);
+  // Drawn as play is (cloud shadows, the rim's shade), so nothing changes when the run begins.
+  heroPop.update();
+  post.render(scene, camera, true);
 }
 
 const timer = new THREE.Timer();
@@ -2083,6 +2482,9 @@ player.hp = TUNE.maxHp;
 if (params.get('coop') === '1') coop.join();
 if (!SHOT) party.reset(trial.tier);
 else party.setActive(false);
+// A run that begins in a later world (?wave=N, ?world=N) stands where that world starts.
+hunters.forEach((h, i) => h.pos.set(startSpot(i)[0], 0, startSpot(i)[1]));
+placeParty();
 if (SHOT) stageShot();
 camTarget.copy(player.pos);
 
@@ -2099,7 +2501,7 @@ function frame() {
   rewards.note(state.wave);
   hud.frame(realDt);
   let dt = Math.min(realDt, 1 / 30);
-  if (state.paused || gearUI.open) dt = 0;
+  if (state.paused || menuUp()) dt = 0;
   if (SHOT) dt = frames < 40 ? 1 / 60 : 0;
   frames++;
 
@@ -2135,9 +2537,14 @@ function frame() {
   // The opening runs on real time, so a slow machine does not stretch the settle.
   const openDt = state.paused ? 0 : Math.min(realDt, 0.25);
   if (opening.active) return titleFrame(dt, openDt);
-  opening.update(openDt, state.wave);
-  if (!state.paused) step(dt);
+  opening.update(openDt, state.wave, state.over ? hunters : null); // a fall begins the ending shot
+  if (!state.paused) step(dt * opening.pace); // the ending shot slows the world
+  heroPop.update();
+  // No health bars in the ending shot.
+  const bars = barOverlay.visible;
+  if (opening.ending) barOverlay.visible = false;
   post.render(scene, camera, true);
+  barOverlay.visible = bars;
 }
 
 function step(dt) {
@@ -2153,6 +2560,18 @@ function step(dt) {
   if (!state.over && state.wave > 0) state.runTime += dt;
   world.update(state.time);
   pads.step(dt); // once per step, before any hunter reads its input
+  touch.step(dt);
+  // The elder tree's objective: who is chopping, strokes, the cut, the fall.
+  goal()?.update(dt, hunters, (h) => h.drawing || h.downed || h.deadT >= 0 || rolling(h) || sliding(h) || state.phase !== 'fight' || state.over);
+  // The flight between worlds has the party: no input, no creatures, no waves.
+  if (journey.active || journey.flying) journey.step(dt);
+  if (journey.clear > 0 || state.fogLift) {
+    // The fog of war lifts for the flight and comes back as the party lands.
+    vision.fade = 1 - journey.clear;
+    state.fogLift = journey.clear > 0;
+  }
+  barOverlay.visible = !journey.active;
+  if (journey.active) return stepFlight(dt);
   for (const h of hunters) {
     updatePlayer(dt, h);
     if (h.gloopT > 0) {
@@ -2161,12 +2580,27 @@ function step(dt) {
     }
   }
   coop.update(dt);
+  abilities.update(dt);
   party.update(dt, { hunters, player, enemies, collide: collideCircle, playR: PLAY_R });
-  if (state.chests && state.chests.length && !enemies.length && !state.toSpawn && !gearUI.open && !state.over) {
+  // Where the objective is the chop, creatures outlast a level, so a chest opens in the rest.
+  if (state.chests && state.chests.length && (!enemies.length || (goal() && state.phase !== 'fight')) && !state.toSpawn && !gearUI.open && !state.over) {
     const name = state.chests.shift();
     gearUI.openChest(chestRoll(trial.tier, name), 1, `${name} dropped a chest`);
   }
+  // The perk pick waits for any chest, then pauses the rest until a perk is chosen.
+  if (state.perkAt && state.time >= state.perkAt && !menuUp() && !state.over && (state.phase === 'intermission' || (state.phase === 'travel' && !journey.active))) {
+    state.perkAt = 0;
+    if (perkUI.show(perks.offer(), state.wave)) {
+      mouseDown = false;
+      for (const h of hunters) {
+        h.drawing = false;
+        h.draw = 0;
+      }
+    }
+  }
+  perks.update(dt, { hit: (e, d) => allyHit(e, d, player), burst: (p, c, n, o) => fx.burst(p, c, n, o) });
   updateEnemies(dt);
+  opening.standBack(enemies); // only once the run is over
   soundscape.step();
   updateOpenCue(dt);
   updateWaves(dt);
@@ -2186,14 +2620,34 @@ function step(dt) {
   hud.update(dt, hudCtx);
   coop.hud(dt);
   party.updateHud(dt, state.over || state.paused);
+  touch.hud(party.active ? party.members : null, camera, state.over || state.paused);
   updateDownUi(dt);
   guardianBar.update(dt, enemies);
   drawHitboxes();
 }
 
+// A step while the bird has the party: the world, the effects and the camera go on;
+// the hunters stand (or hop, or ride) where the journey puts them.
+function stepFlight(dt) {
+  for (const h of hunters) {
+    h.vel.set(0, 0, 0);
+    h.rig.animate(dt, { speed: 0, drawing: false, roll: -1, hurt: 0, dead: -1, chop: -1, t: state.time, air: null });
+  }
+  soundscape.step();
+  updateOpenCue(dt);
+  applySight();
+  updateShockwaves(dt);
+  fx.update(dt);
+  updateCamera(dt);
+  hud.update(dt, hudCtx);
+  party.updateHud(dt, true);
+  guardianBar.update(dt, enemies);
+}
+
 // Test hook: advance the simulation without rendering (used by tools/playtest.mjs).
 if (params.has('test') || params.has('perf')) {
   window.__foliage = world.foliage;
+  window.__perks = { perks, ui: perkUI, apply: () => applyGear(true) };
   window.__renderer = renderer;
 }
 if (params.has('test')) {
@@ -2205,11 +2659,15 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision, settings, sfx, playR: PLAY_R,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, ground, GROUND, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision, settings, sfx, playR: PLAY_R,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (player.rollBuf = TUNE.rollBuffer),
     slide: () => (player.slideBuf = TUNE.rollBuffer),
-    hunters, coop, party, input,
+    hunters, coop, party, input, abilities, skillBook, ABIL, journey, JOURNEY, CHOP,
+    // The world the run is in and its objective (tools/worlds.mjs).
+    get stage() { return world; },
+    get elder() { return goal(); },
+    worldIndex: () => worldIndex(Math.max(1, state.wave)),
     // Scenario helpers for per-mechanic checks (tools/mechanics.mjs).
     // spawn: an enemy at (x, z), already past its spawn animation.
     spawn(typeId, x, z) {
@@ -2250,6 +2708,9 @@ if (params.has('test')) {
   };
   Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
   window.__g.pauseMenu = pauseMenu; // tools/pause.mjs
+  window.__g.HERO = HERO; // the hunter's light, for stills
+  window.__g.OPENING = OPENING; // tools/opening.mjs
+  window.__g.mood = mood; // the hour, the hush and the calm, for tools/mood.mjs
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
@@ -2313,6 +2774,15 @@ function updatePlayerAimOnly() {
   }
   player.yaw = Math.atan2(aimDir.x, aimDir.z);
   archer.root.rotation.y = player.yaw;
+}
+
+// Smooth first frames (src/prewarm.js): every shader and model is paid for once, behind
+// the black veil the title opens on, instead of on the frames a run begins with.
+heroPop.update(); // before the warm-up frame: a hunter that takes no cast shade is its own shader
+if (params.has('warm') ? params.get('warm') !== '0' : opening.active) {
+  for (const h of hunters) h.bar.cut(); // the segment cuts are laid on a bar's first update
+  prewarm({ renderer, roots: [scene, barOverlay], extras: () => guests(S, M), render: () => post.render(scene, camera, true) });
+  if (params.has('test')) window.__warm = PREWARM;
 }
 
 frame();

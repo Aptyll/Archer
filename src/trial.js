@@ -1,13 +1,16 @@
 import { store } from './store.js';
+import { worldOf, stageOf, WORLD_LEN } from './worlds.js';
 
-// The trial: a run is ten waves with an ending. Difficulty is a ladder of tiers.
-// Clearing a tier unlocks the next one, and each tier keeps every earlier rule and
-// adds one of its own. Scores are personal bests, kept per tier in the browser.
+// The trial: ten waves in the glade. Clearing them clears the tier, and the run then
+// goes on into the next world without end (src/worlds.js; Noah, 7 December).
+// Difficulty is a ladder of tiers. Clearing a tier's first ten levels unlocks the next
+// one, and each tier keeps every earlier rule and adds one of its own. Scores are
+// personal bests, kept per tier in the browser.
 //
 // To add a creature or a guardian, edit the wave table below. Nothing else needs to
 // know what a wave holds.
 
-export const WAVE_COUNT = 10;
+export const WAVE_COUNT = WORLD_LEN; // levels that clear the trial
 
 // Waves 4, 6, 8 and 10 are guardian waves, and Razortusk ambushes wave 9. Every wave is
 // a duel: two or three tough creatures, each with its own opening to find (a boar
@@ -28,6 +31,10 @@ export const WAVES = [
   { pack: { razortusk: 1, golem: 1, spitter: 1, small: 2, purple: 3 }, line: 'The trees are watching' },
   { pack: { ironbark: 1, golem: 1, boar: 1, spitter: 1, purple: 4 }, line: 'Ironbark judges the exile', guardian: true },
 ];
+
+// What a level holds: its world's own table, or the trial's waves above. Levels count
+// on past ten, so always ask here instead of indexing WAVES.
+export const waveAt = (level) => (worldOf(level).waves || WAVES)[stageOf(level) - 1];
 
 // How hard the trial is, as numbers (tuning panel: Trial rules; a change applies from
 // the next run). These are Trial I. Each later tier keeps them and adds a rule of its
@@ -76,7 +83,7 @@ export const tierLabel = (tier) => {
 // The spawn list for one wave, interleaved so every creature type is spread through it
 // rather than arriving in blocks. `rand` is a function returning 0..1.
 export function spawnList(wave, mods, rand = Math.random) {
-  const def = WAVES[Math.min(wave, WAVE_COUNT) - 1];
+  const def = waveAt(wave);
   const out = [];
   for (const [type, n] of Object.entries(def.pack)) {
     // More creatures means more of the swarm, never more of the heavy hitters.
@@ -92,12 +99,12 @@ export function spawnList(wave, mods, rand = Math.random) {
 }
 
 // Seconds between spawns: later waves and bigger packs arrive faster.
-export const spawnGap = (wave) => Math.max(0.4, 1.25 - wave * 0.08);
+export const spawnGap = (wave) => Math.max(0.4, 1.25 - stageOf(wave) * 0.08);
 
 // Seconds of calm. The run should get going fast, so the first wave arrives almost at
 // once and the early rests are a breath, not a pause. A guardian wave earns a longer one.
 export const START_REST = 1.4;
-export const restAfter = (wave) => (WAVES[wave - 1].guardian ? 3 : wave < 4 ? 1.6 : 2.2);
+export const restAfter = (wave) => (waveAt(wave).guardian ? 3 : stageOf(wave) < 4 ? 1.6 : 2.2);
 
 // ---------------------------------------------------------------------------
 // Records: personal bests per tier, plus which tiers are unlocked.
@@ -134,25 +141,30 @@ export class Records {
     return this.d.tier;
   }
 
-  // Record a finished run. Returns what changed, for the end card.
-  // `dry` reports what would change without saving (runs started from a later wave).
-  finish(tier, { score, wave, time, won }, dry = false) {
+  // The first ten levels are cleared: the tier's clear. Recorded the moment it happens,
+  // because the run goes on into the next world. Returns what changed.
+  // `dry` reports what would change without saving (runs started from a later level).
+  clear(tier, time, dry = false) {
+    const prev = { ...this.of(tier) };
+    const out = { prevTime: prev.time, newTime: !prev.time || time < prev.time, unlockedTier: 0 };
+    if (tier === this.d.unlocked && tier < MAX_TIER) {
+      if (!dry) this.d.unlocked = tier + 1;
+      out.unlockedTier = tier + 1;
+    }
+    if (dry) return out;
+    this.d.tiers[tier] = { ...prev, clears: prev.clears + 1, time: out.newTime ? time : prev.time, wave: Math.max(prev.wave, WAVE_COUNT) };
+    this.save();
+    return out;
+  }
+
+  // Record a finished run: it ends when the party falls. `wave` is the level it fell on.
+  // Returns what changed, for the end card.
+  finish(tier, { score, wave }, dry = false) {
     const prev = { ...this.of(tier) };
     const r = { ...prev, runs: prev.runs + 1 };
-    const out = { prev, newScore: score > prev.score, newTime: false, unlockedTier: 0 };
+    const out = { prev, newScore: score > prev.score, newWave: wave > prev.wave };
     if (out.newScore) r.score = score;
-    r.wave = Math.max(prev.wave, won ? WAVE_COUNT : wave);
-    if (won) {
-      r.clears = prev.clears + 1;
-      if (!prev.time || time < prev.time) {
-        r.time = time;
-        out.newTime = true;
-      }
-      if (tier === this.d.unlocked && tier < MAX_TIER) {
-        if (!dry) this.d.unlocked = tier + 1;
-        out.unlockedTier = tier + 1;
-      }
-    }
+    r.wave = Math.max(prev.wave, wave);
     if (dry) return out;
     this.d.tiers[tier] = r;
     this.save();

@@ -372,7 +372,7 @@ export function createWardrobe({ renderer, post, S, onOpen = () => {}, onClose =
       src.innerHTML = equipped ? `${CHECK}<span>Equipped</span>` : `<span>${item.unlock ? 'Trial reward, unlocked' : 'Starter piece'}</span>`;
     } else {
       src.className = 'wd-source locked';
-      src.innerHTML = `${LOCK}<span>${unlockText(item)}</span><em>Best so far: wave ${getProgress().bestWave}</em>`;
+      src.innerHTML = `${LOCK}<span>${unlockText(item)}</span><em>Best so far: level ${getProgress().bestWave}</em>`;
     }
   }
 

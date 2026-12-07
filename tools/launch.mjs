@@ -2,12 +2,12 @@
 // Every other check loads the game with ?test=1, which skips whatever a first visit
 // shows (title, warm-up). This one opens the plain address in a fresh browser with
 // no saved data, behaves like a new player (click, Enter), and waits in real time
-// until wave 1 is announced on the HUD.
+// until level 1 is announced on the HUD.
 //
 //   npm run build && node tools/launch.mjs [baseUrl]
 //
 // Fails (exit 1) on a page error, a console error, a failed same-origin request, a
-// missing canvas, or when wave 1 has not been announced within the time limit.
+// missing canvas, or when level 1 has not been announced within the time limit.
 // It uses no test hook, so it also proves the game does not depend on one.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
@@ -53,7 +53,7 @@ const hasCanvas = await page
 const waveShown = () =>
   page.evaluate(() => {
     const hud = document.getElementById('hud');
-    return /\bWave\s*1\b/i.test(hud ? hud.textContent : '');
+    return /\b(Level|Wave)\s*1\b/i.test(hud ? hud.textContent : '');
   });
 let started = false;
 let hudText = '';
@@ -95,7 +95,7 @@ if (server) await new Promise((res) => server.httpServer.close(res));
 
 const fails = [];
 if (!hasCanvas) fails.push('no canvas appeared within 30 seconds');
-else if (!started) fails.push(`wave 1 was not announced within ${LIMIT_MS / 1000} seconds of opening the page (HUD text: "${hudText}")`);
+else if (!started) fails.push(`level 1 was not announced within ${LIMIT_MS / 1000} seconds of opening the page (HUD text: "${hudText}")`);
 else {
   const hidden = ringFrames.filter((v) => !v).length;
   if (hidden) fails.push(`the draw ring at the cursor was hidden on ${hidden} of ${ringFrames.length} frames during play (it flickers)`);
@@ -105,4 +105,4 @@ if (fails.length) {
   console.error(`LAUNCH FAIL:\n  ${fails.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`Launch check passed: a fresh visit reached wave 1 in ${seconds} s with no errors.`);
+console.log(`Launch check passed: a fresh visit reached level 1 in ${seconds} s with no errors.`);

@@ -170,6 +170,8 @@ export function slimeMaterial(S, color) {
 // pod, hood and mouth centered on the head pivot (five meshes).
 const lookCache = new Map();
 const ball = (r, color, xf, w = 16, h = 12) => paint(place(new THREE.SphereGeometry(r, w, h), xf), color);
+// Shared with the great bird (src/bird.js).
+export { place, ball, rgb };
 
 function mushroom(P, size) {
   const stem = paint(place(new THREE.CylinderGeometry(0.035, 0.05, 0.16, 6), { p: [0, 0.08, 0] }), rgb(P.mushStem));

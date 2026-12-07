@@ -336,7 +336,8 @@ function partySlot() {
 }
 
 // The whole trial with two hunters from the first wave (?coop=1): every wave starts,
-// spawns around the pair and can be cleared, and wave ten wins the run.
+// spawns around the pair and can be cleared, level ten clears the trial, and the bird
+// takes both to the next world.
 function wholeRun() {
   const g = window.__g;
   if (!g || !g.hunters || typeof window.__killAll !== 'function') return null;
@@ -347,7 +348,7 @@ function wholeRun() {
   let maxWave = 0;
   let spawned = 0;
   const seen = new Set();
-  while (!state.over && ticks < 60 * 60 * 20) {
+  while (!state.over && !state.won && ticks < 60 * 60 * 20) {
     for (const h of hunters) {
       h.invuln = 1;
       h.hp = TUNE.maxHp;
@@ -359,7 +360,18 @@ function wholeRun() {
     for (const e of enemies) if (!seen.has(e)) seen.add(e), spawned++;
     if (state.phase === 'fight' && state.toSpawn === 0 && enemies.length) window.__killAll();
   }
-  return { hunters: hunters.length, won: !!state.won, wave: maxWave, spawned, minutes: Math.round((ticks * DT) / 6) / 10 };
+  // The trial is cleared and the run goes on: the bird carries both hunters to the next
+  // world, where level 11 begins with both on their feet and apart from each other.
+  let rode = 0;
+  for (let i = 0; i < 60 * 60 && !state.over && !(state.wave === 11 && state.phase === 'fight'); i++) {
+    for (const h of hunters) h.hp = TUNE.maxHp;
+    state.time += DT;
+    g.step(DT);
+    ticks++;
+    if (g.journey && g.journey.phase === 'lift') rode = Math.max(rode, hunters.filter((h) => h.rig.root.position.y > 1).length);
+  }
+  const apart = hunters.length > 1 ? Math.hypot(hunters[0].pos.x - hunters[1].pos.x, hunters[0].pos.z - hunters[1].pos.z) : 0;
+  return { hunters: hunters.length, won: !!state.won, wave: maxWave, spawned, rode, next: state.wave, nextPhase: state.phase, apart: Math.round(apart * 10) / 10, minutes: Math.round((ticks * DT) / 6) / 10 };
 }
 
 // Runs before the page's own scripts: two fake standard gamepads behind the real
@@ -581,9 +593,14 @@ if (slot) {
 if (padChecks) out.results.push(...padChecks);
 if (run) {
   out.results.push({
-    name: 'Two hunters can play the whole trial from wave one to the win',
+    name: 'Two hunters can play the whole trial from level one to its clear',
     pass: run.hunters === 2 && run.won && run.wave === 10 && run.spawned > 40,
-    detail: `${run.hunters} hunters from the start (?coop=1), reached wave ${run.wave}, ${run.spawned} creatures, won: ${run.won}, ${run.minutes} simulated minutes`,
+    detail: `${run.hunters} hunters from the start (?coop=1), reached level ${run.wave}, ${run.spawned} creatures, cleared: ${run.won}, ${run.minutes} simulated minutes`,
+  });
+  out.results.push({
+    name: 'The bird carries both hunters to the next world',
+    pass: run.rode === 2 && run.next === 11 && run.nextPhase === 'fight' && run.apart > 0.8,
+    detail: `${run.rode} hunters in the air at take-off, then level ${run.next} (${run.nextPhase}), ${run.apart} m apart`,
   });
 }
 for (const r of out.results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.name}\n      ${r.detail}`);

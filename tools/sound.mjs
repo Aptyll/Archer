@@ -248,11 +248,27 @@ const CUES = [
   ['opening hit', 'hit', ['crit', { open: true }], 0.6],
   ['shell deflect', 'hit', ['deflect'], 0.6],
   ['ricochet', 'ricochet', [], 0.5],
+  ['ability shot', 'ability', ['shot'], 0.8],
+  ['ability pin', 'ability', ['pin'], 0.6],
+  ['ability pin hit', 'ability', ['pinHit'], 0.7],
+  ['ability blast', 'ability', ['blast'], 0.8],
+  ['ability gust', 'ability', ['gust'], 0.9],
+  ['ability trap', 'ability', ['trap'], 0.5],
+  ['ability buff', 'ability', ['buff'], 0.8],
+  ['ability ultimate', 'ability', ['ult'], 1.3],
+  ['ability rain call', 'ability', ['rain'], 1],
+  ['ability rain falls', 'ability', ['rainFall'], 0.6],
+  ['ability ready', 'ability', ['ready'], 0.5],
+  ['ability on cooldown', 'ability', ['deny'], 0.3],
   ['kill slime', 'pop', [0.4], 0.7],
   ['kill big', 'pop', [1.2], 1],
   ['hunter hurt', 'hurt', [], 0.7],
   ['slam', 'slam', [], 1.4],
   ['spit', 'spit', [], 0.6],
+  ['chop', 'chop', [null, false], 0.5],
+  ['chop through', 'chop', [null, true], 0.9],
+  ['bird call', 'birdCall', [], 1.4],
+  ['wingbeat', 'wing', [], 0.6],
   ['tell slime', 'tell', ['slime', null, 0.45], 0.9],
   ['tell golem', 'tell', ['golem', null, 0.75], 1.2],
   ['tell spitter', 'tell', ['spitter', null, 0.55], 1],
@@ -485,6 +501,44 @@ try {
   if (Math.abs(vol.master - 0.5) > 1e-6) fails.push(`setVolume(0.5) left the master at ${vol.master}`);
   if (vol.mutedGain !== 0 || vol.mutedNotes !== 0) fails.push(`mute: master ${vol.mutedGain}, ${vol.mutedNotes} notes scheduled while muted`);
   if (!vol.unmuted || Math.abs(vol.after - 0.6) > 1e-6) fails.push('a volume change by the player did not end the mute');
+
+  // A mood can change at any step of any bar. The band must keep its clock: a part
+  // played against another mood's chord loop once read past its own bars, threw, and the
+  // music stopped for the whole guardian fight or the whole win card.
+  const stalls = await page.evaluate(() => {
+    const { music } = window.__audio;
+    const moods = ['calm', 'combat', 'guardian', 'win', 'lose'];
+    const styleWas = music.styleId;
+    const bad = [];
+    music.stop(); // the clock is driven by hand from here
+    for (const style of ['hearth', 'still', 'drums']) {
+      for (const from of moods) for (const to of moods) {
+        if (from === to) continue;
+        // Two steps before the end of each bar of the old loop, then on into the new one.
+        // (A part looks its notes up by bar, so any step of a bar shows the fault.)
+        for (let bar = 0; bar < 8; bar++) {
+          music.setStyle(style);
+          music.setMood(from);
+          music.pos = 0;
+          music.nextTime = music.ctx.currentTime + 0.1;
+          const st = music.style;
+          music.schedule(music.nextTime + st.step * 0.5); // one step: the loop of `from` is in
+          music.pos = (bar + 1) * st.stepsPerBar - 2;
+          music.setMood(to);
+          const p0 = music.pos;
+          try {
+            music.schedule(music.nextTime + st.step * 2.5);
+          } catch (err) {
+            bad.push(`${style}: ${from} to ${to} in bar ${bar + 1}: ${err.message}`);
+          }
+          if (music.pos === p0 && !bad.length) bad.push(`${style}: ${from} to ${to} in bar ${bar + 1}: the clock stood still`);
+        }
+      }
+    }
+    music.setStyle(styleWas);
+    return bad;
+  });
+  if (stalls.length) fails.push(`a mood change in the middle of a bar stopped the band, ${stalls.length} cases, first: ${stalls[0]}`);
 
   // ---- Listenable files ----
   if (clipsDir) {

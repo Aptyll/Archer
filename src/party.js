@@ -244,8 +244,11 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     for (const role of roles) {
       const m = makeMember(role, used);
       members.push(m);
-      if (role === 'tank') m.pos.set(-1.6, 0, 1.2);
-      else m.pos.set(1.6, 0, 1.6);
+      // Both start behind the hunter as the camera sees it (the view looks along -x, -z),
+      // one to each side, so the hunter is the figure in front on the title and at the
+      // start of a run and no name tag lands on it.
+      if (role === 'tank') m.pos.set(-2.05, 0, 0.8);
+      else m.pos.set(0.8, 0, -2.05);
     }
     refresh();
     renderFrames();
@@ -569,7 +572,9 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       const l = Math.hypot(ax, az);
       const back = 3.6;
       if (l > 0.01) m.goal.set(anchor.x + (ax / l) * back, 0, anchor.z + (az / l) * back);
-      else m.goal.set(anchor.x + 2, 0, anchor.z + 1.5);
+      // Nothing near: wait at the hunter's side (screen right, a step back), never between
+      // the hunter and the camera, where the healer and its name tag would cover the hunter.
+      else m.goal.set(anchor.x + 1.2, 0, anchor.z - 2);
     }
     // Heal whoever needs it most. Pre-heal anyone standing in a known telegraph.
     let worst = null;
@@ -857,7 +862,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         m.frame.fill.style.width = `${m.down ? 0 : (m.hp / m.maxHp) * 100}%`;
         m.frame.shield.style.width = `${Math.min(100, (m.shield / m.maxHp) * 100)}%`;
         m.frame.el.classList.toggle('down', m.down);
-        m.frame.state.textContent = m.down ? (m.out ? 'Out until the wave ends' : m.rez ? `Reviving ${Math.round((m.rez / PARTY.reviveTime) * 100)}%` : `Down ${Math.ceil(m.downT)} s, stand next to them`) : '';
+        m.frame.state.textContent = m.down ? (m.out ? 'Out until the level ends' : m.rez ? `Reviving ${Math.round((m.rez / PARTY.reviveTime) * 100)}%` : `Down ${Math.ceil(m.downT)} s, stand next to them`) : '';
       }
     }
   }
