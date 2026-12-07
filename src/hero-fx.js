@@ -147,6 +147,9 @@ function spline(out, p0, p1, p2, p3, t) {
     0.5 * (2 * p1.z + (-p0.z + p2.z) * t + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3),
   );
 }
+// All ribbons share one material (their color is in the vertices), so a new party
+// never builds its shader again.
+let trailMat = null;
 class Trail {
   constructor(scene, color) {
     this.max = 10; // samples kept
@@ -159,7 +162,8 @@ class Trail {
     for (let i = 0; i < this.n - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
     geo.setIndex(idx);
     this.rgb = new THREE.Color(color);
-    this.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }));
+    trailMat ||= new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false });
+    this.mesh = new THREE.Mesh(geo, trailMat);
     this.mesh.layers.set(LAYER);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -204,7 +208,6 @@ class Trail {
   dispose() {
     this.scene.remove(this.mesh);
     this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
   }
 }
 
@@ -223,6 +226,13 @@ export function createHeroFx(scene, camera) {
     bubble: new THREE.SphereGeometry(1, 20, 14),
     zone: new THREE.CircleGeometry(1, 48),
   };
+  // One hidden mesh with the pooled things' material stays in the scene for good, so a
+  // warm-up frame that shows hidden things builds the shader before the first ring.
+  const primer = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide }));
+  primer.layers.set(LAYER);
+  primer.castShadow = false;
+  primer.visible = false;
+  scene.add(primer);
   const take = (kind) => {
     let mesh = spare[kind].pop();
     if (!mesh) {
