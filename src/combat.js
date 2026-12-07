@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 // Core combat rules decided on 12/6 from the core-fun lab:
-//   - Nock beat: a short re-nock after every arrow; shots under half draw are snap
-//     shots (1 damage, short reach, no knockback).
+//   - Nock beat: a short re-nock after every arrow. (How far and how hard an arrow
+//     goes for its draw is the bow curve, ARROW in fx.js.)
 //   - Slime lunge: a close slime crouches with a danger glow, then leaps.
 //   - Pack spawns: creatures arrive together from one side, then a breath.
 //   - Bodies fly: a slime killed by a full or perfect arrow is launched along the
@@ -12,7 +12,6 @@ import * as THREE from 'three';
 //     (the two aim lines live in beasts.js and enemies.js and read ctx.lead).
 export const COMBAT = {
   nockTime: 0.3,
-  snapRange: 7,
   lungeRange: 3.5,
   lungeTell: 0.35,
   lungeLock: 0.2,

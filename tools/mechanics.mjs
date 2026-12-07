@@ -151,22 +151,54 @@ function suite() {
   })();
 
   // ---- 1. Shot tiers ------------------------------------------------------
+  // Builds with the bow curve: range and damage grow smoothly with the draw, no steps.
+  const curve = typeof ARROW.rangeMin === 'number';
   const tiers = {};
   let snapShots = false;
   for (const [kind, power, perfect] of [['tap', 0.2, false], ['half', 0.6, false], ['full', 1, false], ['perfect', 1, true]]) {
     reset();
-    // Stunned so it holds still, facing the player at the center.
-    const e = place('golem', lane.x * 5.5, lane.z * 5.5, { stun: 30, yaw: Math.atan2(-lane.x, -lane.z) });
-    aim = [lane.x * 5.5, lane.z * 5.5];
+    // Stunned so it holds still, facing the player at the center. Close enough for a tap.
+    const at = curve ? 3 : 5.5;
+    const e = place('golem', lane.x * at, lane.z * at, { stun: 30, yaw: Math.atan2(-lane.x, -lane.z) });
+    aim = [lane.x * at, lane.z * at];
     const a = shoot(kind);
     if (kind === 'tap' && a && a.snap) snapShots = true;
     fly(a);
-    const dealt = e.type.hp - e.hp;
+    const dealt = round(e.type.hp - e.hp);
     tiers[kind] = dealt;
-    const want = ARROW.damage(power, perfect);
-    check(`Shot tier: ${kind} shot`, a && dealt === want, `dealt ${dealt}, design says ${want}${a ? '' : ' (no arrow was fired)'}`);
+    // On the curve the design number is read at the draw the arrow really left with.
+    const want = curve && a ? ARROW.damage(a.power, a.perfect) : ARROW.damage(power, perfect);
+    check(`Shot tier: ${kind} shot`, a && Math.abs(dealt - want) < 0.011, `dealt ${dealt}, design says ${want}${a ? '' : ' (no arrow was fired)'}`);
   }
   check('Shot tiers rise with the draw', tiers.tap < tiers.half && tiers.half < tiers.full && tiers.full < tiers.perfect, JSON.stringify(tiers));
+
+  if (curve) {
+    // The curve's two ends are the design numbers: a full draw deals damageMax and reaches rangeMax.
+    check('Bow curve: a full draw deals damageMax and reaches rangeMax', ARROW.damage(1) === ARROW.damageMax && Math.abs(ARROW.range(1) - ARROW.rangeMax) < 1e-6 && ARROW.range(0) === ARROW.rangeMin, `full draw: ${ARROW.damage(1)} damage, ${round(ARROW.range(1))} m; no draw: ${round(ARROW.range(0))} m`);
+    let smooth = true;
+    for (let p = 0.05; p <= 1.0001; p += 0.05) if (!(ARROW.range(p) > ARROW.range(p - 0.05) && ARROW.damage(p) > ARROW.damage(p - 0.05))) smooth = false;
+    check('Bow curve: range and damage rise at every step of the draw', smooth, `range at 25/50/75/100%: ${[0.25, 0.5, 0.75, 1].map((p) => round(ARROW.range(p), 1)).join(' / ')} m; damage: ${[0.25, 0.5, 0.75, 1].map((p) => ARROW.damage(p)).join(' / ')}`);
+    // A tap is short: it does not reach 7 m. A half draw does.
+    reset();
+    const far = place('purple', lane.x * 7, lane.z * 7, { stun: 30 });
+    aim = [lane.x * 7, lane.z * 7];
+    const t1 = shoot('tap');
+    fly(t1);
+    const tapMissed = far.hp === far.type.hp;
+    const h1 = shoot('half');
+    fly(h1);
+    check('Bow curve: a tap stops short of 7 m, a half draw reaches it', tapMissed && far.hp < far.type.hp, `tap (reach ${t1 ? round(t1.range, 1) : '?'} m) dealt ${tapMissed ? 0 : 'damage'}; half draw (reach ${h1 ? round(h1.range, 1) : '?'} m) dealt ${round(far.type.hp - far.hp)}`);
+    // A tap does not pop a small slime in one arrow; a half draw does.
+    reset();
+    const sl = place('small', lane.x * 3, lane.z * 3, { stun: 30 });
+    aim = [lane.x * 3, lane.z * 3];
+    fly(shoot('tap'));
+    const survived = !gone(sl) && sl.hp < sl.type.hp;
+    while (player.nockT > 0) tick();
+    fly(shoot('half'));
+    tick(5);
+    check('Bow curve: a tap hurts a small slime, a half draw kills it', survived && gone(sl), `after the tap: ${survived ? 'hurt, alive' : 'not as designed'}; after the half draw: ${gone(sl) ? 'dead' : 'alive'}`);
+  }
 
   // Builds with snap shots: under half draw the arrow is short and does not shove.
   if (snapShots) {
@@ -241,12 +273,15 @@ function suite() {
   for (const kind of ['tap', 'full']) {
     reset();
     // Facing away and frozen in slam recovery, so the back stays toward the player.
-    const e = place('golem', 0, -6, { yaw: Math.PI, recover: 5 });
-    aim = [0, -6];
+    // On the bow curve a tap is short, so the golem stands closer.
+    const gz = curve ? -3.5 : -6;
+    const e = place('golem', 0, gz, { yaw: Math.PI, recover: 5 });
+    aim = [0, gz];
     const a = shoot(kind);
     fly(a);
-    const want = ARROW.damage(kind === 'tap' ? 0.2 : 1, false) * 3;
-    check(`Golem back core: ${kind} shot deals triple`, a && e.type.hp - e.hp === want, `dealt ${e.type.hp - e.hp}, design says ${want}`);
+    const want = round((curve && a ? ARROW.damage(a.power, false) : ARROW.damage(kind === 'tap' ? 0.2 : 1, false)) * 3);
+    const dealt = round(e.type.hp - e.hp);
+    check(`Golem back core: ${kind} shot deals triple`, a && Math.abs(dealt - want) < 0.011, `dealt ${dealt}, design says ${want}`);
   }
 
   // ---- 5. Spitter hood ------------------------------------------------------
@@ -396,9 +431,10 @@ function suite() {
       const a1 = place('small', 0, -6, { stun: 30 });
       const b1 = place('small', 0, -6.92, { stun: 30 });
       aim = [0, -6];
-      fly(shoot('tap'));
+      // On the bow curve a tap no longer kills, so the weak shot here is a half draw.
+      fly(shoot(curve ? 'half' : 'tap'));
       tick(20);
-      check('A weak tap into a clump kills only the slime it hits', gone(a1) && b1.hp === b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
+      check('A weak shot into a clump kills only the slime it hits', gone(a1) && b1.hp === b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
     } else {
       reset();
       const a1 = place('small', 0, -6, { stun: 30 });
