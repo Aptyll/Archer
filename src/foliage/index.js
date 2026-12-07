@@ -37,19 +37,30 @@ export function createFoliage(scene, S, opts) {
   const FP = foliagePalette(S);
   const U = createFoliageUniforms();
   const field = createField({ R, playR, centerR, props, colliders, seed });
-  // Decor concept switch (?decor=meadow|lilies|pond) for Noah's pick, 12/6.
-  const DECOR = new URLSearchParams(location.search).get('decor') || '';
-  const ponds = [];
-  // ?spot=x,z puts a concept patch in the open so it can be judged in a screenshot.
-  const SPOT = (new URLSearchParams(location.search).get('spot') || '').split(',').map(Number);
-  const hasSpot = SPOT.length === 2 && SPOT.every(Number.isFinite);
-  if (DECOR === 'pond' && hasSpot) ponds.push({ x: SPOT[0], z: SPOT[1], r: 2.2 });
-  if (DECOR === 'pond' && !hasSpot) {
-    for (let a = 0; a < Math.PI * 2 && ponds.length < 2; a += 0.15) {
-      const x = Math.cos(a) * (R - 0.4);
-      const z = Math.sin(a) * (R - 0.4);
-      if (field.blocked(x, z, 2.8) || ponds.some((p) => Math.hypot(p.x - x, p.z - z) < 14)) continue;
-      ponds.push({ x, z, r: 2.4 });
+  // Decor (Noah 12/7: wildflowers, tall lilies and edge ponds, all three).
+  // Ponds: opts.ponds ([{x, z, r}]) wins, so a hand layout can place them;
+  // otherwise pick the two most open spots in the outer meadow, far apart,
+  // clear of cover and its crowns, and out of the calm center.
+  const ponds = opts.ponds ? opts.ponds.map((p) => ({ r: 2.3, ...p })) : [];
+  if (!opts.ponds) {
+    const cands = [];
+    for (let a = 0; a < Math.PI * 2; a += 0.07) {
+      for (const f of [0.62, 0.7, 0.78]) {
+        const x = Math.cos(a) * R * f;
+        const z = Math.sin(a) * R * f;
+        // The camera looks north, so tree crowns at the near (south) rim
+        // would hide a pond there: keep ponds to the sides and the back.
+        if (z > R * 0.25 || field.blocked(x, z, 5)) continue;
+        let clear = 99;
+        for (const c of colliders) clear = Math.min(clear, Math.hypot(c.x - x, c.z - z) - c.r);
+        cands.push({ x, z, score: Math.min(clear, 8) + field.noise.n2(x * 0.2, z * 0.2) });
+      }
+    }
+    cands.sort((p, q) => q.score - p.score);
+    for (const c of cands) {
+      if (ponds.length >= 2) break;
+      if (ponds.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < R * 1.1)) continue;
+      ponds.push({ x: c.x, z: c.z, r: 2.3 * Math.min(1.25, R / 17) });
     }
   }
   const inPond = (x, z, pad = 0) => ponds.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + pad);
@@ -221,8 +232,8 @@ export function createFoliage(scene, S, opts) {
 
   // ---- 6. Flowers in natural clumps (cool and pale only) --------------------
   const flowerSpots = [];
-  if (DECOR !== 'lilies') {
-    const meadow = DECOR === 'meadow';
+  {
+    const meadow = true;
     const kinds = ['daisy', 'bell', 'lavender', 'star'];
     const byKind = Object.fromEntries(kinds.map((k) => [k, []]));
     const centers = poisson(rng, {
@@ -232,7 +243,6 @@ export function createFoliage(scene, S, opts) {
         return rng() < s.lush ** 1.3 * (meadow ? 1.6 : 1.25) && s.path < 0.2 && !field.blocked(x, z, 0.3) && !inPond(x, z, 0.5);
       },
     });
-    if (hasSpot && DECOR === 'meadow') for (let k = 0; k < 6; k++) centers.push({ x: SPOT[0] + Math.cos(k * 1.05) * (0.8 + k * 0.35), z: SPOT[1] + Math.sin(k * 1.05) * (0.8 + k * 0.35), r: 9 });
     for (const c of centers) {
       const s = field.sample(c.x, c.z);
       const kind = kinds[Math.floor(field.noise.n2(c.x * 0.35 + 9, c.z * 0.35) * 3.999)];
@@ -241,7 +251,7 @@ export function createFoliage(scene, S, opts) {
       for (let i = 0; i < n; i++) {
         const x = c.x + gauss(rng) * (meadow ? 0.9 : 0.65);
         const z = c.z + gauss(rng) * (meadow ? 0.9 : 0.65);
-        if (field.blocked(x, z, 0.05)) continue;
+        if (field.blocked(x, z, 0.05) || inPond(x, z, 0.15)) continue;
         const v = 0.9 + rng() * 0.1;
         byKind[kind].push({ x, z, rot: rng() * 6.3, s: (0.3 + rng() * 0.16 + s.edge * 0.08) * (meadow ? 1.35 : 1), c: '#' + col.setRGB(v, v, v).getHexString() });
       }
@@ -252,7 +262,7 @@ export function createFoliage(scene, S, opts) {
     }
   }
 
-  if (DECOR === 'lilies') {
+  {
     // Tall lilies in drifts at the edge and around props; none in the middle.
     const variants = [[FP.flowers.daisy, FP.flowerCenter], ['#d3c7f4', '#f1ecc8']];
     const items = [[], []];
@@ -260,10 +270,9 @@ export function createFoliage(scene, S, opts) {
       minR: centerR + 5, maxR: R + 1, minDist: 2.2, tries: 4000,
       accept: (x, z) => {
         const s = field.sample(x, z);
-        return rng() < (s.edge ** 1.5 + s.prop * 0.6) * 0.9 && !field.blocked(x, z, 0.4);
+        return rng() < (s.edge ** 1.5 + s.prop * 0.6) * 0.9 && !field.blocked(x, z, 0.4) && !inPond(x, z, 0.8);
       },
     });
-    if (hasSpot) for (let k = 0; k < 5; k++) centers.push({ x: SPOT[0] + Math.cos(k * 1.3) * (0.6 + k * 0.45), z: SPOT[1] + Math.sin(k * 1.3) * (0.6 + k * 0.45), r: 9 });
     for (const c of centers) {
       flowerSpots.push({ x: c.x, z: c.z, r: c.r });
       const v = field.noise.n2(c.x * 0.3, c.z * 0.3) > 0.55 ? 1 : 0;
@@ -271,7 +280,7 @@ export function createFoliage(scene, S, opts) {
       for (let i = 0; i < n; i++) {
         const x = c.x + gauss(rng) * 0.7;
         const z = c.z + gauss(rng) * 0.7;
-        if (field.blocked(x, z, 0.1)) continue;
+        if (field.blocked(x, z, 0.1) || inPond(x, z, 0.2)) continue;
         items[v].push({ x, z, rot: rng() * 6.3, s: 0.6 + rng() * 0.3, c: '#ffffff' });
       }
     }
