@@ -2,8 +2,9 @@
 // one sheet (sheet.png) with all of them.
 // The first half is the real path with no test hook and nothing saved (title, begin,
 // warm-up, wave 1, drawing the bow). The second half uses ?test=1 only to reach later
-// moments fast (a fight, the first guardian, death card, pause menu, final chest, win
-// card), with the party and gear on as a real visit has them.
+// moments fast (a fight, the pause menu, the first guardian, the death card, the first
+// perk pick, the final chest of a world, the bird flight, world two), with the party,
+// gear and perks on as a real visit has them.
 //
 //   npm run firstlook            (builds, then writes firstlook/)
 //   node tools/firstlook.mjs [outDir] [baseUrl]
@@ -37,7 +38,7 @@ const open = async (query = '') => {
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR });
   // With the test hook a bot plays without the mouse, so the one-time hints ("Hold LMB
   // to draw") would show at moments no player sees them. Mark them as already shown.
-  if (query.includes('test=1')) await ctx.addInitScript(() => localStorage.setItem('archer-hints', JSON.stringify(['draw', 'roll', 'full', 'open'])));
+  if (query.includes('test=1')) await ctx.addInitScript(() => localStorage.setItem('archer-hints', JSON.stringify(['draw', 'roll', 'full', 'open', 'abil'])));
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(base + query, { waitUntil: 'load' });
@@ -73,13 +74,13 @@ const waitFor = async (page, fn, ms) => {
   await snap(page, 'begin', 'A few seconds after the first click');
   await page.waitForTimeout(4000);
   await snap(page, 'warmup', 'The warm-up, before any key is pressed');
-  // Skip the warm-up the way its own prompt says, then wait for wave 1.
+  // Skip the warm-up the way its own prompt says, then wait for the first level.
   await waitFor(page, async () => {
-    if (await hudHas(page, '\\bWave\\s*1\\b')) return true;
+    if (await hudHas(page, '\\b(Level|Wave)\\s*1\\b')) return true;
     await page.keyboard.press('Enter');
     return false;
   }, 90000);
-  await snap(page, 'wave1', 'Wave 1 is announced');
+  await snap(page, 'level1', 'The first level is announced');
   await page.mouse.move(W * 0.68, H * 0.38);
   await page.mouse.down();
   await page.waitForTimeout(3000);
@@ -117,7 +118,7 @@ const hooked = async (query) => {
   const page = await hooked('?test=1&party=1&gear=1');
   await play(page, 11);
   await settle(page);
-  await snap(page, 'fight', 'Wave 1, about eleven seconds in, a simple bot shooting the nearest creature');
+  await snap(page, 'fight', 'The first level, about eleven seconds in, a simple bot shooting the nearest creature');
   await page.keyboard.press('Escape');
   await settle(page);
   await snap(page, 'pause', 'The pause menu');
@@ -127,7 +128,7 @@ const hooked = async (query) => {
   const page = await hooked('?test=1&party=1&gear=1&wave=4');
   await play(page, 9);
   await settle(page);
-  await snap(page, 'guardian', 'The first guardian, wave 4, with the party');
+  await snap(page, 'guardian', 'The first guardian, level 4, with the party');
   // Then stand still until the run ends, to see the death card.
   await waitFor(page, async () => (await sim(page, 10)).over, 120000);
   await page.waitForTimeout(2500);
@@ -135,23 +136,59 @@ const hooked = async (query) => {
   await page.context().close();
 }
 {
+  // A real visit has perks on: the first pick comes when wave 1 is cleared.
+  const page = await hooked('?test=1&party=1&gear=1&perks=1');
+  await waitFor(page, async () => {
+    if (await page.evaluate(() => !!document.querySelector('.perk-ui:not(.hidden) .perk-pick'))) return true;
+    await sim(page, 1.5);
+    await page.evaluate(() => window.__killAll && window.__killAll());
+    return false;
+  }, 90000);
+  await settle(page);
+  await snap(page, 'perk', 'Level 1 cleared: pick one of three perks');
+  await page.context().close();
+}
+{
+  // The run is endless: clearing level 10 clears the world. Then the final chest, the
+  // bird, the loading card and the first level of world two.
   const page = await hooked('?test=1&party=1&gear=1&wave=10');
   await waitFor(page, async () => {
     const s = await sim(page, 3);
-    if (s.over) return true;
+    if (s.won || s.over) return true;
     await page.evaluate(() => window.__killAll && window.__killAll());
     return false;
   }, 120000);
-  await page.waitForTimeout(3000);
-  await snap(page, 'chest', 'Clearing wave 10: the final chest');
-  // Take the first picks the chest offers, then the win card is left.
-  for (let i = 0; i < 4; i++) {
-    if (!(await page.evaluate(() => !!document.querySelector('.gear-ui:not(.hidden) .chest-pick:not(.taken)')))) break;
+  const chestUp = () => page.evaluate(() => !!document.querySelector('.gear-ui:not(.hidden) .chest-pick:not(.taken)'));
+  await waitFor(page, async () => (await chestUp()) || ((await sim(page, 0.5)), false), 20000);
+  await settle(page);
+  await snap(page, 'chest', 'Level 10 cleared: a chest before the journey on');
+  for (let i = 0; i < 4 && (await chestUp()); i++) {
     await page.click('.gear-ui:not(.hidden) .chest-pick:not(.taken)');
     await page.waitForTimeout(600);
   }
-  await page.waitForTimeout(1500);
-  await snap(page, 'win', 'The win card');
+  const flight = () =>
+    page.evaluate(() => {
+      const j = window.__g && window.__g.journey;
+      return { active: !!(j && j.active), phase: j ? j.phase : '', loading: !!document.querySelector('#journey.loading'), wave: window.__g.state.wave };
+    });
+  await waitFor(page, async () => {
+    await sim(page, 0.4);
+    const f = await flight();
+    return f.active && (f.phase === 'board' || f.phase === 'lift');
+  }, 60000);
+  await settle(page);
+  await snap(page, 'bird', 'The bird comes to carry the party on');
+  await waitFor(page, async () => ((await sim(page, 0.4)), (await flight()).loading), 60000);
+  await settle(page);
+  await snap(page, 'travel', 'Between worlds');
+  await waitFor(page, async () => {
+    await sim(page, 1);
+    const f = await flight();
+    return !f.active && f.wave >= 11;
+  }, 90000);
+  await sim(page, 4);
+  await settle(page);
+  await snap(page, 'world2', 'World two begins');
   await page.context().close();
 }
 

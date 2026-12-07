@@ -27,7 +27,7 @@ npm run rules    # the trial's difficulty rules do what they say, for the hunter
 npm run ink      # the ink outline pass finds the parts of a model and puts a sane amount of ink on the picture
 npm run outlines # stills for eyes: staged views with the old lines and the new, as side-by-side close-ups (run by hand)
 npm run perks    # pick 1 of 3 perks after each wave: the pick opens, pauses, and every perk does what it says
-npm run firstlook  # pictures of what a new player sees, title to win card, on one sheet (a few minutes, run by hand, then look)
+npm run firstlook  # pictures of what a new player sees, title to the second world, on one sheet (a few minutes, run by hand, then look)
 npm run mood     # the light follows the run: morning to dusk over the waves, a hush for guardians, a calm after a wave
 npm run abilities # one scripted check per ability, the shared rules, choosing, the real keys and the skill book
 npm run worlds   # past level ten: the bird's flight, the world swap, the chop objective, levels 11 to 21
@@ -92,7 +92,8 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 writes numbered pictures and one sheet (`firstlook/sheet.png`) of what a new player
 sees: the title, the first seconds, the warm-up, wave 1 and the bow being drawn on a
 fresh visit with no test hook, then a fight, the pause menu, the first guardian, the
-death card, the final chest and the win card with the party and gear on. It judges
+death card, the first perk pick, the final chest of a world, the bird flight and world
+two, with the party, gear and perks on. It judges
 nothing and fails nothing: open the pictures. Three things it showed on 7 December that
 no check had: a teammate and its name tag standing on the hunter, the party panels on
 the title shot, and a draw ring that was missing from the picture of the bow being
