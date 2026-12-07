@@ -106,8 +106,10 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
 | `src/wind.js` | The one wind field (direction, gusts, travelling fronts) for grass, trees and clouds: `windAt` in GLSL and in JavaScript |
-| `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
-| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for any new UI |
+| `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars |
+| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map. Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
+| `src/trialtrack.js` | The trial track: a bead per wave, diamonds for guardians, the current wave as a ring with one segment per creature, a sweep for the rest between waves. It shows under the wave banner between waves and as a wave begins, then leaves |
+| `src/edge-arrows.js` | Arrows on the screen edge that point at creatures in sight but out of view. They respect the fog of war; `EDGE` holds the switches (tuning panel, Edge arrows) |
 | `src/guardians.js` | Named guardians and the guardian bar |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
