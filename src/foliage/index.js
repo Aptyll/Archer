@@ -4,7 +4,7 @@ import { createField } from './field.js';
 import { buildGround } from './ground.js';
 import { foliagePalette } from './palette.js';
 import { createFoliageUniforms, patchFoliageMaterial, MAX_MOVERS, MAX_IMPULSES } from './shader.js';
-import { tuftGeometry, fernGeometry, bushGeometry, flowerGeometry, cloverGeometry, mushroomGeometry, vineGeometry, leafGeometry } from './geometry.js';
+import { lilyGeometry, lilyPadGeometry, waterBloomGeometry, tuftGeometry, fernGeometry, bushGeometry, flowerGeometry, cloverGeometry, mushroomGeometry, vineGeometry, leafGeometry } from './geometry.js';
 import { poisson, gauss, shuffle, smooth } from './noise.js';
 import { createAmbient } from './ambient.js';
 
@@ -37,6 +37,33 @@ export function createFoliage(scene, S, opts) {
   const FP = foliagePalette(S);
   const U = createFoliageUniforms();
   const field = createField({ R, playR, centerR, props, colliders, seed });
+  // Decor (Noah 12/7: wildflowers, tall lilies and edge ponds, all three).
+  // Ponds: opts.ponds ([{x, z, r}]) wins, so a hand layout can place them;
+  // otherwise pick the two most open spots in the outer meadow, far apart,
+  // clear of cover and its crowns, and out of the calm center.
+  const ponds = opts.ponds ? opts.ponds.map((p) => ({ r: 2.3, ...p })) : [];
+  if (!opts.ponds) {
+    const cands = [];
+    for (let a = 0; a < Math.PI * 2; a += 0.07) {
+      for (const f of [0.62, 0.7, 0.78]) {
+        const x = Math.cos(a) * R * f;
+        const z = Math.sin(a) * R * f;
+        // The camera looks north, so tree crowns at the near (south) rim
+        // would hide a pond there: keep ponds to the sides and the back.
+        if (z > R * 0.25 || field.blocked(x, z, 5)) continue;
+        let clear = 99;
+        for (const c of colliders) clear = Math.min(clear, Math.hypot(c.x - x, c.z - z) - c.r);
+        cands.push({ x, z, score: Math.min(clear, 8) + field.noise.n2(x * 0.2, z * 0.2) });
+      }
+    }
+    cands.sort((p, q) => q.score - p.score);
+    for (const c of cands) {
+      if (ponds.length >= 2) break;
+      if (ponds.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < R * 1.1)) continue;
+      ponds.push({ x: c.x, z: c.z, r: 2.3 * Math.min(1.25, R / 17) });
+    }
+  }
+  const inPond = (x, z, pad = 0) => ponds.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + pad);
   const root = new THREE.Group();
   root.name = 'foliage';
   scene.add(root);
@@ -129,7 +156,7 @@ export function createFoliage(scene, S, opts) {
         const s = field.sample(px, pz);
         if (s.r > ext) continue;
         const p = (0.06 + 0.94 * s.lush) * (1 - s.forest * 0.55);
-        if (rng() > p || field.blocked(px, pz, 0.15)) continue;
+        if (rng() > p || field.blocked(px, pz, 0.15) || inPond(px, pz, 0.1)) continue;
         const h = 0.2 + 0.22 * s.lush + 0.12 * s.prop + rng() * 0.1;
         const shade = Math.min(0.999, s.n2 * 0.7 + rng() * 0.3);
         let c = pick(FP.grass, shade);
@@ -153,7 +180,7 @@ export function createFoliage(scene, S, opts) {
         if (s.r > ext || s.r < playR - 1.4) continue;
         const band = smooth(playR - 1.4, R + 0.3, s.r);
         const p = band * (0.45 + 0.55 * s.n1) * (1 - s.path) + s.prop * 0.1;
-        if (rng() > p || field.blocked(px, pz, 0.05)) continue;
+        if (rng() > p || field.blocked(px, pz, 0.05) || inPond(px, pz, 0.2)) continue;
         items.push({ x: px, z: pz, rot: rng() * 6.3, sx: 0.9 + rng() * 0.5, sy: 0.65 + band * 0.45 + rng() * 0.25, c: lerpHex(pick(FP.tall, rng()), FP.forest, s.forest * 0.35) });
       }
     const mat = foliageMat({ sway: 0.16, bend: 0.65, flatten: 1, ao: 0.5, tipTint: FP.tallTip, tipAmt: 0.3, fade: true });
@@ -206,32 +233,105 @@ export function createFoliage(scene, S, opts) {
   // ---- 6. Flowers in natural clumps (cool and pale only) --------------------
   const flowerSpots = [];
   {
+    const meadow = true;
     const kinds = ['daisy', 'bell', 'lavender', 'star'];
     const byKind = Object.fromEntries(kinds.map((k) => [k, []]));
     const centers = poisson(rng, {
-      minR: centerR + 3, maxR: R + 1.5, minDist: 1.7, tries: 4000,
+      minR: centerR + 3, maxR: R + 1.5, minDist: meadow ? 1.4 : 1.7, tries: 4000,
       accept: (x, z) => {
         const s = field.sample(x, z);
-        return rng() < s.lush ** 1.3 * 1.25 && s.path < 0.2 && !field.blocked(x, z, 0.3);
+        return rng() < s.lush ** 1.3 * (meadow ? 1.6 : 1.25) && s.path < 0.2 && !field.blocked(x, z, 0.3) && !inPond(x, z, 0.5);
       },
     });
     for (const c of centers) {
       const s = field.sample(c.x, c.z);
       const kind = kinds[Math.floor(field.noise.n2(c.x * 0.35 + 9, c.z * 0.35) * 3.999)];
       flowerSpots.push({ x: c.x, z: c.z, r: c.r });
-      const n = 4 + Math.floor(rng() * 5 + s.lush * 4);
+      const n = meadow ? 8 + Math.floor(rng() * 8 + s.lush * 8) : 4 + Math.floor(rng() * 5 + s.lush * 4);
       for (let i = 0; i < n; i++) {
-        const x = c.x + gauss(rng) * 0.65;
-        const z = c.z + gauss(rng) * 0.65;
-        if (field.blocked(x, z, 0.05)) continue;
+        const x = c.x + gauss(rng) * (meadow ? 0.9 : 0.65);
+        const z = c.z + gauss(rng) * (meadow ? 0.9 : 0.65);
+        if (field.blocked(x, z, 0.05) || inPond(x, z, 0.15)) continue;
         const v = 0.9 + rng() * 0.1;
-        byKind[kind].push({ x, z, rot: rng() * 6.3, s: 0.3 + rng() * 0.16 + s.edge * 0.08, c: '#' + col.setRGB(v, v, v).getHexString() });
+        byKind[kind].push({ x, z, rot: rng() * 6.3, s: (0.3 + rng() * 0.16 + s.edge * 0.08) * (meadow ? 1.35 : 1), c: '#' + col.setRGB(v, v, v).getHexString() });
       }
     }
     for (const k of kinds) {
       const mat = foliageMat({ sway: 0.1, bend: 0.5, flatten: 1, ao: 0.8, vertexColors: true });
       layer('flowers-' + k, flowerGeometry(k, FP), mat, byKind[k]);
     }
+  }
+
+  {
+    // Tall lilies in drifts at the edge and around props; none in the middle.
+    const variants = [[FP.flowers.daisy, FP.flowerCenter], ['#d3c7f4', '#f1ecc8']];
+    const items = [[], []];
+    const centers = poisson(rng, {
+      minR: centerR + 5, maxR: R + 1, minDist: 2.2, tries: 4000,
+      accept: (x, z) => {
+        const s = field.sample(x, z);
+        return rng() < (s.edge ** 1.5 + s.prop * 0.6) * 0.9 && !field.blocked(x, z, 0.4) && !inPond(x, z, 0.8);
+      },
+    });
+    for (const c of centers) {
+      flowerSpots.push({ x: c.x, z: c.z, r: c.r });
+      const v = field.noise.n2(c.x * 0.3, c.z * 0.3) > 0.55 ? 1 : 0;
+      const n = 3 + Math.floor(rng() * 5);
+      for (let i = 0; i < n; i++) {
+        const x = c.x + gauss(rng) * 0.7;
+        const z = c.z + gauss(rng) * 0.7;
+        if (field.blocked(x, z, 0.1) || inPond(x, z, 0.2)) continue;
+        items[v].push({ x, z, rot: rng() * 6.3, s: 0.6 + rng() * 0.3, c: '#ffffff' });
+      }
+    }
+    variants.forEach(([pc, cc], k) => {
+      const mat = foliageMat({ sway: 0.08, bend: 0.55, flatten: 1, ao: 0.75, vertexColors: true, fade: true });
+      layer('lilies-' + k, lilyGeometry(rng, pc, cc, FP), mat, items[k]);
+    });
+  }
+  if (ponds.length) {
+    // Small ponds at the edge with lily pads and water lilies.
+    for (const p of ponds) {
+      const N = 48;
+      const shape = new THREE.Shape();
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const k = 1 + Math.sin(a * 3 + p.x) * 0.08 + Math.sin(a * 5 + p.z) * 0.05;
+        const x = Math.cos(a) * p.r * k;
+        const y = Math.sin(a) * p.r * k;
+        i ? shape.lineTo(x, y) : shape.moveTo(x, y);
+      }
+      const bank = new THREE.Mesh(new THREE.ShapeGeometry(shape), S.material('#6fb3a4'));
+      bank.rotation.x = -Math.PI / 2;
+      bank.scale.setScalar(1.08);
+      bank.position.set(p.x, 0.018, p.z);
+      const water = new THREE.Mesh(new THREE.ShapeGeometry(shape), S.material('#3f8fa6'));
+      water.rotation.x = -Math.PI / 2;
+      water.scale.setScalar(0.92);
+      water.position.set(p.x, 0.022, p.z);
+      bank.receiveShadow = water.receiveShadow = true;
+      bank.layers.set(1);
+      water.layers.set(1);
+      root.add(bank, water);
+    }
+    const pads = [];
+    const blooms = [[], []];
+    for (const p of ponds) {
+      for (let i = 0; i < 14; i++) {
+        const a = rng() * Math.PI * 2;
+        const d = Math.sqrt(rng()) * p.r * 0.75;
+        const x = p.x + Math.cos(a) * d;
+        const z = p.z + Math.sin(a) * d;
+        const s = 0.7 + rng() * 0.6;
+        pads.push({ x, z, y: 0.03, rot: rng() * 6.3, s, c: '#ffffff' });
+        if (rng() < 0.45) blooms[rng() < 0.6 ? 0 : 1].push({ x: x + 0.05, z, y: 0.035, rot: rng() * 6.3, s: 0.9 + rng() * 0.4, c: '#ffffff' });
+      }
+      flowerSpots.push({ x: p.x, z: p.z, r: Math.hypot(p.x, p.z) });
+    }
+    const plain = (o) => foliageMat({ sway: 0, bend: 0, flatten: 0, ao: 1, drop: false, vertexColors: true, ...o });
+    layer('lilypads', lilyPadGeometry(FP), plain({}), pads, { renderOrder: 1 });
+    layer('waterlily-0', waterBloomGeometry('#f7f8ff', '#eef0c0'), plain({}), blooms[0]);
+    layer('waterlily-1', waterBloomGeometry('#e3d7f6', '#eef0c0'), plain({}), blooms[1]);
   }
 
   // ---- 7. Clover patches and tiny mushrooms ---------------------------------
@@ -328,6 +428,7 @@ export function createFoliage(scene, S, opts) {
   return {
     root,
     field,
+    ponds,
     uniforms: U,
     levels: Object.keys(FOLIAGE_LEVELS),
     get level() {
