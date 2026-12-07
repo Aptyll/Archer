@@ -63,6 +63,9 @@ function merge(parts) {
   return out;
 }
 
+// Shared with the party hero looks (src/hero-parts.js).
+export { paint, merge };
+
 // ---------------------------------------------------------------------------
 // Materials
 // ---------------------------------------------------------------------------

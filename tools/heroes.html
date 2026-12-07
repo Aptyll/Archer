@@ -12,9 +12,9 @@
     <!--
       Dev-only lineup of hero concept models under the game's light and ink outline pass.
       ?items=A_ranger@20,A_tank@20,A_healer@-20   concept ids with a yaw each
-             today_ranger shows the ranger in the game now (rest pose). today_shieldbearer,
-             today_songweaver ... show a party hero, but only while buildHero in
-             src/party.js is exported locally (it is not exported on main)
+             hero_shieldbearer, hero_thornknight, hero_stonefist, hero_druid,
+             hero_songweaver, hero_herbalist are the party looks the game uses
+             (src/hero-parts.js); today_ranger is the ranger at rest
       ?half=1.3 ?pitch=25 ?y=0.8 ?gap=1.7 ?bg=hex
     -->
     <script type="module">
@@ -63,15 +63,14 @@
       ground.receiveShadow = true;
       scene.add(ground);
 
-      const today = async (name) => {
-        if (name === 'ranger') {
+      // hero_<class> is the look the game uses; today_ranger is the ranger at rest.
+      const real = async (id) => {
+        if (id === 'today_ranger') {
           const A = await import('../src/archer.js');
-          const a = A.createArcher(S, null);
-          return a.root;
+          return A.createArcher(S, null).root;
         }
-        const Pm = await import('../src/party.js');
-        const cls = Pm.CLASSES[name] || Object.values(Pm.CLASSES).find((c) => c.id === name);
-        return Pm.buildHero(S, cls).g;
+        const H = await import('../src/hero-parts.js');
+        return H.heroLook(S, id.slice(5)).g;
       };
 
       for (let c = 0; c < items.length; c++) {
@@ -80,7 +79,7 @@
         holder.position.set((c - (items.length - 1) / 2) * gap, 0, 0);
         holder.rotation.y = (Number(yaw) * Math.PI) / 180;
         try {
-          holder.add(id.startsWith('today_') ? await today(id.slice(6)) : make(S, id));
+          holder.add(id.startsWith('hero_') || id === 'today_ranger' ? await real(id) : make(S, id));
         } catch (err) { console.error(id + ': ' + err.message); }
         scene.add(holder);
       }

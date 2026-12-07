@@ -16,6 +16,7 @@
 //  - Orders: 1 focus the creature under the cursor, 2 regroup on me, 3 hold here.
 //  - Human touches: pings, emotes, short chat lines (can be turned off).
 import * as THREE from 'three';
+import { heroLook } from './hero-parts.js';
 import { store } from './store.js';
 import { HpBar, HP_SEG } from './fx.js';
 
@@ -73,77 +74,6 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const box = new THREE.Box3();
-
-// ---------------------------------------------------------------------------
-// A small toon hero, built from a handful of meshes.
-// ---------------------------------------------------------------------------
-function buildHero(S, cls) {
-  const g = new THREE.Group();
-  const body = new THREE.Group();
-  g.add(body);
-  const mat = S.material(cls.color);
-  const trim = S.material(cls.trim);
-  const skin = S.material('#e8c8a4');
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.5, 4, 10), mat);
-  torso.position.y = 0.72;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 14, 10), skin);
-  head.position.y = 1.36;
-  const hat = cls.role === 'healer' ? new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.42, 12), mat) : new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), trim);
-  hat.position.y = cls.role === 'healer' ? 1.58 : 1.42;
-  body.add(torso, head, hat);
-  const hand = new THREE.Group(); // weapon hand, swings on attack
-  hand.position.set(0.36, 0.85, 0.05);
-  body.add(hand);
-  let off = null;
-  if (cls.prop === 'shield') {
-    off = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.08, 16), trim);
-    off.rotation.z = Math.PI / 2;
-    off.position.set(-0.36, 0.8, 0.18);
-    const mace = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.6, 6), trim);
-    mace.position.y = 0.2;
-    const headM = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), mat);
-    headM.position.y = 0.5;
-    hand.add(mace, headM);
-  } else if (cls.prop === 'thorns') {
-    off = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.7, 6), trim);
-    off.rotation.x = Math.PI / 2;
-    off.position.set(-0.32, 0.85, 0.2);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.8, 0.04), trim);
-    blade.position.y = 0.35;
-    hand.add(blade);
-  } else if (cls.prop === 'fists') {
-    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), trim);
-    hand.add(fist);
-    off = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), trim);
-    off.position.set(-0.38, 0.85, 0.08);
-  } else {
-    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 6), S.material('#7a5a3a'));
-    staff.position.y = 0.25;
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshBasicMaterial({ color: cls.trim, toneMapped: false }));
-    orb.position.y = 0.92;
-    hand.add(staff, orb);
-    if (cls.prop === 'satchel') {
-      off = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.14), trim);
-      off.position.set(-0.3, 0.6, 0.1);
-    } else if (cls.prop === 'lyre') {
-      off = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.03, 6, 12, Math.PI * 1.3), trim);
-      off.position.set(-0.34, 0.85, 0.15);
-    }
-  }
-  if (off) body.add(off);
-  g.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
-  // Teal ring under the feet: party members read as friends at a glance.
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 28), new THREE.MeshBasicMaterial({ color: '#7fe0d2', transparent: true, opacity: 0.55, depthWrite: false, fog: false }));
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.04;
-  g.add(ring);
-  return { g, body, hand, ring };
-}
 
 // ---------------------------------------------------------------------------
 // The party
@@ -233,7 +163,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     let name = pick(HANDLES);
     while (used.has(name)) name = pick(HANDLES);
     used.add(name);
-    const hero = buildHero(S, C);
+    const hero = heroLook(S, cls); // looks live in src/hero-parts.js
     scene.add(hero.g);
     const tag = document.createElement('div');
     tag.className = 'party-tag';
@@ -893,7 +823,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       m.emoteAnim -= dt;
       if (m.emoteKind === 'dance') body.rotation.y = Math.sin(m.emoteAnim * 10) * 0.6;
       else if (m.emoteKind === 'bow') body.rotation.x = -Math.sin(Math.min(1, m.emoteAnim) * Math.PI) * 0.6;
-      else if (m.emoteKind === 'wave' || m.emoteKind === 'cheer') hand.rotation.z = Math.sin(m.emoteAnim * 14) * 0.6 + 0.8;
+      else if (m.emoteKind === 'wave' || m.emoteKind === 'cheer') hand.rotation.z = (Math.sin(m.emoteAnim * 14) * 0.6 + 0.8) * (m.hero.side || 1);
     } else {
       body.rotation.y = 0;
       hand.rotation.z = 0;
