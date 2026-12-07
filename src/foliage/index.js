@@ -8,6 +8,8 @@ import { lilyGeometry, lilyPadGeometry, reedGeometry, pebbleGeometry, waterBloom
 import { poisson, gauss, shuffle, smooth } from './noise.js';
 import { createAmbient } from './ambient.js';
 import { createPondLife } from './pond.js';
+import { createPetals } from './petals.js';
+import { createCritters } from './critters.js';
 import { QUALITY } from '../quality.js';
 
 // Which layers exist. Noah (12/6): grassy floor, decor is flowers (and lilies,
@@ -236,6 +238,8 @@ export function createFoliage(scene, S, opts) {
 
   // ---- 6. Flowers in natural clumps (cool and pale only) --------------------
   const flowerSpots = [];
+  // Every flower and lily, for petals that puff up when something brushes them.
+  const flowerPts = [];
   {
     const meadow = true;
     const kinds = ['daisy', 'bell', 'lavender', 'star'];
@@ -258,6 +262,7 @@ export function createFoliage(scene, S, opts) {
         if (field.blocked(x, z, 0.05) || inPond(x, z, 0.15)) continue;
         const v = 0.9 + rng() * 0.1;
         byKind[kind].push({ x, z, rot: rng() * 6.3, s: (0.3 + rng() * 0.16 + s.edge * 0.08) * (meadow ? 1.35 : 1), c: '#' + col.setRGB(v, v, v).getHexString() });
+        flowerPts.push({ x, z, c: FP.flowers[kind] });
       }
     }
     for (const k of kinds) {
@@ -286,6 +291,7 @@ export function createFoliage(scene, S, opts) {
         const z = c.z + gauss(rng) * 0.7;
         if (field.blocked(x, z, 0.1) || inPond(x, z, 0.2)) continue;
         items[v].push({ x, z, rot: rng() * 6.3, s: 0.6 + rng() * 0.3, c: '#ffffff' });
+        flowerPts.push({ x, z, c: variants[v][0] });
       }
     }
     variants.forEach(([pc, cc], k) => {
@@ -401,7 +407,9 @@ export function createFoliage(scene, S, opts) {
     layer('vines', vineGeometry(rng, FP), mat, items, { renderOrder: 2 });
   }
 
-  const ambient = createAmbient(root, S, field, FP, U, rng, flowerSpots);
+  const ambient = createAmbient(root, S, field, FP, U, rng, flowerSpots, flowerPts);
+  const petals = createPetals(root, S, U, flowerPts, seed + 303);
+  const critters = createCritters(root, S, U, { R, isFree: (x, z) => !field.blocked(x, z, 0.8) && !inPond(x, z, 0.4), seed: seed + 404 });
 
   // ---- Runtime state ----------------------------------------------------------
   const movers = [];
@@ -422,18 +430,24 @@ export function createFoliage(scene, S, opts) {
     }
     ambient.setDensity(f);
     pondLife?.setDensity(f);
+    petals.setDensity(f);
+    critters.setDensity(f);
   }
   setDensity(level);
 
   function impulse(x, z, radius = 2.5) {
     U.uImpulses.value[impulseIdx].set(x, z, U.uTime.value, radius);
     impulseIdx = (impulseIdx + 1) % MAX_IMPULSES;
+    // Slams, charged-shot impacts and charged-arrow trails throw up petals.
+    petals.burst(x, z, Math.min(1.6, radius * 0.6), Math.round(Math.min(10, 2 + radius * 2)), 1 + radius * 0.25);
+    critters.startle(x, z, 2 + radius * 2);
   }
 
   return {
     root,
     field,
     ponds,
+    critters,
     uniforms: U,
     levels: Object.keys(FOLIAGE_LEVELS),
     get level() {
@@ -482,6 +496,8 @@ export function createFoliage(scene, S, opts) {
       }
       ambient.update(dt, t, movers, wd.x, wd.y, gust);
       pondLife?.update(dt, t, movers);
+      petals.update(dt, t, movers, wd.x, wd.y, gust);
+      critters.update(dt, t, movers);
     },
     stats() {
       return Object.fromEntries(layers.map((L) => [L.name, L.meshes.reduce((n, m) => n + m.count, 0)]));
