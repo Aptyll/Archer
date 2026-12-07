@@ -157,8 +157,9 @@ export function packPlan(count, playR) {
   lastPackAngle = a0;
   const out = [];
   for (let i = 0; i < count; i++) {
-    const a = a0 + (i - (count - 1) / 2) * 0.15;
     const r = playR - 0.5 - (i % 2) * 1.0;
+    // Pack members stand about 2.3 m apart along the rim, whatever the arena's size.
+    const a = a0 + ((i - (count - 1) / 2) * 2.3) / r;
     out.push([Math.cos(a) * r, Math.sin(a) * r]);
   }
   return out;

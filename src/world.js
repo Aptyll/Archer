@@ -5,12 +5,11 @@ import { hash3 } from './rng.js';
 import { createFoliage } from './foliage/index.js';
 import { applyCutaway } from './foliage/cutaway.js';
 import { rockGeometry } from './foliage/rocks.js';
-import { coverPieces, LAYOUTS, COVER } from './layout.js';
+import { coverPieces, LAYOUTS, COVER, GLADE_R, PLAY_R, CENTER_R } from './layout.js';
 import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCrown } from './trees.js';
 
-export const GLADE_R = 17;
-export const PLAY_R = GLADE_R - 1.4;
-export const CENTER_R = 2.4;
+// The arena's size lives with the layout (src/layout.js), which tools can read without a browser.
+export { GLADE_R, PLAY_R, CENTER_R };
 
 // Displace vertices by a position hash so shared seam vertices move together.
 function jitter(geo, amt, { minY = -Infinity, yScale = 1 } = {}) {
@@ -171,7 +170,9 @@ export function buildWorld(scene, S, M, rng) {
   // ---- Forest ring (static, baked) -------------------------------------------
   const forest = new THREE.Group();
   const ring = createTreeRing(S);
-  tryPlace(GLADE_R + 1.2, GLADE_R + 14, 2.0, 90, (x, z, a, r) => {
+  // As many trees as keep the ring as dense as it was around the first, 17 m glade (90 trees).
+  const ringCount = Math.round(90 * ((GLADE_R + 14) ** 2 - (GLADE_R + 1.2) ** 2) / (31 ** 2 - 18.2 ** 2));
+  tryPlace(GLADE_R + 1.2, GLADE_R + 14, 2.0, ringCount, (x, z, a, r) => {
     const kind = S.treeKinds[Math.floor(rng() * S.treeKinds.length)];
     const sc = 1.15 + rng() * 0.6 + (r - GLADE_R) * 0.03;
     const species = speciesFor(kind, x, z);

@@ -593,7 +593,7 @@ function spawnPoint(typeId) {
     // Spitters root themselves in the open, away from the archer.
     for (let i = 0; i < 30; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = 6 + Math.random() * 7.5;
+      const r = 6 + Math.random() * (PLAY_R - 8.1);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       if (Math.hypot(x - player.pos.x, z - player.pos.z) < 7) continue;

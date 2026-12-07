@@ -9,15 +9,15 @@
 // how hard the game is. Use tools/bots.mjs for that.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { LAYOUTS, SUN, TREE_SHAPE, coverPieces, coverColliders, bounceNormal, stage } from '../src/layout.js';
+import { LAYOUTS, SUN, TREE_SHAPE, GLADE_R, PLAY_R, coverPieces, coverColliders, bounceNormal, stage } from '../src/layout.js';
 
-export const PLAY_R = 15.6;
-export const GLADE_R = 17;
+export { GLADE_R, PLAY_R };
 const RANGE = 26; // full-draw reach
 const PLAYER_R = 0.42;
 const ARROW_R = 0.06;
 
-// The cover main had before the hand layout: nine pieces from a seeded random pass.
+// The cover main had before the hand layout: nine pieces from a seeded random pass,
+// in the first 17 m glade. Kept for reference; its scores do not compare across arena sizes.
 export const LEGACY = [
   { kind: 'tree', x: 7.25, z: -8.58, r: 0.69, h: 5, sight: true },
   { kind: 'tree', x: 10.27, z: -1.68, r: 0.65, h: 5, sight: true },
@@ -281,7 +281,7 @@ export function rules(cols) {
     if (d - c.r < 4.6) out.push(`${name(c, i)} stands on the stage (${(d - c.r).toFixed(1)} m from the center)`);
     if (d + c.r > PLAY_R - 1.8) out.push(`${name(c, i)} leaves less than 1.8 m between it and the rim`);
     if (Math.abs(v) - c.r < 1.5) out.push(`${name(c, i)} stands in the open left to right lane`);
-    if (v < -8) out.push(`${name(c, i)} sits under the front tree line (v ${v.toFixed(1)})`);
+    if (v < -(PLAY_R - 7.6)) out.push(`${name(c, i)} sits under the front tree line (v ${v.toFixed(1)})`);
     if (c.kind === 'tree') {
       if (v < 2) out.push(`${name(c, i)} is a tall tree in the front half (v ${v.toFixed(1)})`);
       // Distance from the center to the shadow capsule.
@@ -344,6 +344,9 @@ export function drawPlan(cols, { title = '', size = 760, labels = true, extras =
   out.push(`<circle cx="${size / 2}" cy="${size / 2}" r="${GLADE_R * k}" fill="#3f6a45"/>`);
   out.push(`<circle cx="${size / 2}" cy="${size / 2}" r="${PLAY_R * k}" fill="#5a8a55" stroke="#d8b46a" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6 6"/>`);
   out.push(`<circle cx="${size / 2}" cy="${size / 2}" r="${5 * k}" fill="#6f9f62" stroke="#e9e2c8" stroke-opacity="0.5" stroke-width="1.2"/>`);
+  // What one screen shows when the archer stands in the center, and how far the archer sees.
+  out.push(`<rect x="${X(-16.9)}" y="${Y(11.6)}" width="${(33.8 * k).toFixed(1)}" height="${(23.2 * k).toFixed(1)}" fill="none" stroke="#f3ecd6" stroke-opacity="0.3" stroke-width="1.2" stroke-dasharray="3 5"/>`);
+  out.push(`<text x="${X(-16.5)}" y="${(+Y(11.6) + 15).toFixed(1)}" font-size="11.5" fill="#f3ecd6" fill-opacity="0.6">one screen</text>`);
   out.push(extras);
   // Crown shadows of the cover trees: long, and thrown to the right and down.
   for (const c of cols) {
@@ -444,7 +447,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const out = process.argv[2] || 'tools/out';
   fs.mkdirSync(out, { recursive: true });
   const names = Object.keys(LAYOUTS);
-  const named = { 'random (old)': LEGACY };
+  const named = {};
   for (const n of names) named[n] = coverColliders(LAYOUTS[n].cover);
   const { text, scores } = table(named);
   console.log(text);
@@ -459,16 +462,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const pieces = coverPieces(LAYOUTS[n].cover);
     console.log(`\n${LAYOUTS[n].name} (stage u right, v up; collider radius):`);
     pieces.forEach((c, i) => console.log(`${String(i + 1).padStart(2)}  ${c.id.padEnd(14)} ${c.kind.padEnd(6)} u ${c.u.toFixed(1).padStart(6)} v ${c.v.toFixed(1).padStart(6)}   r ${c.r.toFixed(2)}  ${c.job}`));
-    const sh = sheet(LAYOUTS[n], named[n], pieces, scores[k + 1]);
+    const sh = sheet(LAYOUTS[n], named[n], pieces, scores[k]);
     const svgPath = `${out}/layout-${n}.svg`;
     fs.writeFileSync(svgPath, svgDoc(sh.w, sh.h, sh.body));
     await toPng(fs.realpathSync(svgPath), `${out}/layout-${n}.png`, sh.w, sh.h);
   }
-  // The old random scatter, for comparison.
-  const size = 760;
-  fs.writeFileSync(`${out}/layout-old.svg`, svgDoc(size, size, drawPlan(LEGACY, { title: 'Before: random scatter', size })));
-  const ok = await toPng(fs.realpathSync(`${out}/layout-old.svg`), `${out}/layout-old.png`, size, size);
-  console.log(`\nWrote ${out}/layout-<name>.svg${ok ? ' and .png' : ' (no Playwright here, so no PNG)'} for: ${names.join(', ')}, old`);
+  const ok = fs.existsSync(`${out}/layout-${names[0]}.png`);
+  console.log(`\nWrote ${out}/layout-<name>.svg${ok ? ' and .png' : ' (no Playwright here, so no PNG)'} for: ${names.join(', ')}`);
 }
 
 export { stage };
