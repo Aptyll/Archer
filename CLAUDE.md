@@ -24,6 +24,7 @@ npm run settings # the settings plaque: each row applies and is remembered, with
 npm run sound    # renders every sound effect and music mood offline and measures it (levels, tuning, tells)
 npm run samelook # the render path in use against the experimental one (?fast=1), pixel by pixel (about 10 minutes, run by hand)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
+npm run heroes   # the party heroes' motion: one skinned body each, every action reaches its moment once, blows land with the swing
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -135,6 +136,17 @@ holds creatures, pick-ups per run, healing between waves) with the AI teammates 
 checks what it did. It checks the rule, not today's value. Run it before merging a change in its area.
 For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 
+`npm run heroes` checks the party heroes' motion (`src/hero-anim.js`) where nobody can
+watch it: each of the six classes is one skinned body, a hero that follows the ranger
+moves its legs, every action of every class reaches its moment exactly once and leaves
+no broken bone, a second action started over the first loses neither moment, a tank's
+blow and a healer's spell land at the swing's moment and not at its start, a hero who
+falls drops the blow it was swinging, lies down and gets up when picked up, and new
+parties leave nothing behind in the scene. Run it when you change a clip, the rig, or
+how the party starts an action. It cannot say whether the motion looks good: watch
+`/tools/heroes.html` under `npm run dev` for that (`?move=4.8`, `?play=attack&every=1.4`,
+`?down=1`).
+
 ## Landing work
 
 - There is no CI (Noah, 7 December: he does not want it). GitHub only builds and deploys
@@ -243,6 +255,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
+| `tools/heroes.mjs` | Hero motion check: the six party heroes' rig, actions and their moments, falling and getting up |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
