@@ -82,4 +82,4 @@
 .gm-toggle { font-size: 13px; display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .gm-fx { font-size: 12px; color: var(--muted); }
 .floater.mate { color: #7fe0d2; font-size: 13px; }
-body.nohud .party-ui, body.nohud .party-down, body.shot .party-ui { display: none; }
+body.nohud .party-ui, body.nohud .party-down, body.shot .party-ui, body.paused .party-ui, body.paused .party-down { display: none; }

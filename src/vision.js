@@ -4,7 +4,8 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 // Fog of war (Noah, 6 December): only ground the hunter can see is shown.
 //
 // Sight is a radius around the hunter, and tall cover casts a sight shadow
-// behind it. Hidden ground stays on screen, dim and cool, but creatures, their
+// behind it. With two hunters on one device (src/coop.js) both see for the party:
+// ground is shown when either of them can see it. Hidden ground stays on screen, dim and cool, but creatures, their
 // health bars and their shots are not drawn there. Attack warnings in the
 // danger color are always drawn, so danger stays readable.
 //
@@ -39,6 +40,8 @@ const smooth = (a, b, x) => {
 const maskFrag = /* glsl */ `
 uniform sampler2D tPrev;
 uniform vec2 eye;
+uniform vec2 eye2;
+uniform float eyes;
 uniform float radius;
 uniform float soft;
 uniform float half_;
@@ -46,16 +49,16 @@ uniform float blend;
 uniform vec3 blockers[${MAX_BLOCKERS}];
 uniform int blockerCount;
 varying vec2 vUv;
-void main() {
-  vec2 p = (vUv * 2.0 - 1.0) * half_;
-  vec2 d = p - eye;
+// What one hunter standing at 'at' sees of the point p: x with cover shadows, y the radius only.
+vec2 sight(vec2 p, vec2 at) {
+  vec2 d = p - at;
   float dist = length(d);
   float open = 1.0 - smoothstep(radius - soft, radius, dist);
   float lit = open;
   for (int i = 0; i < ${MAX_BLOCKERS}; i++) {
     if (i >= blockerCount) break;
     vec3 b = blockers[i];
-    vec2 oc = b.xy - eye;
+    vec2 oc = b.xy - at;
     float t = dot(oc, d) / max(dot(d, d), 1e-4);
     // Distance from the blocker's centre to the sight line, and how far the
     // point lies beyond the blocker along that line.
@@ -65,7 +68,12 @@ void main() {
     float self = smoothstep(b.z * 0.7, b.z * 1.35, length(p - b.xy));
     lit *= 1.0 - (1.0 - smoothstep(b.z * 0.72, b.z * 1.02, off)) * beyond * self;
   }
-  vec2 target = vec2(lit, open);
+  return vec2(lit, open);
+}
+void main() {
+  vec2 p = (vUv * 2.0 - 1.0) * half_;
+  vec2 target = sight(p, eye);
+  if (eyes > 1.5) target = max(target, sight(p, eye2));
   gl_FragColor = vec4(mix(texture2D(tPrev, vUv).rg, target, blend), 0.0, 1.0);
 }
 `;
@@ -81,12 +89,18 @@ void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 export function createVision({ colliders, half, dangerColor }) {
   const blockers = () => colliders.filter((c) => (c.sight !== undefined ? c.sight : c.h > 0.9)).slice(0, MAX_BLOCKERS);
   const eye = new THREE.Vector2(0, 0);
+  const eye2 = new THREE.Vector2(0, 0); // the second hunter, when there is one
+  let eyes = 1;
   const danger = new THREE.Color(dangerColor);
 
   // ---- CPU ------------------------------------------------------------------
   let fade = 1; // 0 lifts the fog for a moment (title shot, cutscene), 1 is normal
   function visibility(x, z, pad = 0) {
     if (!FOG.on || fade < 0.5) return 1;
+    const v = from(eye, x, z, pad);
+    return eyes > 1 ? Math.max(v, from(eye2, x, z, pad)) : v;
+  }
+  function from(eye, x, z, pad) {
     const dx = x - eye.x;
     const dz = z - eye.y;
     const dist = Math.hypot(dx, dz);
@@ -146,6 +160,8 @@ export function createVision({ colliders, half, dangerColor }) {
     uniforms: {
       tPrev: { value: null },
       eye: { value: eye },
+      eye2: { value: eye2 },
+      eyes: { value: 1 },
       radius: { value: FOG.radius },
       soft: { value: FOG.soft },
       half_: { value: half },
@@ -177,9 +193,12 @@ export function createVision({ colliders, half, dangerColor }) {
     get texture() {
       return rtA.texture;
     },
-    // Where the hunter stands. Call once per simulation step.
-    update(x, z) {
+    // Where the hunter stands, and the second hunter when there is one. Call once
+    // per simulation step.
+    update(x, z, x2, z2) {
       eye.set(x, z);
+      eyes = x2 === undefined ? 1 : 2;
+      if (eyes > 1) eye2.set(x2, z2);
     },
     // Draw this frame's mask. Called by post.js right before it is sampled.
     renderMask(renderer) {
@@ -192,6 +211,7 @@ export function createVision({ colliders, half, dangerColor }) {
       u.blockerCount.value = list.length;
       u.radius.value = FOG.radius;
       u.soft.value = FOG.soft;
+      u.eyes.value = eyes;
       u.blend.value = first ? 1 : 1 - Math.exp(-FOG.reveal * dt);
       u.tPrev.value = rtA.texture;
       first = false;
