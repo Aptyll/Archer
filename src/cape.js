@@ -129,6 +129,10 @@ export function createCape(S, mat, look) {
   // dt: seconds. body: the group the cape is pinned to. root: the mesh's parent.
   // gust: 0..1 extra flutter (running, rolling). air: optional world-space air
   // velocity (used to show a running cape while the ranger stands on a turntable).
+  // A one-off toss of the cloth (roll ready): up and back from the body.
+  let flickPending = 0;
+  const flick = (strength = 1) => (flickPending = Math.max(flickPending, strength));
+
   function update(dt, body, root, gust = 0, air = null) {
     body.updateWorldMatrix(true, false);
     for (let c = 0; c < cols; c++) {
@@ -148,6 +152,19 @@ export function createCape(S, mat, look) {
       acc -= steps * STEP;
       const h = STEP;
       _inv.copy(body.matrixWorld).invert();
+      if (flickPending > 0 && ready) {
+        const e = body.matrixWorld.elements;
+        const fl = Math.hypot(e[8], e[10]) || 1;
+        const bx = (-e[8] / fl) * 1.6 * flickPending;
+        const bz = (-e[10] / fl) * 1.6 * flickPending;
+        for (let i = cols; i < n; i++) {
+          const fall = ((i / cols) | 0) / (rows - 1);
+          vel[i * 3] += bx * fall;
+          vel[i * 3 + 1] += 2.4 * flickPending * fall;
+          vel[i * 3 + 2] += bz * fall;
+        }
+        flickPending = 0;
+      }
       for (let s = 1; s <= steps; s++) {
         time += h;
         const k = s / steps;
@@ -228,5 +245,5 @@ export function createCape(S, mat, look) {
     geo.computeVertexNormals();
   }
 
-  return { group, update, reset: () => (ready = false) };
+  return { group, update, flick, reset: () => (ready = false) };
 }
