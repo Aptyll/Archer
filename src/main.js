@@ -46,6 +46,8 @@ const P = S.palette;
 const SHOT = params.get('shot');
 const ZOOM = parseFloat(params.get('zoom') || '1');
 if (SHOT) document.body.classList.add('shot');
+// ?capture=1: the page stops its own loop so tools/capture.mjs can step and render frame by frame.
+const CAPTURE = params.has('capture');
 
 // Movement feel values come from the movement-feel spec. All are starting points:
 // press the backquote key (`) in game to open the tuning panel.
@@ -2035,6 +2037,7 @@ camTarget.copy(player.pos);
 
 function frame() {
   requestAnimationFrame(frame);
+  if (CAPTURE) return;
   timer.update();
   const realDt = timer.getDelta();
   pads.frame(realDt); // before anything returns: pads work in every screen
@@ -2209,6 +2212,41 @@ if (params.has('test')) {
     }
     const tg = enemies.find((e) => e.practice);
     return { tier: trial.tier, won: !!state.won, unlocked: records.unlocked, pos: [player.pos.x, player.pos.z], speed: Math.hypot(player.vel.x, player.vel.z), sliding: sliding(), warmup: flow.holding ? flow.step : -1, target: tg ? tg.hp : null, aim, wave: state.wave, score: state.score, hp: player.hp, enemies: enemies.length, arrows: arrows.list.length, over: state.over, kinds: enemies.map((e) => e.typeId) };
+  };
+}
+
+// Capture hook: deterministic frame stepping for README GIFs and screenshots (tools/capture.mjs).
+if (CAPTURE) {
+  window.__cap = {
+    step(seconds, dt = 1 / 60) {
+      for (let t = 0; t < seconds - 1e-6; t += dt) {
+        hud.frame(dt);
+        let d = dt;
+        if (state.hitStop > 0) {
+          state.hitStop -= d;
+          d *= 0.08;
+        }
+        state.time += d;
+        step(d);
+      }
+    },
+    render: () => post.render(scene, camera),
+    spawn: (type, x, z) => {
+      const e = spawnEnemy(type, x, z);
+      return enemies.indexOf(e);
+    },
+    // Project a world point to screen pixels, for aiming the mouse.
+    screen(x, z, y = ARROW.height) {
+      const v = new THREE.Vector3(x, y, z).project(camera);
+      return [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight];
+    },
+    snapCamera() {
+      updateCamera(1);
+    },
+    player,
+    state,
+    enemies,
+    tune: TUNE,
   };
 }
 
