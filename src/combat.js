@@ -9,6 +9,8 @@ import { bounceNormal } from './layout.js';
 //   - Bodies fly: a slime killed by a full or perfect arrow is launched along the
 //     shot, bumps each thing it touches once, and splats against cover.
 //   - Bounce preview: near full draw the aim line shows the ricochet off cover.
+//   - Guard and opening: boar, beetle, golem and spitter only take chip damage until
+//     their opening (the rule itself is isOpen and hitEnemy in main.js; the ring is here).
 //   - Creatures lead their aim: boar charges and thorns aim where the archer is heading
 //     (the two aim lines live in beasts.js and enemies.js and read ctx.lead).
 export const COMBAT = {
@@ -27,10 +29,12 @@ export const COMBAT = {
   // Creatures lead their aim: a boar charge and a spitter thorn aim at where the archer
   // is heading. The share of the archer's travel they aim ahead by (0 = at the archer).
   lead: 0.8,
-  // Lab (guard and opening): damage a guarded tough creature takes.
+  // Guard and opening: a guarded tough creature takes this share of the arrow's damage,
+  // and never more than guardChip. A full or perfect arrow chips 1; quick shots chip less,
+  // so plinking a guard is always slower than playing the opening.
   guardChip: 1,
-  guardChipPerfect: 1,
-  // Lab (guard and opening): how long a golem stays open after its slam (0.8 without the lab).
+  guardShare: 1 / 3,
+  // How long a golem stays open after its slam: enough to dodge it, then draw and release.
   golemOpen: 1.4,
 };
 
@@ -262,7 +266,7 @@ export class BankPreview {
   }
 }
 
-// Lab (guard and opening): a cool ring under a tough creature while it is open to the
+// Guard and opening: a cool ring under a tough creature while it is open to the
 // archer, so the opening reads without a number. Player colors only, never the danger color.
 let cueGeo = null;
 export class OpenCue {

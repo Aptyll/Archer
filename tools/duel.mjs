@@ -1,9 +1,10 @@
-// Duel probe: one tough creature against a scripted archer, with the lab "guard" rule on.
-// Two archers are compared on the same seeds:
+// Duel probe: one tough creature against a scripted archer, under the guard and opening rule.
+// Three archers are compared on the same seeds:
 //   duelist: baits the creature's tell and shoots only into its opening
 //   front:   keeps its distance and fires perfect shots into the guard (the chip route)
+//   quick:   stays close and plinks third draws into the guard as fast as the bow re-nocks
 // It answers one design question: does playing the opening beat chipping, and at what risk?
-// node tools/duel.mjs <baseUrl> [reactionSeconds=0.2] [runs=5] [guardChipPerfect:2,golemOpen:0.8]
+// node tools/duel.mjs <baseUrl> [reactionSeconds=0.2] [runs=5] [guardShare:0.5,golemOpen:0.8]
 // Bots see everything and never mistime a perfect: trust comparisons, not absolute times.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
@@ -107,6 +108,13 @@ function fight(arg) {
       if (e.state === 'charge' && d < 6) g.roll();
       if (!down) draw(true);
       else if (perfectNow()) draw(false);
+    } else if (arg.policy === 'quick') {
+      // Plinking: stay close and fire third draws as fast as the bow re-nocks.
+      if (dodge) move(dodge[0], dodge[1]);
+      else keep(5.5);
+      if (e.state === 'charge' && d < 6) g.roll();
+      if (!down) draw(true);
+      else if (player.draw >= 0.36) draw(false);
     } else if (arg.type === 'golem') {
       const cue = e.slam > 0 || e.recover > 0;
       cueAge = cue ? (cueAge < 0 ? 0 : cueAge + DT) : -1;
@@ -209,12 +217,12 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const rows = [];
 for (const type of (process.env.TYPES || 'boar,golem,beetle,spitter').split(',')) {
-  for (const policy of ['duelist', 'front']) {
+  for (const policy of (process.env.POLICIES || 'duelist,front,quick').split(',')) {
     const out = [];
     for (let seed = 1; seed <= runs; seed++) {
       const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
       page.on('pageerror', (e) => console.log('pageerror', e.message));
-      await page.goto(`${base}?test=1&seed=${seed}&lab=guard&warmup=0`);
+      await page.goto(`${base}?test=1&seed=${seed}&warmup=0`);
       await page.waitForFunction(() => !!window.__g && typeof window.__sim === 'function');
       out.push(await page.evaluate(fight, { type, policy, seed, rx, set, log: process.env.VERBOSE ? [] : null }));
       await page.close();
