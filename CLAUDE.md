@@ -24,6 +24,7 @@ npm run settings # the settings plaque: each row applies and is remembered, with
 npm run sound    # renders every sound effect and music mood offline and measures it (levels, tuning, tells)
 npm run samelook # the render path in use against the experimental one (?fast=1), pixel by pixel (about 10 minutes, run by hand)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
+npm run firstlook  # pictures of what a new player sees, title to win card, on one sheet (a few minutes, run by hand, then look)
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -81,6 +82,17 @@ announces wave 1. It is the only check that sees what a first visit shows (a tit
 warm-up), so anything that is skipped under `?test` is covered here and nowhere else.
 If you change how a run begins, keep Enter working as "begin" and "skip", or update
 `tools/launch.mjs` in the same change. It runs on every pull request and gates the deploy.
+
+`npm run firstlook` is how a first impression is looked at where nobody can play. It
+writes numbered pictures and one sheet (`firstlook/sheet.png`) of what a new player
+sees: the title, the first seconds, the warm-up, wave 1 and the bow being drawn on a
+fresh visit with no test hook, then a fight, the pause menu, the first guardian, the
+death card, the final chest and the win card with the party and gear on. It judges
+nothing and fails nothing: open the pictures. Three things it showed on 7 December that
+no check had: a teammate and its name tag standing on the hunter, the party panels on
+the title shot, and a draw ring that was missing from the picture of the bow being
+drawn (it blinked off every other frame). Run it after a change to anything a first
+visit shows, and look at the pictures before and after.
 
 `npm run touch` plays the touch controls on an emulated phone with real multi-touch
 events: the move stick, hold and drag to draw and fire, the cancel, Roll, Slide, pinch
@@ -234,6 +246,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
 | `tools/layout.mjs` | Checks the layout rules, scores the cover for the plays it offers and draws it top-down (no browser needed for the numbers) |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
+| `tools/firstlook.mjs` | First look (`npm run firstlook`, run by hand): a storyboard of what a new player sees, as pictures and one sheet |
 | `tools/touch.mjs` | Touch check: real multi-touch on an emulated phone; `--shot file.png` saves a picture |
 | `tools/gamepad.mjs` | Controller check: a simulated pad through the real Gamepad API path |
 | `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, and the whole trial with two hunters |
