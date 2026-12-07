@@ -2091,6 +2091,8 @@ const opening = createOpening({
   },
 });
 if (opening.active) player.bar.group.visible = false;
+// The forest answers the trial: a day passes over the waves, a hush for guardians, a calm after a wave (src/mood.js).
+const mood = createMood({ atmo, state, enemies, hunters, waves: WAVES, isTitle: () => opening.active, still: !!SHOT, worldKey: () => world.def });
 // Music moods, creature tells and where sounds sit on screen (src/soundscape.js).
 const soundscape = createSoundscape({
   sfx, music, state, enemies, hunters, camera,
@@ -2099,8 +2101,6 @@ const soundscape = createSoundscape({
   chestOpen: () => gearUI.mode === 'chest',
   settings,
 });
-// The forest answers the trial: a day passes over the waves, a hush for guardians, a calm after a wave (src/mood.js).
-const mood = createMood({ atmo, state, enemies, hunters, waves: WAVES, isTitle: () => opening.active, still: !!SHOT, worldKey: () => world.def });
 // The glade is alive behind the title: wind, fireflies, the ranger standing idle.
 function titleFrame(dt, openDt) {
   opening.update(openDt, 0);

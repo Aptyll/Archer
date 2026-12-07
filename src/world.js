@@ -11,6 +11,8 @@ import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCr
 
 // The arena's size lives with the layout (src/layout.js), which tools can read without a browser.
 export { GLADE_R, PLAY_R, CENTER_R };
+// How bright the fireflies glow. 1 by day; the time of day raises it toward dusk (src/mood.js).
+export const FIREFLIES = { glow: 1 };
 
 // Displace vertices by a position hash so shared seam vertices move together.
 function jitter(geo, amt, { minY = -Infinity, yScale = 1 } = {}) {
@@ -95,9 +97,6 @@ function glowTexture() {
 // Muted, pale caps: decoration must never read like a purple slime.
 const MUSH_CAP = '#d6cde6';
 const MUSH_DOT = '#f5f2fa';
-
-// How bright the fireflies glow. 1 by day; the time of day raises it toward dusk (src/mood.js).
-export const FIREFLIES = { glow: 1 };
 
 export function buildWorld(scene, S, M, rng) {
   const P = S.palette;
