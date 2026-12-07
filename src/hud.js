@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { store } from './store.js';
-import { WAVES } from './trial.js';
+import { waveAt } from './trial.js';
+import { WORLD_LEN, worldIndex, stageOf, firstLevel } from './worlds.js';
 import { TrialTrack } from './trialtrack.js';
 import { input } from './input.js';
 import { EdgeArrows } from './edge-arrows.js';
@@ -117,7 +118,8 @@ export class Hud {
     };
     this.track = new TrialTrack($('t-track'));
     this.edge = new EdgeArrows($('edge'));
-    this.guardians = WAVES.map((w) => !!w.guardian);
+    this.guardians = [];
+    this.worldIx = -1;
     this.trialLabel = '';
     this.restMax = 0;
     this.lastWave = -1;
@@ -149,7 +151,7 @@ export class Hud {
   // the spoken label.
   setTrial(label, maxHp, waves) {
     this.trialLabel = label;
-    this.guardians = Array.from({ length: waves }, (_, i) => !!WAVES[i]?.guardian);
+    this.worldIx = -1; // the track is rebuilt for the world the run is in (update)
     this.lastWave = -1;
   }
 
@@ -195,19 +197,29 @@ export class Hud {
 
     // The trial track. It is not a standing part of the screen: it shows with the
     // wave banner (between waves and for the first moments of a wave), then leaves.
+    // The track shows the ten levels of the world the run is in, numbered as the run
+    // counts them (11 to 20 in the second world).
+    const ix = worldIndex(Math.max(1, state.wave));
+    if (ix !== this.worldIx) {
+      this.worldIx = ix;
+      this.guardians = Array.from({ length: WORLD_LEN }, (_, i) => !!waveAt(firstLevel(ix) + i).guardian);
+    }
     const fighting = state.phase === 'fight';
-    const total = state.waveTotal || 1;
-    const left = fighting ? enemies.filter((e) => !(e.dying >= 0) && !e.practice).length + state.toSpawn : 0;
+    // A level's ring counts its creatures, or the strokes of its cut where the
+    // objective is to chop (state.goal, set by the game).
+    const total = state.goal ? state.goal.total : state.waveTotal || 1;
+    const left = state.goal ? total - state.goal.done : fighting ? enemies.filter((e) => !(e.dying >= 0) && !e.practice).length + state.toSpawn : 0;
     // The rest before the next wave, as 0..1. Its length is whatever the countdown
     // started from. The warm-up holds wave 1 back, so nothing sweeps during it.
     let rest = -1;
-    if (!fighting && !state.over && !state.warmup) {
+    if (state.phase === 'intermission' && !state.over && !state.warmup) {
       if (this.wasFighting !== false || state.phaseT > this.restMax) this.restMax = state.phaseT;
       rest = this.restMax > 0 ? 1 - Math.max(0, state.phaseT) / this.restMax : 1;
     }
     this.wasFighting = fighting;
-    this.track.update({ guardians: this.guardians, wave: state.wave, total, killed: state.wave ? total - left : 0, rest });
-    const showTrack = !state.over && !state.warmup && (fighting ? state.waveT < TRACK_STAY : state.wave >= 1);
+    const travel = state.phase === 'travel';
+    this.track.update({ guardians: this.guardians, wave: state.wave ? stageOf(state.wave) : 0, base: firstLevel(ix) - 1, total, killed: state.wave ? total - left : 0, rest });
+    const showTrack = !state.over && !state.warmup && !travel && (fighting ? state.waveT < TRACK_STAY : state.wave >= 1);
     if (showTrack !== this.trackShown) {
       this.trackShown = showTrack;
       el.run.classList.toggle('show', showTrack);
@@ -215,7 +227,7 @@ export class Hud {
     if (state.wave !== this.lastWave) {
       this.lastWave = state.wave;
       // Spoken label for screen readers; the picture needs no words.
-      el.label.textContent = state.wave ? `Wave ${state.wave} of ${this.guardians.length}` : '';
+      el.label.textContent = state.wave ? `Level ${state.wave}` : '';
     }
 
     // Health and roll recovery are on the bar over the hunter (fx.js). Here only the

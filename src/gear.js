@@ -38,7 +38,7 @@ export const EFFECTS = {
   hawkeye: { slot: 'hood', name: 'Hawk Eye', desc: 'Weak point hits deal 50% more.' },
   quiet: { slot: 'hood', name: 'Quiet Step', desc: 'Your hits build half threat.' },
   bramble: { slot: 'cloak', name: 'Bramble Cloak', desc: 'Creatures that hit you take 2 damage.' },
-  bulwark: { slot: 'cloak', name: 'Bulwark', desc: 'The first hit each wave is ignored.' },
+  bulwark: { slot: 'cloak', name: 'Bulwark', desc: 'The first hit each level is ignored.' },
   lightfeet: { slot: 'boots', name: 'Light Feet', desc: 'Roll cooldown 0.15 s shorter.' },
   stride: { slot: 'boots', name: 'Long Stride', desc: 'Run 8% faster.' },
   focus: { slot: 'charm', name: 'Hunter\'s Focus', desc: 'Perfect hits heal you 2.' },
@@ -48,7 +48,7 @@ export const EFFECTS = {
 // One legendary per guardian (Monster Hunter style): themed loot with a reason to hunt it.
 export const LEGENDARY = {
   'Mother Gloop': { slot: 'boots', name: 'Gloopstride Boots', effect: 'gloop', desc: 'Rolling has no cooldown for 3 s after a perfect hit.' },
-  'Old Mossback': { slot: 'cloak', name: 'Mossback Mantle', effect: 'mossback', desc: 'The first two hits each wave are ignored.' },
+  'Old Mossback': { slot: 'cloak', name: 'Mossback Mantle', effect: 'mossback', desc: 'The first two hits each level are ignored.' },
   'Briar Widow': { slot: 'quiver', name: 'Widow\'s Quiver', effect: 'widow', desc: 'Perfect shots deal 50% more.' },
   Ironbark: { slot: 'hood', name: 'Ironbark Visor', effect: 'ironbark', desc: 'Shells, hoods and guards never stop your arrows.' },
   Razortusk: { slot: 'bow', name: 'Razortusk Bow', effect: 'razortusk', desc: 'Full draw shots count as perfect for knockback and pierce.' },

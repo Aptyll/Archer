@@ -22,7 +22,8 @@
     "sound": "vite build && node tools/sound.mjs",
     "samelook": "vite build && node tools/samelook.mjs",
     "rules": "vite build && node tools/rules.mjs",
-    "perks": "vite build && node tools/perks.mjs"
+    "perks": "vite build && node tools/perks.mjs",
+    "worlds": "vite build && node tools/worlds.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",

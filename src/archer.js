@@ -261,7 +261,22 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
     const chest = (baked.get(body) || []).find((m) => m.userData.plain) || torso;
     // Too thin or small to throw a readable shadow.
     for (const o of [...eyes, strA, strB]) o.castShadow = false;
-    R = { body, torso: chest, head, eyes, hips, legs, bow, bowModel, strA, strB, nocked, arms, armL, armR, cape };
+    // A hatchet in the string hand, shown only while chopping (the elder tree, src/elder.js).
+    // Added after the bake so it stays its own piece and can be hidden.
+    const axe = new THREE.Group();
+    const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 0.56, seg(6)), leather);
+    haft.position.y = 0.2;
+    const bitGeo = new THREE.CylinderGeometry(0.035, 0.16, 0.24, 4, 1);
+    bitGeo.rotateZ(Math.PI / 2);
+    bitGeo.scale(1, 1, 0.3);
+    const bit = new THREE.Mesh(bitGeo, mat('#c8d6e6'));
+    bit.position.set(0.13, 0.4, 0);
+    axe.add(haft, bit);
+    axe.position.y = ARM2;
+    axe.visible = false;
+    axe.traverse((o) => o.isMesh && (o.castShadow = true));
+    armR.fore.add(axe);
+    R = { body, torso: chest, head, eyes, hips, legs, bow, bowModel, strA, strB, nocked, arms, armL, armR, cape, axe };
   }
   build();
 
@@ -278,7 +293,15 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
   const st = {
     walk: 0, aim: 0, aimHold: 0, release: 0, draw: 0, hasArrow: false,
     hipYaw: 0, stride: 0, tuck: 0, land: 0, wasRolling: false, blink: 2, havePos: false, lean: 0,
-    slide: 0, lastSgn: 0,
+    slide: 0, lastSgn: 0, chop: 0,
+  };
+  const CHOP_UP = new THREE.Vector3(-0.3, 1.24, -0.12); // hatchet raised over the shoulder
+  const CHOP_HIT = new THREE.Vector3(-0.1, 0.74, 0.5); // buried in the trunk in front
+  const CHOP_BACK = new THREE.Vector3(-0.26, 0.86, 0.3);
+  const chopAt = new THREE.Vector3();
+  const sstep = (a, b, x) => {
+    const t = clamp01((x - a) / (b - a));
+    return t * t * (3 - 2 * t);
   };
 
   function setDraw(t, hasArrow) {
@@ -296,7 +319,8 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
     build();
   }
 
-  // a: { speed, vel, drawing, roll (-1 or 0..1), slide (bool), hurt (0..1), dead (seconds or -1), t, air? }
+  // a: { speed, vel, drawing, roll (-1 or 0..1), slide (bool), hurt (0..1), dead (seconds or -1), t, air?,
+  //      chop (-1, or 0..1 through one axe stroke: wind up, strike at 0.5, recover) }
   // Returns true on the frame a foot lands (the game plays a footstep).
   function animate(dt, a) {
     const { body, head, legs, bow, armL, armR } = R;
@@ -410,10 +434,18 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
     // Lean into the run, lean back into the draw, rock on release.
     const leanX = st.lean * (1 - k) - draw * 0.05 * k - st.release * 0.07;
     body.rotation.set(0, 0, 0);
-    const twist = AIM_TWIST * k + (moving ? Math.sin(ph) * 0.14 * stride * (1 - k) : 0);
+    // Chopping: wind up, strike, recover (the string hand swings the hatchet below).
+    const chopping = a.chop >= 0 && !rolling && !dead;
+    st.chop = smooth(st.chop, chopping ? 1 : 0, chopping ? 18 : 10, dt);
+    const ck = st.chop * (1 - k);
+    const cw = chopping ? sstep(0, 0.36, a.chop) : 0;
+    const cs = chopping ? sstep(0.38, 0.5, a.chop) : 0;
+    const cr = chopping ? sstep(0.62, 1, a.chop) : 0;
+    R.axe.visible = ck > 0.08;
+    const twist = AIM_TWIST * k + (moving ? Math.sin(ph) * 0.14 * stride * (1 - k) : 0) + ck * (-0.5 * cw * (1 - cs) + 0.45 * cs * (1 - cr));
     // Yaw first, then lean along the travel direction (aim space X axis).
     body.rotateOnWorldAxis(UP, twist);
-    tmpQ.setFromAxisAngle(tmp.set(1, 0, 0), leanX + (moving ? 0 : breathe * 0.008));
+    tmpQ.setFromAxisAngle(tmp.set(1, 0, 0), leanX + (moving ? 0 : breathe * 0.008) + ck * (-0.1 * cw * (1 - cs) + 0.26 * cs * (1 - cr)));
     body.quaternion.premultiply(tmpQ);
     R.torso.scale.y = 1 + breathe * 0.012;
     head.rotation.y = -twist * 0.94;
@@ -469,6 +501,11 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
     armR.target.x -= st.release * 0.1;
     armR.target.lerpVectors(tmp, armR.target, k);
     armR.pole.set(-0.25 - k * 0.45, -0.3 + k * 0.85, -1 + k * 0.55);
+    if (ck > 0) {
+      chopAt.copy(CHOP_BACK).lerp(CHOP_UP, cw * (1 - cr)).lerp(CHOP_HIT, cs * (1 - cr));
+      armR.target.lerp(chopAt.applyMatrix4(body.matrix), ck);
+      armR.pole.lerp(_p.set(-0.9, -0.2, -0.5), ck);
+    }
     for (const arm of [armL, armR]) {
       solveArm(arm.shoulder, arm.target, arm.pole, arm.elbowAt);
       aimBone(arm.upper, arm.shoulder, arm.elbowAt);
