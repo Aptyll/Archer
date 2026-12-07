@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeArrowMesh } from './archer.js';
+import { bounceNormal } from './layout.js';
 
 // ---------------------------------------------------------------------------
 // Particles: one instanced mesh, pooled.
@@ -249,6 +250,8 @@ export class Arrows {
         continue;
       }
       for (const c of colliders) {
+        // An arrow that banked off a log never meets that log again: its side is flat.
+        if (a.offLog && c.id === a.offLog) continue;
         const t = segCircle(p0, p1, c.x, c.z, c.r);
         if (t >= 0 && a.bounces > 0) {
           // Ricochet: reflect the horizontal velocity about the surface normal.
@@ -256,14 +259,14 @@ export class Arrows {
           a.bounced = true;
           ctx.onBounce?.(a);
           a.pos.addScaledVector(a.vel, -dt * (1 - t));
-          // Normal at the tip that touched the cover, not the arrow's center.
+          // Normal at the tip that touched the cover, not the arrow's center. Round
+          // cover bounces off its curve, a log's long side like a flat mirror.
           const tipP = tipOf(a, _p1);
-          const nx = tipP.x - c.x;
-          const nz = tipP.z - c.z;
-          const nl = Math.hypot(nx, nz) || 1;
-          const dot = (a.vel.x * nx + a.vel.z * nz) / nl;
-          a.vel.x -= (2 * dot * nx) / nl;
-          a.vel.z -= (2 * dot * nz) / nl;
+          const [nx, nz] = bounceNormal(c, tipP.x, tipP.z);
+          if (c.nx !== undefined) a.offLog = c.id;
+          const dot = a.vel.x * nx + a.vel.z * nz;
+          a.vel.x -= 2 * dot * nx;
+          a.vel.z -= 2 * dot * nz;
           a.vel.y = 0;
           a.traveled = Math.min(a.traveled, a.range * 0.4); // a bank shot gets some reach back
           a.hit.clear();
@@ -322,12 +325,58 @@ export function segCircle(p0, p1, cx, cz, r) {
 
 // ---------------------------------------------------------------------------
 // Floating HP bar that always faces the camera. Drawn on layer 1 (no outline).
+// Every health bar is cut into segments of a fixed amount of health (Noah,
+// 7 December: "make all healthbars segmented, try to keep it simple"), so the
+// number of segments says how much health something has and a hit visibly takes
+// segments away. The cuts sit at fixed health from the left; when the total is not
+// a whole number of segments the last one is shorter. HP_SEG holds the health per
+// segment for each kind of bar; the guardian bar at the top (guardians.js) and the
+// party frames (party.js) read the same numbers.
 // ---------------------------------------------------------------------------
+export const HP_SEG = {
+  hunter: 20, // the hunter and the party heroes (100 health is five segments, a hit costs half or one)
+  creature: 1, // slimes, boars, golems: one segment per point, a full draw takes three
+  guardian: 5, // named guardians, over their head and on the bar at the top
+  gap: 0.024, // width of a cut on the bars in the world, metres
+};
+
 const barBgGeo = new THREE.PlaneGeometry(1, 1);
 const barFillGeo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
+const cutMat = new THREE.MeshBasicMaterial({ color: '#0b0d12', transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
+const cutGeos = new Map();
+
+// One merged mesh of thin quads, one per cut, so a segmented bar costs one more
+// draw call whatever its segment count. `n` is the segment count and may be
+// fractional. Cuts that would crowd each other (closer than three gap widths) are
+// thinned to every second, third... so a very large pool still reads as segments.
+function cutGeometry(n, width, height, gap) {
+  const key = `${n.toFixed(3)}|${width.toFixed(3)}|${height}|${gap}`;
+  let geo = cutGeos.get(key);
+  if (geo) return geo;
+  const stride = Math.max(1, Math.ceil((gap * 3 * n) / width));
+  const pos = [];
+  const idx = [];
+  const y = height / 2;
+  for (let k = stride; k < n - 1e-6; k += stride) {
+    const x = -width / 2 + (width * k) / n;
+    if (x > width / 2 - gap) break;
+    const i = pos.length / 3;
+    pos.push(x - gap / 2, -y, 0, x + gap / 2, -y, 0, x + gap / 2, y, 0, x - gap / 2, y, 0);
+    idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+  geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.userData.cuts = pos.length / 12;
+  cutGeos.set(key, geo);
+  return geo;
+}
 
 export class HpBar {
-  constructor(parentScene, { width = 1, height = 0.1, color = '#7be36b', back = '#0b0d12', lagColor = '#f3e6d4', sub = null } = {}) {
+  // `max` is the health the full bar stands for (a number, or a function when it can
+  // change, as the hunter's does with tier and gear) and `seg` names the HP_SEG rule.
+  // Without `max` the bar is left whole.
+  constructor(parentScene, { width = 1, height = 0.1, color = '#7be36b', back = '#0b0d12', lagColor = '#f3e6d4', sub = null, max = null, seg = 'creature' } = {}) {
     this.group = new THREE.Group();
     this.group.renderOrder = 20;
     const mk = (geo, c, z) => {
@@ -357,6 +406,10 @@ export class HpBar {
       this.sub.position.set(-width / 2, -height / 2 - 0.06, 0.002);
       this.sub.scale.set(width, 0.035, 1);
     }
+    this.max = max;
+    this.seg = seg;
+    this.cuts = null;
+    this.cutKey = '';
     this.frac = 1;
     this.lagFrac = 1;
     this.layers = this.group.layers;
@@ -378,10 +431,33 @@ export class HpBar {
     this.lagFrac += (this.frac - this.lagFrac) * Math.min(1, dt * (this.lagFrac > this.frac ? 4 : 30));
     this.fill.scale.x = Math.max(0.0001, this.w * this.frac);
     this.lag.scale.x = Math.max(0.0001, this.w * this.lagFrac);
+    if (this.max != null) this.cut();
+  }
+
+  // Lay the cuts for the current total. Cheap to call every frame: it only rebuilds
+  // when the total, the rule or the gap changed.
+  cut() {
+    const total = typeof this.max === 'function' ? this.max() : this.max;
+    const per = HP_SEG[this.seg] || 1;
+    const key = `${total}|${per}|${HP_SEG.gap}`;
+    if (key === this.cutKey) return;
+    this.cutKey = key;
+    const n = total > 0 && per > 0 ? total / per : 1;
+    const geo = cutGeometry(n, this.w, this.h, HP_SEG.gap);
+    if (!this.cuts) {
+      this.cuts = new THREE.Mesh(geo, cutMat);
+      this.cuts.position.z = 0.003;
+      this.cuts.renderOrder = 20;
+      this.cuts.layers.set(1);
+      this.group.add(this.cuts);
+    } else this.cuts.geometry = geo;
+    this.cuts.visible = geo.userData.cuts > 0;
+    this.segments = geo.userData.cuts + 1;
   }
 
   dispose(scene) {
     scene.remove(this.group);
-    this.group.traverse((o) => o.material && o.material.dispose());
+    // The cut mesh shares its material and cached geometry with every other bar.
+    this.group.traverse((o) => o !== this.cuts && o.material && o.material.dispose());
   }
 }

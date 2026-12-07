@@ -5,11 +5,12 @@ import { hash3 } from './rng.js';
 import { createFoliage } from './foliage/index.js';
 import { applyCutaway } from './foliage/cutaway.js';
 import { rockGeometry } from './foliage/rocks.js';
+import { QUALITY } from './quality.js';
+import { coverPieces, LAYOUTS, COVER, GLADE_R, PLAY_R, CENTER_R } from './layout.js';
 import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCrown } from './trees.js';
 
-export const GLADE_R = 17;
-export const PLAY_R = GLADE_R - 1.4;
-export const CENTER_R = 2.4;
+// The arena's size lives with the layout (src/layout.js), which tools can read without a browser.
+export { GLADE_R, PLAY_R, CENTER_R };
 
 // Displace vertices by a position hash so shared seam vertices move together.
 function jitter(geo, amt, { minY = -Infinity, yScale = 1 } = {}) {
@@ -170,7 +171,9 @@ export function buildWorld(scene, S, M, rng) {
   // ---- Forest ring (static, baked) -------------------------------------------
   const forest = new THREE.Group();
   const ring = createTreeRing(S);
-  tryPlace(GLADE_R + 1.2, GLADE_R + 14, 2.0, 90, (x, z, a, r) => {
+  // As many trees as keep the ring as dense as it was around the first, 17 m glade (90 trees).
+  const ringCount = Math.round(90 * ((GLADE_R + 14) ** 2 - (GLADE_R + 1.2) ** 2) / (31 ** 2 - 18.2 ** 2));
+  tryPlace(GLADE_R + 1.2, GLADE_R + 14, 2.0, ringCount, (x, z, a, r) => {
     const kind = S.treeKinds[Math.floor(rng() * S.treeKinds.length)];
     const sc = 1.15 + rng() * 0.6 + (r - GLADE_R) * 0.03;
     const species = speciesFor(kind, x, z);
@@ -198,25 +201,8 @@ export function buildWorld(scene, S, M, rng) {
   bakeStatic(forest, root);
 
   // ---- Cover pieces in the glade (colliders) ---------------------------------
-  // A few big trees, stumps and mossy rocks to kite around.
-  const canopies = [];
-  tryPlace(6.5, 12, 4.2, 3, (x, z) => {
-    const kind = S.treeKinds[Math.floor(rng() * S.treeKinds.length)];
-    const sc = 1.25 + rng() * 0.2;
-    const { g, crown } = makeCoverTree(S, speciesFor(kind, x, z, false), sc, x, z);
-    g.position.set(x, 0, z);
-    g.rotation.y = rng() * Math.PI * 2;
-    root.add(g);
-    colliders.push({ x, z, r: 0.42 * sc + 0.1, h: 5 });
-    canopies.push(g); // whole tree: tall trunks cut away too
-    props.push({ x, z, r: 0.42 * sc + 0.1, kind: 'tree', tree: kind, scale: sc });
-    mushCluster(x + 0.9, z + 0.4, 2);
-    const ph = rng() * 10;
-    animated.push((t) => swayCrown(crown, x, z, ph, t));
-  });
-
-  tryPlace(5, 13, 3.6, 3, (x, z) => {
-    const s = 0.55 + rng() * 0.25;
+  // Placed by hand: src/layout.js says where each piece stands and what it is for.
+  const makeStump = (s) => {
     const g = new THREE.Group();
     const stump = new THREE.Mesh(jitter(new THREE.CylinderGeometry(s, s * 1.2, s * 1.1, seg(12)), S.jitter * 0.4, { minY: s * 0.5 }), [M(P.stump), M(P.stumpTop), M(P.stump)]);
     stump.position.y = s * 0.55;
@@ -234,28 +220,58 @@ export function buildWorld(scene, S, M, rng) {
       root2.rotation.order = 'YZX';
       g.add(root2);
     }
-    shadowAll(g);
-    g.position.set(x, 0, z);
-    staticProps.add(g);
-    colliders.push({ x, z, r: s * 1.15, h: s * 1.2 });
-    props.push({ x, z, r: s * 1.15, kind: 'stump' });
-    mushCluster(x - s * 1.2, z + s * 0.6, 3);
-  });
-
-  // Mossy boulders (vertex-colored, merged into one mesh). Same random calls and
-  // colliders as before, so the layout is unchanged.
+    return shadowAll(g);
+  };
+  // A fallen trunk lying along its axis: bark, two cut ends, and a broken branch stub.
+  const makeLog = (len, c) => {
+    const g = new THREE.Group();
+    const r = c.r;
+    const bark = new THREE.Mesh(jitter(new THREE.CylinderGeometry(r * 0.92, r, len, seg(12), 4), S.jitter * 0.35), [M(P.stump), M(P.stumpTop), M(P.stumpTop)]);
+    bark.rotation.z = Math.PI / 2;
+    bark.position.y = r * 0.9;
+    const stub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.22, r * 0.3, r * 1.3, seg(6)), [M(P.stump), M(P.stumpTop), M(P.stump)]);
+    stub.position.set(len * 0.18, r * 1.75, -r * 0.2);
+    stub.rotation.set(-0.5, 0, 0.3);
+    g.add(bark, stub);
+    // The mesh lies along local x; turn it onto the log's axis.
+    g.rotation.y = Math.atan2(-c.az, c.ax);
+    return shadowAll(g);
+  };
+  const canopies = [];
+  // Mossy boulders are vertex colored and merged into one mesh.
   const rockParts = [];
-  tryPlace(5, 13.5, 3.2, 3, (x, z) => {
-    const s = 0.6 + rng() * 0.4;
-    rng();
-    const rotY = rng() * 6;
-    rng();
-    const g = rockGeometry(s, rotY, x * 1.37 + z * 0.71);
-    g.translate(x, 0, z);
-    rockParts.push(g);
-    colliders.push({ x, z, r: s * 1.15, h: s * 1.3 });
-    props.push({ x, z, r: s * 1.15, kind: 'rock' });
-  });
+  // ?layout=ring or ?layout=giant previews another candidate layout.
+  const layoutName = new URLSearchParams(location.search).get('layout');
+  for (const c of coverPieces(LAYOUTS[layoutName]?.cover || COVER)) {
+    const { x, z, r, h, kind, size } = c;
+    if (kind === 'tree') {
+      const { g, crown } = makeCoverTree(S, c.species, size, x, z);
+      g.position.set(x, 0, z);
+      g.rotation.y = c.rot ?? 0;
+      root.add(g);
+      canopies.push(g); // whole tree: tall trunks cut away too
+      const ph = rng() * 10;
+      animated.push((t) => swayCrown(crown, x, z, ph, t));
+    } else if (kind === 'stump') {
+      const g = makeStump(size);
+      g.position.set(x, 0, z);
+      staticProps.add(g);
+    } else if (kind === 'log') {
+      const g = makeLog(size, c.circles[0]);
+      g.position.set(x, 0, z);
+      staticProps.add(g);
+    } else {
+      const g = rockGeometry(size, c.rot ?? 0, x * 1.37 + z * 0.71);
+      g.translate(x, 0, z);
+      rockParts.push(g);
+    }
+    // One circle for a round piece, a row of them for a log. `sight` marks the tall
+    // pieces that block the archer's view (fog of war).
+    colliders.push(...c.circles);
+    // Foliage grows around props: for a log, around its ends and its middle.
+    const n = c.circles.length;
+    for (const i of n > 1 ? [0, n >> 1, n - 1] : [0]) props.push({ x: c.circles[i].x, z: c.circles[i].z, r: c.circles[i].r, kind, tree: c.species, scale: size });
+  }
   if (rockParts.length) {
     const rockMat = S.material('#ffffff');
     rockMat.vertexColors = true;
@@ -291,7 +307,7 @@ export function buildWorld(scene, S, M, rng) {
   ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
   ffGeo.setAttribute('color', new THREE.BufferAttribute(ffCol, 3));
   const ffMat = new THREE.PointsMaterial({
-    size: 22 * Math.min(window.devicePixelRatio || 1, 2),
+    size: 22 * QUALITY.dpr(innerWidth, innerHeight), // in render pixels: 2x on desktop, as before
     sizeAttenuation: false,
     map: glowTexture(),
     vertexColors: true,

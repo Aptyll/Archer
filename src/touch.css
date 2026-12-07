@@ -1,0 +1,126 @@
+/* Touch controls and the phone layout (src/touch.js). Everything here hangs off
+   body.touch (a finger is the device in use) or body.mobile (a phone or tablet), so
+   desktop is not affected. Theme tokens come from style.css. */
+
+#app canvas { touch-action: none; }
+
+#touch {
+  position: fixed; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none;
+  --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+  font-family: var(--font); color: var(--text);
+  transition: opacity 0.2s;
+}
+body:not(.touch) #touch { display: none; }
+/* A menu, the title or the end card is up: the play controls step aside. */
+#touch.idle > :not(.t-rotate) { opacity: 0; pointer-events: none; }
+body.shot #touch { display: none; }
+
+/* ---- Sticks: a faint ring where the thumb rests, lit and moved under the thumb ---- */
+.t-stick {
+  position: absolute; width: 108px; height: 108px; margin: -54px 0 0 -54px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 26, 20, 0.1) 40%, rgba(20, 26, 20, 0.4));
+  border: 1.5px solid rgba(216, 180, 106, 0.45);
+  opacity: 0.55; transition: opacity 0.15s;
+}
+.t-stick i {
+  position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%;
+  background: rgba(241, 234, 217, 0.22); border: 1.5px solid rgba(241, 234, 217, 0.7);
+}
+.t-stick.on { opacity: 1; }
+.t-move { left: calc(var(--safe-l) + 112px); top: calc(100% - var(--safe-b) - 98px); }
+.t-aim { left: calc(100% - var(--safe-r) - 236px); top: calc(100% - var(--safe-b) - 150px); border-color: rgba(191, 248, 255, 0.4); border-style: dashed; }
+.t-aim i { background: rgba(191, 248, 255, 0.16); border-color: rgba(191, 248, 255, 0.8); }
+/* Thumb back at the start after a drag: lifting now lets the draw go. */
+.t-aim.cancel { border-color: rgba(241, 234, 217, 0.35); }
+.t-aim.cancel i { background: rgba(0, 0, 0, 0.35); border-color: rgba(241, 234, 217, 0.5); border-style: dashed; }
+
+/* ---- Buttons ---- */
+.t-btn {
+  all: unset; box-sizing: border-box; position: absolute; pointer-events: auto; touch-action: none;
+  display: grid; place-items: center; align-content: center; border-radius: 50%;
+  background: rgba(20, 26, 20, 0.6); border: 1.5px solid rgba(216, 180, 106, 0.7);
+  box-shadow: inset 0 0 0 4px rgba(20, 26, 20, 0.35), inset 0 0 0 5px rgba(241, 234, 217, 0.1);
+  color: var(--text); -webkit-tap-highlight-color: transparent;
+  transition: transform 0.06s, background 0.1s, opacity 0.15s;
+}
+.t-btn svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.t-btn small { font-size: 9px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-top: -2px; }
+.t-btn.down { transform: scale(0.93); background: rgba(216, 180, 106, 0.3); }
+.t-btn.hide { display: none; }
+.t-roll { width: 86px; height: 86px; right: calc(var(--safe-r) + 26px); bottom: calc(var(--safe-b) + 34px); }
+.t-roll.wait { opacity: 0.45; }
+.t-slide { width: 64px; height: 64px; right: calc(var(--safe-r) + 122px); bottom: calc(var(--safe-b) + 12px); }
+.t-top { position: absolute; top: calc(var(--safe-t) + 12px); display: flex; gap: 10px; }
+.t-top.hide { display: none; }
+.t-top .t-btn { position: static; }
+.t-left { left: calc(var(--safe-l) + 14px); }
+.t-orders { right: calc(var(--safe-r) + 16px); gap: 12px; }
+.t-small { width: 40px; height: 40px; }
+.t-small svg { width: 22px; height: 22px; }
+.t-roll svg { width: 34px; height: 34px; }
+.t-small b { font: 700 15px/1 var(--font); }
+.t-orders .t-btn { position: relative; }
+.t-orders small { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 3px; font-size: 8px; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+
+/* ---- A phone held upright ---- */
+.t-rotate { display: none; position: fixed; inset: 0; z-index: 100; place-items: center; text-align: center; background: #0e1610; pointer-events: auto; }
+.t-rotate b { display: block; font: 700 20px/1.3 var(--display); color: var(--gold-hi); letter-spacing: 0.03em; }
+.t-rotate span { display: block; margin-top: 8px; font-size: 14px; color: var(--muted); }
+@media (orientation: portrait) and (max-width: 600px) {
+  body.mobile .t-rotate { display: grid; }
+}
+
+/* ---- The rest of the screen on touch ---- */
+body.touch { touch-action: none; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+/* No cursor on a touch screen: the draw ring shows only while the bow is drawn. */
+body.touch #reticle:not(.drawing) { opacity: 0; }
+/* Prompts that name a key: hide the key, or make the prompt itself the button. */
+body.touch button kbd, body.touch .party-orders, body.touch #pause .binds:not(.t-binds) { display: none; }
+body:not(.touch) .t-binds { display: none; }
+.t-binds td:last-child { color: var(--muted); font-weight: 500; }
+body.touch #warmup .skip { pointer-events: auto; margin-top: 8px; padding: 7px 12px; border: 1px solid var(--edge-hi); border-radius: 6px; color: var(--text); font-size: 12px; text-align: center; }
+body.touch #warmup .skip kbd { display: none; }
+body.touch .tier .keys kbd { pointer-events: auto; font-size: 0; min-width: 34px; height: 30px; padding: 0; margin-left: 8px; display: inline-grid; place-items: center; }
+body.touch .tier .keys kbd::after { font-size: 16px; content: '\203A'; }
+body.touch .tier .keys kbd:first-child::after { content: '\2039'; }
+body.touch #pause .menu, body.touch #gameover .card, body.touch .gear-modal { touch-action: pan-y; }
+
+/* ---- Small screens: menus and cards fit a phone held sideways ---- */
+body.mobile { --mz: 1; }
+body.mobile #pause .menu, body.mobile #gameover .card { zoom: var(--mz); max-height: calc((100vh - 16px) / var(--mz)); overflow-y: auto; }
+body.mobile .gear-modal { zoom: var(--mz); max-height: calc((100vh - 24px) / var(--mz)); }
+@media (max-height: 560px) { body.mobile { --mz: 0.78; } }
+@media (max-height: 440px) { body.mobile { --mz: 0.7; } }
+@media (max-height: 370px) { body.mobile { --mz: 0.62; } }
+@media (max-height: 560px) {
+  /* The wave banner and the trial track sit higher, clear of the hunter. */
+  body.mobile #banner { zoom: 0.8; top: 17%; }
+  body.mobile .hud-run { zoom: 0.8; top: calc(17% + 78px); }
+  body.mobile #warmup { zoom: 0.85; }
+}
+/* The warm-up card sits at the top, between the corner buttons, not between the thumbs. */
+body.touch #warmup { top: calc(env(safe-area-inset-top, 0px) + 10px); bottom: auto; min-width: 0; width: min(420px, calc(100vw - 350px)); }
+body.touch #warmup .step { font-size: 17px; }
+/* The party frames sit under the pause button instead of where the left thumb rests. */
+body.touch .party-frames { left: calc(env(safe-area-inset-left, 0px) + 14px); top: calc(env(safe-area-inset-top, 0px) + 62px); bottom: auto; width: 150px; gap: 4px; }
+body.touch .party-frames .pf { padding: 4px 6px 5px; }
+body.touch .party-frames .pf-top { font-size: 11px; }
+body.touch .party-frames .pf-top i { display: none; }
+/* Menus, cards and the title have the screen to themselves. */
+body.touch.t-idle .party-frames, body.touch.t-idle .party-chat, body.touch.t-idle .party-tags { display: none; }
+body.touch .party-chat { left: 50%; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 58px); transform: translateX(-50%); width: 280px; font-size: 12px; text-align: center; }
+
+/* ---- Wardrobe on touch: no key hints, lists scroll under a finger, and on a phone
+   held sideways the two panels shrink so the ranger keeps the middle ---- */
+body.touch .wd-hint, body.touch #wardrobe kbd { display: none; }
+body.touch #wd-cats, body.touch .wd-grid { touch-action: pan-y; }
+@media (max-height: 560px) {
+  body.mobile .wd-panel { zoom: var(--mz); top: 8px; bottom: 8px; }
+  body.mobile .wd-left { left: 8px; }
+  body.mobile .wd-right { right: 8px; }
+  body.mobile .wd-detail { min-height: 0; }
+  body.mobile .wd-stage { left: calc(292px * var(--mz) + 12px); right: calc(348px * var(--mz) + 12px); bottom: 10px; flex-direction: row; justify-content: center; align-items: center; gap: 8px; }
+  body.mobile #wardrobe #wd-arena { position: static; height: 36px; white-space: nowrap; }
+  body.mobile #wardrobe .wd-poses button { min-width: 58px; }
+}

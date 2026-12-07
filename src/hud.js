@@ -2,14 +2,17 @@ import * as THREE from 'three';
 import { store } from './store.js';
 import { WAVES } from './trial.js';
 import { TrialTrack } from './trialtrack.js';
+import { input } from './input.js';
 import { EdgeArrows } from './edge-arrows.js';
+import { HP_SEG } from './fx.js';
 
 // Desktop HUD, laid out for mouse and keyboard. Noah's rule (6 December): during play
 // the only thing at the top of the screen is a guardian's name and health, and there
 // is no bar at the bottom. Everything else lives where the eyes already are:
 //   on the hunter : health and roll recovery (the bar over the model, drawn in fx.js)
 //   at the cursor : the draw ring (a plain ring and dot; an arc fills with the draw
-//                   and flashes for the perfect release). There is no aim line.
+//                   and flashes for the perfect release). There is no aim line
+//                   and no bounce preview: nothing is drawn on the ground.
 //   top center    : a guardian's name and health, only while one lives
 //   with a banner : the trial track (a bead per wave) shows under the wave banner
 //                   between waves and for the first moments of a wave, then leaves
@@ -20,6 +23,21 @@ import { EdgeArrows } from './edge-arrows.js';
 
 // Seconds the trial track stays on screen after a wave begins.
 const TRACK_STAY = 2.4;
+
+// Size of the damage numbers and other popups, as a multiple of the base size in
+// style.css (#floaters). Tuned in the panel together with the health bar segments.
+export const POPUP = { size: 1 };
+const applyPopup = () => document.documentElement.style.setProperty('--pop', POPUP.size);
+
+export function hudGui(gui) {
+  const f = gui.addFolder('Health bars and popups');
+  f.add(HP_SEG, 'hunter', 5, 50, 5).name('Hunter, party: health per segment');
+  f.add(HP_SEG, 'creature', 1, 5, 1).name('Creature: health per segment');
+  f.add(HP_SEG, 'guardian', 1, 20, 1).name('Guardian: health per segment');
+  f.add(HP_SEG, 'gap', 0.01, 0.06, 0.002).name('Gap width (m)');
+  f.add(POPUP, 'size', 0.6, 2, 0.05).name('Popup size').onChange(applyPopup);
+  return f;
+}
 
 export const fmtTime = (s) => {
   const m = Math.floor(s / 60);
@@ -109,11 +127,8 @@ export class Hud {
     this.v = new THREE.Vector3();
     this.fpsAcc = 0;
     this.fpsN = 0;
-    this.mouse = { x: innerWidth / 2, y: innerHeight / 2 };
-    addEventListener('pointermove', (e) => {
-      this.mouse.x = e.clientX;
-      this.mouse.y = e.clientY;
-    });
+    // The ring sits at the aim: the mouse, or the aim point of a stick or a thumb.
+    this.mouse = input.cursor;
   }
 
   banner(html, time = 1.9) {
@@ -124,6 +139,7 @@ export class Hud {
 
   setPaused(p) {
     this.el.pause.classList.toggle('hidden', !p);
+    document.body.classList.toggle('paused', !!p); // party tags and bubbles hide under the pause menu
   }
 
   // A new tier: the track gets one bead per wave. The tier's name is not shown during
@@ -141,6 +157,7 @@ export class Hud {
 
   // Back to a fresh run without rebuilding the HUD.
   reset() {
+    this.setPaused(false); // a restart from the pause menu leaves no pause state behind
     for (const f of this.floaters) f.d.remove();
     this.floaters.length = 0;
     this.bannerT = 0;

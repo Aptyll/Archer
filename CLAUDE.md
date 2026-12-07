@@ -15,6 +15,10 @@ npm run perf     # draw calls and triangles per frame (not frame rate)
 npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
 npm run trial    # the whole trial from wave one to the win card (structure, not difficulty)
 npm run launch   # a fresh visit with no test hook reaches wave 1 (title, warm-up, first wave)
+npm run touch    # touch controls on an emulated phone: sticks, draw and release, buttons, pinch
+npm run gamepad  # a simulated controller plays through every controller rule
+npm run layout   # checks the hand-placed cover against its rules, scores it, draws it top-down
+npm run coop     # two hunters on one device: join, own input, down and pick-up, shared camera, whole run
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -55,6 +59,30 @@ warm-up), so anything that is skipped under `?test` is covered here and nowhere 
 If you change how a run begins, keep Enter working as "begin" and "skip", or update
 `tools/launch.mjs` in the same change. It runs on every pull request and gates the deploy.
 
+`npm run touch` plays the touch controls on an emulated phone with real multi-touch
+events: the move stick, hold and drag to draw and fire, the cancel, Roll, Slide, pinch
+zoom, and that a desktop visit gets no touch controls or phone settings. It runs on
+every pull request. It cannot judge feel or frame rate on a real phone.
+`QUERY=quality=mobile node tools/perf.mjs` reports render cost under the phone preset.
+
+`npm run gamepad` puts a fake standard gamepad behind `navigator.getGamepads` and drives
+the real game with it: analog run, stick aim (screen direction, camera pitch taken
+out), triggers with hair release, roll and slide edges, aim assist (partial pull, never
+backward, nothing for hidden creatures or the mouse), hand-over to and from the mouse,
+rumble, zoom, pause, the button highlight in menus, unplugging, the end card, the title
+and the key hints. It runs on every pull request. It checks rules, not how a thumbstick
+feels: nobody in the cloud can hold a controller. When you change input, the pad
+layout or a menu's keys on purpose, update `tools/gamepad.mjs` in the same change.
+
+`npm run coop` checks the second hunter (local co-op, `src/coop.js`): it joins in its own
+input slot, moves, draws and rolls only from its own device, creatures hunt it, a fallen
+hunter is picked up by the other, the run ends when both are down, the one camera keeps
+both on screen, the fog of war sees for both, a second hunter takes one bot's place, two
+hunters can play the whole trial, and leaving puts the solo game back. Player 2 is driven
+through a virtual input source, and then through two fake gamepads behind the real
+Gamepad API (one controller with keyboard and mouse, and two controllers), so it needs
+no controller. It runs on every pull request and gates the deploy.
+
 ## Landing work
 
 - Run `npm run smoke` before you push. A red check on `main` blocks the deploy.
@@ -63,6 +91,13 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 - `src/main.js` is the shared hot file (loop, input, player, waves, damage, camera).
   Keep edits there as small as you can. A new system goes in its own module and is
   wired in with a few lines.
+- There can be two hunters (local co-op). In `src/main.js` nothing about "the player" is
+  a module variable any more: state, rig, aim and input buffers hang off a hunter in
+  `hunters`, and `updateHunter` is one body that runs for each. Inside it, `player`,
+  `archer`, `aimDir` and helpers such as `rolling()` already mean the hunter being
+  updated, so write there as before. Outside it, a function that acts on a hunter takes
+  one (`damagePlayer(amount, from, by, hunter)`, `fireArrow(hunter)`); with none given it
+  means the first. Anything that hits "the player" in an area loops over `hunters`.
 - Never skip or weaken the smoke check to get green. Fix the game.
 - Before you start building, fetch `main` and read its log. It changes several times
   an hour, and an hour-old picture of it is wrong.
@@ -76,6 +111,11 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
   line. The checks above are what let many things land without breaking the live game.
 - Art style is toon with ink outlines. Competitive desktop game: precise mouse and
   keyboard, tight timings, dense but clean HUD. Not mobile-style.
+- Phones and tablets are a second input and quality path (`src/touch.js`,
+  `src/quality.js`), never a redesign: desktop stays the primary experience and nothing
+  done for touch may change what a desktop visit sees, draws or how it controls.
+- Devices report through `src/input.js` (touch, gamepads, a second player). Do not add
+  key or pointer handling for a new device to `src/main.js`; register a source.
 - Orange-red is reserved for danger (enemy shots, telegraphs, enemy eyes and cores).
   Player effects are cool white, cyan and white-gold. Foliage stays in muted cool greens.
 - Fog of war (Noah, 6 December): only ground the hunter can see is shown, and tall
@@ -90,28 +130,36 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 
 | File | What it holds |
 | --- | --- |
-| `src/main.js` | Game loop, input, player, bow draw, waves, damage, camera, test hooks |
+| `src/main.js` | Game loop, input, hunters (the player, and a second one in co-op), bow draw, waves, damage, camera, test hooks |
+| `src/coop.js`, `src/coop.css` | Local co-op: a second hunter on a second controller (its View button sends `join`, the same button leaves), player 2's look and draw ring, a ring under each hunter, the mark over a downed hunter, and the one shared camera (looks between the hunters, widens until both fit, then a leash). Values in `COOP` (panel: Two hunters). `?coop=1` starts with the second hunter in |
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
 | `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
 | `src/vision.js` | Fog of war: what the hunter can see (a radius, minus sight shadows behind cover with `sight: true` or `h > 0.9`), which creatures, bars and shots are drawn, and the sight mask that post.js dims hidden ground with. Values in `FOG` (panel: Fog of war). `vision.fade = 0` lifts it for a title shot or cutscene |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
+| `src/layout.js` | The arena's size (`GLADE_R`, `PLAY_R`; never hard-code them) and the hand-placed cover table: where each tree, stump, boulder and fallen log stands and what it is for. Data only. Run `npm run layout` after editing it |
 | `src/archer.js` | Ranger model and animation |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
 | `src/creature-parts.js` | Looks only for every creature (slimes, golem, spitter, boar, beetle, guardians): merged, vertex painted meshes and their materials, all in the simple round style Noah chose. View them at `/tools/creatures.html` under `npm run dev` |
 | `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
-| `src/combat.js` | Decided core combat rules: nock beat, guard and opening (chip values, open ring), creatures lead their aim, slime lunge, pack spawns, bodies fly, bounce preview |
+| `src/combat.js` | Decided core combat rules: nock beat, guard and opening (chip values, open ring), creatures lead their aim, slime lunge, where creatures appear (`spawnSpot`: out of sight, 14 to 17 m from the archer) and pack spawns, bodies fly |
 | `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
+| `src/camzoom.js` | Mouse wheel zoom (and pinch zoom through `zoomBy`): scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
+| `src/input.js` | The one device layer: sources with player slots, a merged read per frame (move and aim as ground vectors, held draw and slide), edge presses (`roll`, `slide`, `pause`, `confirm`, `cancelDraw`, `order1` to `order3`, `tierPrev`, `tierNext`), `input.cursor` for the draw ring, a feedback bus for rumble. Keyboard and mouse stay in main.js and are folded in by `readInput` |
+| `src/touch.js`, `src/touch.css` | Touch controls (twin stick): left side moves, hold and drag on the right draws and aims, lift fires, thumb back to the start cancels; Roll, Slide, orders, pause and full screen buttons; two fingers on one side pinch to zoom; the phone layout of menus, cards, the party frames and the wardrobe. Values in `TOUCH` (panel: Touch controls). `MOBILE` is true on phones and tablets |
+| `src/quality.js` | Render quality presets: `high` (desktop, unchanged) and `mobile` (lower resolution with a pixel budget, resolution that follows the frame rate, 2048 shadow map with 6 taps, no bloom, low foliage on a first visit) |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
+| `src/gamepad.js` | Controllers (Gamepad API, standard mapping): one source of `src/input.js` per physical pad. Left stick moves, right stick aims, RT or RB draws, LB or A rolls, LT or B slides, Start pauses, d-pad up and down zoom, R3 and d-pad left and right give party orders. Light aim assist for the stick only (`assistPull`), rumble, and in menus a button sends the key that screen already listens for (`MENU`). Values in `PAD` (panel: Controller) |
+| `src/padui.js` | What a controller changes on screen: `<kbd>` key hints show the pad's buttons while a pad is in use (`RULES` maps a key to a button), and screens made of buttons get a highlight the d-pad moves and A presses |
 | `src/wind.js` | The one wind field (direction, gusts, travelling fronts) for grass, trees and clouds: `windAt` in GLSL and in JavaScript |
-| `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars |
-| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map. Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
+| `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars. Every health bar is cut into segments of a fixed amount of health (Noah, 7 December): `HP_SEG` holds the health per segment (hunter and party 20, creatures 1, guardians 5) and the guardian bar and party frames read it too. Pass `max` and `seg` to `HpBar` for a new bar |
+| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map, no aim line and no bounce preview (Noah, 7 December: arrows still ricochet, the path is not drawn). Damage numbers and other popups are sized in em from one base on `#floaters` (`POPUP.size` in the panel). Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
 | `src/trialtrack.js` | The trial track: a bead per wave, diamonds for guardians, the current wave as a ring with one segment per creature, a sweep for the rest between waves. It shows under the wave banner between waves and as a wave begins, then leaves |
 | `src/edge-arrows.js` | Arrows on the screen edge that point at creatures in sight but out of view. They respect the fog of war; `EDGE` holds the switches (tuning panel, Edge arrows) |
 | `src/guardians.js` | Named guardians and the guardian bar |
-| `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. Off under `?test=1` unless `?party=1`; `?party=0` turns it off |
+| `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. It treats hunters (humans) and bots alike as actors: a second hunter takes one bot's place, and its rules run for two hunters even with no bots. Bots are off under `?test=1` unless `?party=1`; `?party=0` turns them off |
 | `src/gear.js`, `src/gearui.js` | Gear: six slots, item level, rarity, effects, guardian chests, final chest, gear screen (I), saved as `archer-gear`. Off under `?test=1` unless `?gear=1` |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
@@ -120,7 +168,11 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
+| `tools/layout.mjs` | Checks the layout rules, scores the cover for the plays it offers and draws it top-down (no browser needed for the numbers) |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
+| `tools/touch.mjs` | Touch check: real multi-touch on an emulated phone; `--shot file.png` saves a picture |
+| `tools/gamepad.mjs` | Controller check: a simulated pad through the real Gamepad API path |
+| `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, and the whole trial with two hunters |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
@@ -128,8 +180,10 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
 `?hud=0` hides the HUD, `?fog=0` turns the fog of war off and `?sight=N` sets its radius
 in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills),
+`?touch=1` forces the touch controls and phone settings on and `?touch=0` off,
+`?quality=mobile` or `?quality=high` forces a render preset,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
-still. There is one art style (toon); the old `?style` switch is gone.
+still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it). There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 

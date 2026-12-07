@@ -159,15 +159,25 @@ kbd {
 #banner small::before, #banner small::after { content: ''; width: 46px; height: 1px; background: linear-gradient(90deg, transparent, var(--gold)); }
 #banner small::after { transform: scaleX(-1); }
 
-/* ---- Floaters ---- */
-#floaters { position: absolute; inset: 0; overflow: hidden; }
-.floater { position: absolute; left: 0; top: 0; font-weight: 700; font-size: 17px; color: #fff; white-space: nowrap; text-shadow: 0 1px 0 #000, 0 0 3px #000; }
-.floater.crit { color: var(--player); font-size: 22px; }
-.floater.hurt { color: var(--danger); font-size: 19px; }
-.floater.heal { color: #b6ec8f; font-size: 14px; }
-.floater.perfect { color: var(--perfect); font-size: 26px; }
-.floater.weak { color: #ffd36b; font-size: 24px; }
-.floater.block { color: #c2c0b4; font-size: 14px; }
+/* ---- Floaters ----
+   Damage numbers and the other popups over the glade. One base size on #floaters
+   that grows with the screen height (about 25 px at 1080p; Noah, 7 December: make
+   the popups bigger), and every kind is a multiple of it, so charged, weak point
+   and perfect hits stay proportionally larger. --pop is the "Popup size" slider in
+   the tuning panel. */
+#floaters { position: absolute; inset: 0; overflow: hidden; font-size: calc(var(--pop, 1) * max(22px, 2.3vh)); }
+.floater { position: absolute; left: 0; top: 0; font-weight: 700; font-size: 1em; line-height: 1; color: #fff; white-space: nowrap; text-shadow: 0 0.07em 0 #000, 0 0 0.16em #000, 0 0 0.16em #000; }
+.floater.crit { color: var(--player); font-size: 1.3em; }
+.floater.hurt { color: var(--danger); font-size: 1.12em; }
+.floater.heal { color: #b6ec8f; font-size: 0.82em; }
+.floater.perfect { color: var(--perfect); font-size: 1.53em; }
+.floater.weak { color: #ffd36b; font-size: 1.41em; }
+.floater.block { color: #c2c0b4; font-size: 0.82em; }
+
+/* ---- Segment cuts on a screen health bar ----
+   A layer of thin ink cuts over the fill, one every --seg of the bar's width (set
+   from HP_SEG in fx.js: a fixed amount of health per segment). */
+.hp-ticks { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, var(--ink) 0 1px, transparent 1px calc(var(--seg, 100%) - 1px), var(--ink) calc(var(--seg, 100%) - 1px) var(--seg, 100%)); }
 
 .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 58%, rgba(255, 70, 20, 0.45)); opacity: 0; transition: opacity 0.2s; }
 
@@ -215,6 +225,32 @@ kbd {
 #restart { width: 100%; display: flex; justify-content: space-between; align-items: center; }
 #gameover.won .eyebrow { color: var(--player); }
 #gameover.won .card { border-color: rgba(191, 248, 255, 0.5); box-shadow: 0 0 40px rgba(191, 248, 255, 0.12), 0 10px 40px rgba(0, 0, 0, 0.5); }
+
+/* ---- What the run earned (end card) ---- */
+.rewards { margin: 0 0 12px; padding: 10px 12px 9px; border: 1px solid var(--edge-hi); border-radius: 6px; background: rgba(216, 180, 106, 0.06); }
+.rewards:empty { display: none; }
+.rewards > .lbl { color: var(--gold); }
+.rewards .pieces { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 2px; }
+.rewards .piece { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px 4px 6px; border: 1px solid var(--edge); border-radius: 4px; background: rgba(241, 234, 217, 0.05); font-size: 13px; }
+.rewards .piece i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(241, 234, 217, 0.35); }
+.rewards .piece i.shape { border-radius: 2px; transform: rotate(45deg); background: var(--gold); border-color: var(--gold-hi); }
+.rewards .piece b { font-weight: 700; color: var(--text); }
+.rewards .piece em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--muted); }
+.rewards .piece.more { padding-left: 9px; color: var(--muted); font-weight: 600; }
+.rewards .next { font-size: 13px; color: var(--text); }
+.rewards .next .lbl { margin-right: 6px; }
+.rewards .next b { color: var(--gold-hi); }
+.rewards .pieces + .next { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--rule); }
+
+/* Short windows: tighten the end card so the buttons stay on screen. */
+#gameover { overflow-y: auto; align-items: safe center; }
+@media (max-height: 840px) {
+  #gameover .card { padding-top: 14px; padding-bottom: 12px; }
+  #gameover h1 { margin-bottom: 10px; }
+  #gameover .summary { margin-bottom: 9px; }
+  #gameover .summary td { padding: 3px 0; }
+  #gameover .rewards, #gameover .tier { margin-bottom: 8px; padding-top: 7px; padding-bottom: 6px; }
+}
 
 /* ---- Trial tier picker (end card and pause menu) ---- */
 .tier { margin: 0 0 12px; padding: 10px 12px 9px; border: 1px solid var(--edge); border-radius: 6px; background: rgba(241, 234, 217, 0.04); }
@@ -299,7 +335,7 @@ body.nohud #hud { display: none; }
 #lab .lab-row { display: flex; gap: 6px; margin-top: 6px; }
 #lab button { flex: 1; font: inherit; font-size: 12px; padding: 5px 6px; color: inherit; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 5px; cursor: pointer; }
 #lab kbd { float: right; opacity: 0.7; }
-.floater.skewer { font-size: 26px; letter-spacing: 0.04em; text-transform: uppercase; }
+.floater.skewer { font-size: 1.53em; letter-spacing: 0.04em; text-transform: uppercase; }
 
 /* Guardian health: the only thing at the top of the screen, and only while a named
    guardian lives.

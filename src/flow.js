@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { store } from './store.js';
+import { input } from './input.js';
 
 // First-run flow. There is no title screen: the game drops straight into the glade.
 //   Warm-up : on a player's very first run, wave 1 waits while four short steps teach
@@ -22,7 +23,23 @@ const HINTS = {
   draw: 'Hold <kbd>LMB</kbd> to draw, release to shoot',
   full: 'Release <kbd>LMB</kbd> on the flash for a perfect, piercing shot',
   roll: '<kbd>Space</kbd> Roll through attacks',
+  open: 'It guards its front. Shoot when the ring lights: after its attack, or from behind',
 };
+
+// The same lessons in the words of the device in use (src/input.js). Keyboard and mouse
+// use the text above; add a table per device here.
+const WORDS = {
+  touch: {
+    move: 'Drag on the <b>left</b> side to move through the glade',
+    shoot: 'Hold on the <b>right</b> side and drag toward the straw target. Lift to shoot',
+    full: 'Hold to full draw, then lift on the flash for a <b>perfect</b> shot: double damage and pierce',
+    roll: 'Tap <b>Roll</b>. You cannot be hurt mid-roll',
+    draw: 'Hold on the right side to draw, drag to aim, lift to shoot',
+    hintFull: 'Lift on the flash for a perfect, piercing shot',
+    hintRoll: 'Tap <b>Roll</b> to roll through attacks',
+  },
+};
+const words = (id, html) => WORDS[input.device]?.[id] || html;
 
 // A straw practice target that plugs into the enemy list: arrows hit it, it shows an
 // HP bar, and it can never hurt the player.
@@ -143,7 +160,7 @@ export class Flow {
 
   show() {
     this.el.classList.remove('hidden');
-    this.stepEl.innerHTML = STEPS[this.step].html;
+    this.stepEl.innerHTML = words(STEPS[this.step].id, STEPS[this.step].html);
     this.pips.forEach((p, i) => {
       p.classList.toggle('done', i < this.step);
       p.classList.toggle('now', i === this.step);
@@ -232,7 +249,7 @@ export class Flow {
     this.hintT = 7;
     this.shown.add(id);
     store.set(HINT_KEY, JSON.stringify([...this.shown]));
-    this.chip.innerHTML = HINTS[id];
+    this.chip.innerHTML = words(id === 'draw' ? id : `hint${id[0].toUpperCase()}${id.slice(1)}`, HINTS[id]);
     this.chip.classList.add('show');
   }
 
@@ -264,6 +281,8 @@ export class Flow {
       if (!this.did.shot && state.waveT > 4) this.hint('draw');
       else if (!this.did.roll && state.damageTaken >= 30) this.hint('roll');
       else if (!this.did.full && state.kills >= 4) this.hint('full');
+      // Three arrows glanced off a guard and none found an opening yet: say how duels work.
+      else if (state.tally && (state.tally.guardHit || 0) >= 3 && !state.tally.openHit) this.hint('open');
     }
     if (this.hintId) {
       this.v.set(player.pos.x, 0, player.pos.z).project(camera);

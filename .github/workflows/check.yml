@@ -1,8 +1,9 @@
 name: Check
 
 # Runs the checks on every pull request: build the game, boot it in a headless
-# browser, let a bot play 60 simulated seconds, check every combat mechanic, and
-# play the whole trial through to the win card. Fails on any error.
+# browser, let a bot play 60 simulated seconds, check every combat mechanic, play
+# the whole trial through to the win card, and drive it with a simulated controller.
+# Fails on any error.
 
 on:
   pull_request:
@@ -33,8 +34,20 @@ jobs:
       - name: Smoke check
         run: npm run smoke
       - name: Mechanic checks
+        if: ${{ !cancelled() }}
         run: node tools/mechanics.mjs
       - name: Full-run check
+        if: ${{ !cancelled() }}
         run: node tools/trial.mjs
       - name: Launch check
+        if: ${{ !cancelled() }}
         run: node tools/launch.mjs
+      - name: Touch check
+        if: ${{ !cancelled() }}
+        run: node tools/touch.mjs
+      - name: Controller check
+        if: ${{ !cancelled() }}
+        run: node tools/gamepad.mjs
+      - name: Two-hunter check
+        if: ${{ !cancelled() }}
+        run: node tools/coop.mjs
