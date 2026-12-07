@@ -1,8 +1,12 @@
 /* The exile's kit: a clean, readable desktop HUD themed to the forest trial.
-   Dark wood plaques with a thin brass edge, carved serif headings (Cinzel) over a
-   crisp condensed sans for numbers and labels (Barlow Semi Condensed).
-   Player feedback is cool cyan and white-gold, danger is orange-red, chrome is
-   warm brass and parchment. */
+   During play the screen is almost bare: a guardian's name and health at the top
+   while one lives, the reticle at the cursor, the trial track under the wave banner,
+   arrows on the screen edge. They float with an ink outline, like the game's own
+   art. Menus, the warm-up and the end card are dark wood plaques with a thin brass
+   edge.
+   Carved serif headings and numerals (Cinzel) over a crisp condensed sans for numbers
+   and labels (Barlow Semi Condensed). Player feedback is cool cyan and white-gold,
+   guardians are gold, danger is orange-red, chrome is warm brass and parchment. */
 :root {
   --ink: #0b0d0a;
   --text: #f1ead9;          /* parchment */
@@ -14,8 +18,6 @@
   --rule: rgba(241, 234, 217, 0.1);
   --gold: #d8b46a;
   --gold-hi: #f0d391;
-  --hp: #d4483f;
-  --hp-hi: #f07a63;
   --player: #bff8ff;
   --perfect: #fff1c1;
   --danger: #ff5a1f;
@@ -70,122 +72,70 @@ kbd {
 .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .bar { position: relative; background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(0, 0, 0, 0.65); border-radius: 3px; overflow: hidden; }
 .bar .fill, .bar .lag { position: absolute; inset: 0 auto 0 0; width: 100%; }
-.bar.thin { height: 4px; }
-.bar.thin .fill { width: 0; background: var(--perfect); }
 
-/* ---- Top left: trial plaque ---- */
-.hud-tl { position: absolute; top: 14px; left: 14px; width: 288px; }
-.trial { padding: 10px 14px 12px; }
-.trial .big { margin: 3px 0 9px; }
-.trial .wave { font: 700 24px/1 var(--display); letter-spacing: 0.04em; }
-.trial .wave b { color: #fff; font-weight: 700; }
-.trial .wave small { font: 600 14px var(--font); color: var(--muted); letter-spacing: 0; margin-left: 2px; }
-.trial .remain { font-size: 13px; font-weight: 600; color: var(--muted); }
-.trial .timer { font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: 0.04em; }
-.fps { margin-top: 6px; font-size: 11px; font-weight: 600; color: var(--muted); padding-left: 2px; }
+/* Words for screen readers only. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* Wave pips (HUD and end card share the look). */
+/* Floating indicators have no panel behind them, so each carries its own ink. */
+.hud-run, .guardian-bar { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55)); }
+
+/* ---- The trial track: shows under the wave banner, then leaves ---- */
+.hud-run { position: absolute; top: calc(21% + 92px); left: 50%; transform: translateX(-50%); opacity: 0; transition: opacity 0.35s; }
+.hud-run.show { opacity: 1; }
+.fps { position: absolute; top: 12px; left: 14px; font-size: 11px; font-weight: 600; color: var(--muted); text-shadow: 0 1px 0 #000; }
+
+/* The trial track (src/trialtrack.js). */
+.track svg { display: block; overflow: visible; }
+.tt-rail-ink { stroke: var(--ink); stroke-width: 4; opacity: 0.55; }
+.tt-rail { stroke: var(--text); stroke-width: 1.2; opacity: 0.35; }
+.tt-rail-done { stroke: var(--player); stroke-width: 1.6; opacity: 0.9; }
+.tt-bead { fill: rgba(11, 13, 10, 0.7); stroke: rgba(241, 234, 217, 0.55); stroke-width: 1.6; }
+.tt-bead.g { stroke: var(--gold); }
+.tt-bead.done { fill: var(--player); stroke: var(--ink); }
+.tt-bead.g.done { fill: var(--gold); }
+.tt-cur-disc { fill: rgba(17, 22, 17, 0.92); stroke: var(--ink); stroke-width: 2; }
+.tt-cur-ink { fill: rgba(17, 22, 17, 0.92); stroke: var(--ink); stroke-width: 5; }
+.tt-cur-frame { fill: none; stroke: var(--gold); stroke-width: 1.6; }
+.tt-seg { fill: none; stroke: rgba(241, 234, 217, 0.26); stroke-width: 3.4; transition: stroke 0.18s; }
+.tt-seg.on { stroke: var(--player); }
+.tt-seg.g.on { stroke: var(--gold-hi); }
+.tt-seg.smooth { transition: stroke-dasharray 0.18s; }
+.tt-num { font: 700 18px var(--display); fill: #fff; }
+.tt-num.g { fill: var(--gold-hi); }
+.tt-sweep { transition: opacity 0.2s; }
+.tt-sweep circle { fill: none; }
+.tt-sweep .ink { stroke: var(--ink); stroke-width: 4.5; opacity: 0.6; }
+.tt-sweep .arc { stroke: var(--text); stroke-width: 2.2; stroke-linecap: round; }
+
+/* Wave pips on the end card. */
 .wavepips { display: flex; gap: 4px; align-items: flex-end; margin: 0 0 12px; }
 .wavepips i { position: relative; flex: 1; height: 6px; border-radius: 2px; background: rgba(241, 234, 217, 0.12); overflow: hidden; }
 .wavepips i.guardian { height: 10px; box-shadow: inset 0 0 0 1px rgba(216, 180, 106, 0.6); }
 .wavepips i.done { background: var(--player); }
 .wavepips i.guardian.done { background: var(--gold); }
 .wavepips i.fell { background: var(--danger); }
-.hud-pips { margin: 0; }
-.hud-pips i b { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(191, 248, 255, 0.75); }
-.hud-pips i.done b { width: 100% !important; background: transparent; }
-.hud-pips i.now { background: rgba(241, 234, 217, 0.2); }
 
-/* ---- Top right: round map, stats, focus ---- */
-.hud-tr { position: absolute; top: 14px; right: 14px; width: 188px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-.mapframe { position: relative; align-self: center; width: 168px; height: 168px; border-radius: 50%; padding: 4px;
-  background: conic-gradient(from 45deg, #6d5630, #d8b46a, #6d5630, #d8b46a, #6d5630);
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); }
-.mapframe canvas { width: 160px; height: 160px; display: block; border-radius: 50%; }
-.mapframe .north { position: absolute; left: 50%; top: -2px; transform: translateX(-50%); font: 700 10px/1 var(--display); color: var(--ink);
-  background: var(--gold); border-radius: 50%; width: 16px; height: 16px; display: grid; place-items: center; }
-.stats { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 8px 4px 7px; text-align: center; }
-.stats > div { display: flex; flex-direction: column; gap: 2px; }
-.stats > div + div { border-left: 1px solid var(--rule); }
-.stats .lbl { font-size: 10px; }
-.stats b { font-size: 18px; font-weight: 700; }
-.stats b.bump { animation: bump 0.25s ease-out; }
-@keyframes bump { 0% { color: var(--player); transform: scale(1.18); } 100% { transform: scale(1); } }
-.best { margin-top: -4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); text-align: center; }
-.best:empty { display: none; }
-.best.new { color: var(--player); text-shadow: 0 0 8px rgba(191, 248, 255, 0.6); animation: bump 0.4s ease-out; }
+/* ---- Screen edge: arrows at creatures out of view (src/edge-arrows.js) ---- */
+#edge { position: absolute; inset: 0; overflow: hidden; }
+.edge-arrow { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55)); }
+.edge-arrow svg { width: 22px; height: 22px; display: block; overflow: visible; }
+.edge-arrow path { fill: var(--text); stroke: var(--ink); stroke-width: 2.2; stroke-linejoin: round; }
+.edge-arrow.g path { fill: var(--gold-hi); }
 
-.focus { padding: 7px 11px 8px; opacity: 0.6; transition: opacity 0.2s, border-color 0.2s; }
-.focus.on { opacity: 1; border-color: rgba(255, 241, 193, 0.5); }
-.focus b { font: 700 17px var(--display); color: var(--perfect); }
-.focus .pips { display: flex; gap: 3px; margin: 5px 0 6px; }
-.focus .pips i { flex: 1; height: 5px; border-radius: 2px; background: rgba(241, 234, 217, 0.12); }
-.focus .pips i.on { background: var(--perfect); box-shadow: 0 0 6px rgba(255, 241, 193, 0.6); }
-
-/* ---- Bottom center: vitals and abilities ---- */
-.hud-bc { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 12px; }
-.vitals { width: 360px; padding: 9px 12px 11px; }
-.vitals .name { font: 700 15px/1 var(--display); letter-spacing: 0.08em; color: var(--text); }
-.hpnum { font-size: 12px; font-weight: 600; color: var(--muted); }
-.hpnum b { font-size: 17px; color: #fff; }
-.hpnum .sep { margin: 0 3px; opacity: 0.6; }
-.bar.hp { height: 14px; margin-top: 7px; }
-.bar.hp .lag { background: var(--text); opacity: 0.75; }
-.bar.hp .fill { background: linear-gradient(180deg, var(--hp-hi), var(--hp) 55%, #a63a33); }
-.bar.hp .fill.low { animation: lowpulse 0.5s ease-in-out infinite alternate; }
-@keyframes lowpulse { to { filter: brightness(1.45); } }
-.bar.hp .ticks { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(0, 0, 0, 0.45) calc(10% - 1px) 10%); }
-
-.abilities { display: flex; gap: 8px; }
-.ability { display: flex; flex-direction: column; align-items: center; gap: 5px; }
-.ability .key { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text);
-  background: rgba(17, 22, 17, 0.85); border: 1px solid var(--edge); border-radius: 4px; padding: 2px 6px 1px; }
-.slot {
-  position: relative;
-  width: 54px;
-  height: 54px;
-  background: var(--panel);
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  box-shadow: inset 0 1px 0 rgba(241, 234, 217, 0.06), 0 6px 18px rgba(0, 0, 0, 0.4);
-}
-.slot .icon { position: relative; width: 28px; height: 28px; color: var(--muted); z-index: 1; }
-.slot .icon svg { width: 100%; height: 100%; display: block; }
-.slot .fillv { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(0deg, rgba(191, 248, 255, 0.35), rgba(191, 248, 255, 0.08)); }
-.slot .tier { position: absolute; right: 5px; top: 3px; font: 700 11px var(--display); color: var(--player); z-index: 2; }
-.slot.active { border-color: rgba(191, 248, 255, 0.55); }
-.slot.active .icon { color: var(--text); }
-.slot.full { border-color: var(--player); box-shadow: 0 0 14px rgba(191, 248, 255, 0.45); }
-.slot.full .icon { color: var(--player); }
-.slot.perfect { border-color: var(--perfect); box-shadow: 0 0 16px rgba(255, 241, 193, 0.7); }
-.slot.perfect .fillv { background: linear-gradient(0deg, rgba(255, 241, 193, 0.6), rgba(255, 241, 193, 0.2)); }
-.slot .cd { position: absolute; inset: 0; background: conic-gradient(rgba(0, 0, 0, 0.7) var(--p, 0deg), transparent 0); }
-.slot .cdnum { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 700; z-index: 2; text-shadow: 0 1px 2px #000; }
-.slot.ready .icon { color: var(--text); }
-.slot.ready { border-color: var(--edge-hi); }
-
-/* ---- Cursor reticle ---- */
-#reticle { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; }
+/* ---- Cursor: the draw ring ---- */
+#reticle { position: absolute; left: 0; top: 0; width: 48px; height: 48px; margin: -24px 0 0 -24px; }
 #reticle.hidden { display: none; }
-#reticle svg { width: 64px; height: 64px; overflow: visible; }
-#reticle .track { fill: none; stroke: rgba(0, 0, 0, 0.35); stroke-width: 3; opacity: 0; transition: opacity 0.1s; }
-#reticle .draw { fill: none; stroke: var(--player); stroke-width: 2.2; stroke-linecap: round; opacity: 0; transition: opacity 0.1s; }
-#reticle.drawing .track, #reticle.drawing .draw { opacity: 1; }
-#reticle.full .draw { stroke-width: 3; filter: drop-shadow(0 0 3px var(--player)); }
-#reticle .tick { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.5; opacity: 0; }
-#reticle.drawing .tick { opacity: 1; }
-#reticle .cross { stroke: #fff; stroke-width: 1.6; stroke-linecap: round; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
-#reticle .dot { fill: #fff; }
-#reticle .roll { fill: rgba(255, 255, 255, 0.18); }
-#reticle .sweet { fill: none; stroke: var(--perfect); stroke-width: 2; opacity: 0; }
-#reticle.drawing .sweet { opacity: 0.18; stroke-dasharray: 8 146; transform: rotate(-96deg); }
-#reticle.perfect .sweet { opacity: 1; stroke-dasharray: none; filter: drop-shadow(0 0 4px var(--perfect)); }
-#reticle.perfect .draw { stroke: var(--perfect); }
-#reticle.sway .draw { stroke: rgba(191, 248, 255, 0.55); }
-#reticle .roll.ready { fill: var(--player); }
+#reticle svg { width: 48px; height: 48px; overflow: visible; }
+#reticle circle { fill: none; }
+#reticle .ink { stroke: rgba(0, 0, 0, 0.45); stroke-width: 4; }
+#reticle .ring { stroke: #fff; stroke-width: 1.5; opacity: 0.8; }
+#reticle .draw { stroke: var(--player); stroke-width: 3; stroke-linecap: round; opacity: 0; }
+#reticle.drawing .draw { opacity: 1; }
+#reticle.full .draw { filter: drop-shadow(0 0 3px var(--player)); }
+#reticle .dot { fill: #fff; stroke: rgba(0, 0, 0, 0.6); stroke-width: 1; paint-order: stroke; }
+#reticle.perfect .draw { stroke: var(--perfect); stroke-width: 3.6; filter: drop-shadow(0 0 5px var(--perfect)); }
+#reticle.perfect svg { animation: glint 0.12s ease-out; }
+@keyframes glint { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
 
 /* ---- Banner: carved title with brass rules either side of the subtitle ---- */
 #banner {
@@ -351,21 +301,21 @@ body.nohud #hud { display: none; }
 #lab kbd { float: right; opacity: 0.7; }
 .floater.skewer { font-size: 26px; letter-spacing: 0.04em; text-transform: uppercase; }
 
-/* Guardian bar: top center, only while a named guardian lives. */
+/* Guardian health: the only thing at the top of the screen, and only while a named
+   guardian lives.
+   The name stays (it is who you are fighting); the title is said once by the banner. */
 .guardian-bar {
-  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
-  width: min(540px, 44vw); padding: 9px 16px 12px; text-align: center;
-  background: var(--panel); border: 1px solid var(--edge-hi); border-radius: 10px;
-  box-shadow: inset 0 1px 0 rgba(241, 234, 217, 0.06), 0 6px 22px rgba(0, 0, 0, 0.45);
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+  width: min(440px, 40vw); text-align: center;
   transition: opacity 0.25s, transform 0.25s;
 }
-.guardian-bar::before, .guardian-bar::after { content: ''; position: absolute; top: 50%; width: 10px; height: 10px; background: var(--gold); transform: translateY(-50%) rotate(45deg); }
-.guardian-bar::before { left: -6px; }
-.guardian-bar::after { right: -6px; }
 .guardian-bar.hidden { opacity: 0; transform: translate(-50%, -8px); }
-.guardian-bar .gb-name { font: 700 20px/1.1 var(--display); letter-spacing: 0.08em; }
-.guardian-bar .gb-title { font-size: 11px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); margin: 3px 0 7px; }
-.guardian-bar .gb-track { position: relative; height: 12px; background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(0, 0, 0, 0.7); border-radius: 3px; overflow: hidden; }
+.guardian-bar .gb-name { font: 700 14px/1 var(--display); letter-spacing: 0.14em; margin-bottom: 6px; text-shadow: 0 0 2px #000, 0 1px 0 #000; }
+.guardian-bar .gb-title { display: none; }
+.guardian-bar .gb-track { position: relative; height: 10px; background: rgba(0, 0, 0, 0.7); border: 2px solid var(--ink); border-radius: 2px; }
+.guardian-bar .gb-track::before, .guardian-bar .gb-track::after { content: ''; position: absolute; z-index: 1; top: 50%; width: 9px; height: 9px; background: var(--gold); border: 2px solid var(--ink); transform: translateY(-50%) rotate(45deg); }
+.guardian-bar .gb-track::before { left: -9px; }
+.guardian-bar .gb-track::after { right: -9px; }
 .guardian-bar .gb-lag, .guardian-bar .gb-fill { position: absolute; left: 0; top: 0; bottom: 0; }
 .guardian-bar .gb-lag { background: var(--text); opacity: 0.7; }
-.guardian-bar .gb-fill { background: linear-gradient(180deg, #e5b85e, #b88a3a); }
+.guardian-bar .gb-fill { background: linear-gradient(180deg, var(--gold-hi), #b88a3a); }

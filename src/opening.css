@@ -50,11 +50,13 @@ body.title #reticle, body.title #banner { visibility: hidden; }
 body.hud-wait-vitals #warmup, body.hud-wait-vitals #hint { opacity: 0; }
 body.title-out #warmup { transition-delay: 0.35s; }
 /* Stages use the separate `translate` property, so they never overwrite the transform
-   a HUD section uses for its own placement. .hud-run is the top-center strip of the
-   HUD redesign; it takes the place of .hud-tl and .hud-tr when that lands. */
-#hud .hud-tl, #hud .hud-tr, #hud .hud-run, #hud .hud-bc { transition: opacity 0.6s ease, translate 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+   a HUD section uses for its own placement. A section that the HUD no longer has
+   simply matches nothing. .hud-run (the trial track) keeps its own transition and is
+   only held back until wave 1. */
+#hud .hud-tl, #hud .hud-tr, #hud .hud-bc { transition: opacity 0.6s ease, translate 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
 body.hud-wait-vitals #hud .hud-bc { opacity: 0; translate: 0 16px; }
-body.hud-wait-trial #hud .hud-tl, body.hud-wait-trial #hud .hud-tr, body.hud-wait-trial #hud .hud-run { opacity: 0; translate: 0 -12px; }
+body.hud-wait-trial #hud .hud-tl, body.hud-wait-trial #hud .hud-tr { opacity: 0; translate: 0 -12px; }
+body.hud-wait-trial #hud .hud-run { opacity: 0; }
 #hud .hud-tr { transition-delay: 0.14s; }
 
 @media (prefers-reduced-motion: reduce) {

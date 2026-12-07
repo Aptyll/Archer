@@ -20,7 +20,8 @@ const merged = [];
 const views = []; // per slot: where that hunter is on screen, for the cursor
 const cursors = [];
 const cam = { rx: 1, rz: 0, fx: 0, fz: -1, sin: 1 };
-const mouse = { x: 0, y: 0, fromX: 0, fromY: 0 };
+const mid = (k) => (typeof window !== 'undefined' ? window[k] / 2 : 0);
+const mouse = { x: mid('innerWidth'), y: mid('innerHeight'), fromX: 0, fromY: 0 };
 const g = { x: 0, z: 0 };
 const s = { x: 0, y: 0 };
 
@@ -40,7 +41,7 @@ export function toScreen(dx, dz, out = {}) {
 }
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : 0);
-const cursorOf = (slot) => (cursors[slot] ||= { x: 0, y: 0 });
+const cursorOf = (slot) => (cursors[slot] ||= { x: mouse.x, y: mouse.y });
 
 export const input = {
   sources,
