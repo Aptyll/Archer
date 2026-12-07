@@ -26,6 +26,7 @@ const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail 
 
 const open = async (extra = '', view = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 }) => {
   const page = await browser.newPage(view);
+  page.setDefaultNavigationTimeout(120000); // a load can cross Playwright's 30 s on a slow runner
   page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() !== 'error') return;

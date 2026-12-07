@@ -237,6 +237,7 @@ const results = [];
 const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail });
 const open = async (query) => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
+  page.setDefaultNavigationTimeout(120000); // a load can cross Playwright's 30 s on a slow runner
   page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() !== 'error') return;

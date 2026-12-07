@@ -41,6 +41,13 @@ const results = [];
 const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail });
 
 const watch = (page) => {
+  // The reload below crossed Playwright's 30 s on GitHub's runners three runs in a row,
+  // while it takes 5 s in the cloud workspace, even on two cores. The cause is not
+  // proven. What differs there is that the font and CDN hosts answer, so this check
+  // asks for nothing outside the game (see `own`), waits for the game's hook instead of
+  // the page's load event, and gives every navigation two minutes. Game time is
+  // stepped by hand, so waiting changes nothing.
+  page.setDefaultNavigationTimeout(120000);
   page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
@@ -49,7 +56,10 @@ const watch = (page) => {
     errors.push(`console error: ${m.text()}`);
   });
 };
-const ready = (page) => page.waitForFunction(() => window.__g && window.__g.settings && window.__sim, null, { timeout: 60000 });
+const ready = (page) => page.waitForFunction(() => window.__g && window.__g.settings && window.__sim, null, { timeout: 120000 });
+
+// Only the game's own files are fetched: web fonts and the CDN are not what is checked.
+const own = (ctx) => ctx.route((url) => !url.href.startsWith(base), (route) => route.abort());
 
 // What the screen shows, read from the page.
 const view = (page) =>
@@ -106,6 +116,7 @@ const shakeMove = (page) =>
 try {
   // ---- Mouse and keyboard --------------------------------------------------
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  await own(ctx);
   const page = await ctx.newPage();
   watch(page);
   await page.goto(`${base}?test=1`, { waitUntil: 'load' });
@@ -166,7 +177,7 @@ try {
   const still = await shakeMove(page);
   check('screen shake at zero keeps the camera still', v.shake === 0 && shakeOffText === 'Off' && still < 1e-3, `shake ${v.shake}% shows "${shakeOffText}", camera moves ${still.toFixed(6)} m while shaking`);
 
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'commit' });
   await ready(page);
   v = await view(page);
   const stillAfter = await shakeMove(page);
@@ -183,6 +194,7 @@ try {
 
   // ---- Controller ----------------------------------------------------------
   const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  await own(ctx2);
   const page2 = await ctx2.newPage();
   watch(page2);
   await page2.addInitScript(fakePad);
@@ -243,6 +255,7 @@ try {
 
   // ---- Phone ---------------------------------------------------------------
   const ctx3 = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true });
+  await own(ctx3);
   const page3 = await ctx3.newPage();
   watch(page3);
   await page3.goto(`${base}?test=1&touch=1`, { waitUntil: 'load' });
