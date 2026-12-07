@@ -7,8 +7,8 @@
 // six classes and steps game time, so a slow machine changes nothing. It checks rules:
 // a hero is one skinned mesh, a walking hero moves its legs, every action plays to its
 // end and reaches its moment exactly once, a blow lands when the swing does and not
-// before, a fallen hero lies down and gets back up, and nothing is left in the scene
-// when a party is replaced. It cannot say whether the motion looks good: that is for
+// before, a fallen hero lies down and gets back up, nothing is left in the scene when a
+// party is replaced, and a teammate with nothing to do does not stand on the hunter. It cannot say whether the motion looks good: that is for
 // Noah's eyes.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
@@ -182,6 +182,38 @@ function suite() {
     fresh('stonefist', 'herbalist');
     const after = scene.children.length;
     check('five new parties later the scene holds no more than it did', after <= before + 2, `${before} objects in the scene before, ${after} after`);
+  }
+  // ---- Waiting teammates stand clear of the hunter on the screen. ----
+  {
+    // The view looks along -x, -z: screen right is (1, -1), screen up is (-1, -1). A
+    // teammate closer than 1.3 m to the side while less than 2.1 m in front or behind
+    // puts its body, or the name and bar over it, on the hunter or on the hunter's bar
+    // (the rule itself keeps 1.6 and 2.4 m: PARTY.clearSide, clearDepth in src/party.js).
+    const spots = [[0, 0], [10, 10], [-10, -10], [8, -6], [-7, 9]];
+    const bad = [];
+    let seen = 0;
+    const look = (when, at) => {
+      for (const m of party.members) {
+        const dx = m.pos.x - player.pos.x;
+        const dz = m.pos.z - player.pos.z;
+        const r = (dx - dz) * Math.SQRT1_2;
+        const u = (-dx - dz) * Math.SQRT1_2;
+        seen++;
+        if (Math.abs(r) < 1.3 && Math.abs(u) < 2.1) bad.push(`${m.cls} ${when} at ${at}: ${round(r, 1)} m to the side, ${round(u, 1)} m behind`);
+      }
+    };
+    for (const [tank, healer] of PAIRS) {
+      for (const [x, z] of spots) {
+        fresh(tank, healer);
+        player.pos.set(x, 0, z);
+        tick(4);
+        look('waiting', `${x}, ${z}`);
+        party.order(2, player.pos, [], player);
+        tick(3);
+        look('regrouped', `${x}, ${z}`);
+      }
+    }
+    check('a teammate that waits or regroups stands clear of the hunter on the screen, never on it or right behind it', bad.length === 0, bad.length ? bad.join('; ') : `${seen} resting places looked at, 3 parties, 5 places in the glade`);
   }
   party.cast = null;
   return { results };
