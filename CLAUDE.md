@@ -245,6 +245,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
+| `share/`, `tools/share.mjs` | What a shared link and a phone's home screen show: `share/og.jpg` (the title shot at 1200 x 630, named in the `og:` tags of `index.html` by the live site's full address) and `share/icon-180.png`. `vite.config.js` copies the folder into the build unchanged, so the address also works when the raw source is served. `npm run share` renders the picture again; do it when the title or the hunter's look changes |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart, and that no shader is built between the title and the first creature |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
