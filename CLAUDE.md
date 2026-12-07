@@ -20,7 +20,8 @@ npm run gamepad  # a simulated controller plays through every controller rule
 npm run layout   # checks the hand-placed cover against its rules, scores it, draws it top-down
 npm run coop     # two hunters on one device: join, own input, down and pick-up, shared camera, whole run
 npm run warmup   # the first-run warm-up can be finished: five steps, the guarded target, Enter skips
-npm run settings # the settings plaque: each row applies and is remembered, with mouse, controller and touch
+npm run settings # the settings page: each row applies and is remembered, with mouse, controller and touch
+npm run pause    # the pause menu: its lines and pages, the trial ladder, arrow keys, controller, phone
 npm run sound    # renders every sound effect and music mood offline and measures it (levels, tuning, tells)
 npm run samelook # the render path in use against the experimental one (?fast=1), pixel by pixel (about 10 minutes, run by hand)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
@@ -111,11 +112,22 @@ Every other check skips the warm-up, so this is the only one that notices when a
 no longer be finished. Run it before merging a change in its area. If you change the guard rule, the
 open ring, the roll or the draw on purpose, run it.
 
-`npm run settings` opens the settings plaque from the pause menu and checks that each row
+`npm run pause` opens the pause menu (the quiet list, `src/pausemenu.js`) and checks its
+lines and their order, that a module can add its own line, that a page opens beside the
+list and Escape closes it before it resumes, that the trial ladder picks the next run,
+that the controls show as a picture per device, and that the arrow keys with Enter, a
+controller and a phone-sized touch screen can use it. Run it before merging a change in
+its area. `node tools/pause.mjs --shots <dir>` saves a picture of every screen, which is the only
+way to see it from the cloud. A new screen that should be reachable in a run is a line:
+`pauseMenu.add({...})` from the module that owns it (see the top of `src/pausemenu.js`),
+never an edit to the menu.
+
+`npm run settings` opens the settings page from the pause menu and checks that each row
 does what it says (volume, mute, screen shake, teammate chat, replaying the warm-up), that
 the values survive a reload, that Escape goes back one screen at a time, and that a
 controller's highlight and a phone-sized touch screen can use it. Run it before merging a change in its area. A new setting is a row: `settings.add({...})` from the module that owns the
-option (see the top of `src/settings.js`), not a new screen.
+option (see the top of `src/settings.js`), not a new screen. The settings are one page of
+the pause menu.
 
 `npm run sound` is how sound is checked where nobody can hear it. It renders every sound
 effect and every music mood of every style through the game's real mix into an
@@ -140,7 +152,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 - There is no CI (Noah, 7 December: he does not want it). GitHub only builds and deploys
   `main` to Pages (`.github/workflows/pages.yml`); it runs none of the checks. The checks
   in `tools/` are run by hand: the merging thread runs smoke, trial, mechanics, launch,
-  coop, gamepad, touch, warmup, settings and rules before every push to `main`. Do not add
+  coop, gamepad, touch, warmup, settings, pause and rules before every push to `main`. Do not add
   a workflow that runs tests.
 - Run `npm run smoke` before you push. Nothing on GitHub checks it: a broken `main` deploys broken.
 - Keep changes small and rebase on the latest `main` right before you push. Several
@@ -179,6 +191,12 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
   cover blocks sight. Creatures, their health bars and their shots are not drawn in
   hidden ground; orange-red attack warnings always are. Bots and the checks read game
   state, not the screen, so bot balance numbers do not include the fog.
+- The pause menu is a quiet list (Noah picked it from three concepts, 7 December): no
+  panel, carved serif words in a column on the left of the dimmed glade, an arrow marks
+  the choice, the fight stays in view. The title is bare, so the pause menu is the only
+  way to the wardrobe, gear, records, controls and settings: every such screen is a line
+  in it (`pauseMenu.add`). Records are a ladder of wave beads and controls are a picture,
+  not tables of text.
 - No em dashes in any text: UI, comments, docs, commit messages.
 - Feel is tuned by Noah in the tuning panel (backquote key). Add new feel values to
   `TUNE` and the panel instead of hard-coding them.
@@ -215,7 +233,8 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `src/padui.js` | What a controller changes on screen: `<kbd>` key hints show the pad's buttons while a pad is in use (`RULES` maps a key to a button), and screens made of buttons get a highlight the d-pad moves and A presses |
 | `src/wind.js` | The one wind field (direction, gusts, travelling fronts) for grass, trees and clouds: `windAt` in GLSL and in JavaScript |
 | `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars. Every health bar is cut into segments of a fixed amount of health (Noah, 7 December): `HP_SEG` holds the health per segment (hunter and party 20, creatures 1, guardians 5) and the guardian bar and party frames read it too. Pass `max` and `seg` to `HpBar` for a new bar. Bars are drawn last, over the finished picture (`barOverlay`, a small scene `post.js` draws after the composite), so no model, ink outline or effect covers them; `bar.fit(model)` then `bar.floatY` puts a bar over the top of a hunter or hero whatever its build |
-| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map, no aim line and no bounce preview (Noah, 7 December: arrows still ricochet, the path is not drawn). Damage numbers and other popups are sized in em from one base on `#floaters` (`POPUP.size` in the panel). Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
+| `src/hud.js`, `src/style.css` | Screen HUD, the host of the pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map, no aim line and no bounce preview (Noah, 7 December: arrows still ricochet, the path is not drawn). Damage numbers and other popups are sized in em from one base on `#floaters` (`POPUP.size` in the panel). Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
+| `src/pausemenu.js`, `src/pausemenu.css` | The pause menu, a quiet list: lines are registered (`pauseMenu.add`: `run` for a screen of its own, `page` for an element shown beside the list; `order` places it), so each module brings its own. Built in: Resume, Restart run, Records (the trial ladder: a row per tier with a bead per wave, a click or Q and E picks the next run) and Controls (a picture for keyboard, controller or touch; `pauseMenu.bind` adds a line under it). The wardrobe, gear and settings add theirs. On a window under 1000 px wide or a phone a page takes the list's place and gets a Back button. Every line is a plain button, so no code per device |
 | `src/trialtrack.js` | The trial track: a bead per wave, diamonds for guardians, the current wave as a ring with one segment per creature, a sweep for the rest between waves. It shows under the wave banner between waves and as a wave begins, then leaves |
 | `src/edge-arrows.js` | Arrows on the screen edge that point at creatures in sight but out of view. They respect the fog of war; `EDGE` holds the switches (tuning panel, Edge arrows) |
 | `src/guardians.js` | Named guardians and the guardian bar |
@@ -224,7 +243,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `src/audio.js` | Synthesized sound effects and the mix (WebAudio, no sample files). Buses: `master` (the Volume setting, M mutes), `sfxBus` and `musicBus` (Effects and Music, `sfx.setBus`, kept in `archer-mix`), a limiter, one shared echo. Loud moments duck the music (`sfx.duck`), a pause muffles it. A cue takes a `pos` to be panned and softened by distance. Cues: the bow by draw level (`release`), hits by kind (`hit`: clean, full draw, perfect, weak point, guard chip, opening, deflect), `pop`, `slam`, creature tells (`tell`), `down`, `revive`, `chest`, `loot`, menu sounds (`ui`). Values in `SOUND` (panel: Sound, with a button per cue). An envelope's gain must start at 0 (`g.gain.value = 0`) or its first sample leaks at full level |
 | `src/music.js` | The soundtrack: notes in code, played by a small synthesized band (plucked string, pad, whistle, horn, bass, bell, drums) on a look-ahead clock. The game sets a mood (`calm`, `combat`, `guardian`, `win`, `lose`) and an intensity; calm and combat share a chord loop so a fight is layers coming in, a guardian and the end of a run move to their own loop on the next bar, and `sting` marks the joins. Three styles while Noah chooses: `hearth` (folk, the default), `still` (ambient), `drums` (driving); `MUSIC.style` in the panel or `?music=` |
 | `src/soundscape.js` | Reads the game and drives the sound: the music's mood, intensity and stingers, creature tells (it watches each creature for a wind-up beginning, `tellOf`, so creature code has no sound calls), where a sound is on screen (`sfx.locate`), birds between fights, button clicks, the Music and Effects rows in Settings. Called once per frame (`frame`) and once per step (`step`) |
-| `src/settings.js`, `src/settings.css` | Settings: one plaque inside the pause screen. Rows are registered (`settings.add`: a range, a switch or an action; kept in `archer-settings`), so each module brings its own options. Built in: volume, screen shake (`OPTIONS.shake`), full screen, teammate chat, play the warm-up again. Every control is a plain button, so the mouse, touch, Tab and the controller's highlight all work with no code per device |
+| `src/settings.js`, `src/settings.css` | Settings: one page of the pause menu. Rows are registered (`settings.add`: a range, a switch or an action; kept in `archer-settings`), so each module brings its own options. Built in: volume, screen shake (`OPTIONS.shake`), full screen, teammate chat, play the warm-up again. Every control is a plain button, so the mouse, touch, Tab and the controller's highlight all work with no code per device |
 | `src/flow.js`, `src/store.js` | First-run warm-up (five steps: move, shoot, full draw, roll, then a straw target that guards its front and opens from behind) and one-time hints, safe localStorage wrapper. A creature with an `opens(side)` function is guarded by its own rule (`isOpen` in main.js asks it first) |
 | `src/opening.js`, `src/opening.css` | Title shot, fade from black, camera settle into the play view, HUD arriving in stages. Presentation only; skipped under `?test` and the other tool hooks |
 | `tools/smoke.mjs` | The smoke check |
@@ -238,6 +257,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, and the whole trial with two hunters |
 | `tools/warmup.mjs` | Warm-up check: the five first-run steps through real input, and Enter as skip |
 | `tools/settings.mjs` | Settings check: every row applies and persists; mouse, controller and phone |
+| `tools/pause.mjs` | Pause menu check: lines, pages, the trial ladder, arrow keys, controller and phone; `--shots <dir>` saves pictures |
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |

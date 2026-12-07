@@ -1,0 +1,151 @@
+/* The pause screen: a quiet list (src/pausemenu.js). No panel. Carved serif words in
+   a column on the left of the dimmed, softened glade; the fight stays in view on the
+   right. A page opens beside the list as bare type behind a brass hairline. It reuses
+   the theme tokens at the top of style.css. */
+#pause { overflow: hidden; color: var(--text); --pz-left: clamp(96px, 9.6vw, 184px); --pz: 1; }
+
+/* While paused, the marks of play leave so the frozen glade reads as a picture. */
+body.paused #reticle, body.paused .hud-run, body.paused #floaters, body.paused #edge, body.paused #banner { opacity: 0 !important; }
+
+/* The glade behind the list: softened and dimmed on the left, clear on the right.
+   A second, wider pair fades in while a page is open. */
+.pz-blur, .pz-dim { position: absolute; inset: 0; pointer-events: none; }
+.pz-blur { backdrop-filter: blur(8px) saturate(0.7); -webkit-mask-image: linear-gradient(90deg, #000 0, #000 20%, transparent 50%); mask-image: linear-gradient(90deg, #000 0, #000 20%, transparent 50%); }
+.pz-dim { background: linear-gradient(90deg, rgba(5, 9, 6, 0.92) 0, rgba(5, 9, 6, 0.78) 22%, rgba(5, 9, 6, 0.3) 48%, rgba(5, 9, 6, 0.12) 100%); }
+.pz-blur.wide { -webkit-mask-image: linear-gradient(90deg, #000 0, #000 55%, transparent 82%); mask-image: linear-gradient(90deg, #000 0, #000 55%, transparent 82%); }
+.pz-dim.wide { background: linear-gradient(90deg, rgba(5, 9, 6, 0.5) 0, rgba(5, 9, 6, 0.8) 30%, rgba(5, 9, 6, 0.78) 56%, rgba(5, 9, 6, 0.3) 80%, rgba(5, 9, 6, 0.16) 100%); }
+.pz-blur.wide, .pz-dim.wide { opacity: 0; transition: opacity 0.22s; }
+#pause.paged .pz-blur.wide, #pause.paged .pz-dim.wide { opacity: 1; }
+
+/* ---- The column ---- */
+.pz-col { position: absolute; left: var(--pz-left); top: 50%; transform: translateY(-52%); transition: transform 0.25s ease-out; }
+#pause.hidden .pz-col { transform: translate(-14px, -52%); }
+.pz-in { zoom: var(--pz); width: 400px; }
+.pz-run { display: flex; align-items: center; gap: 16px; min-height: 16px; font: 600 13px/1 var(--font); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
+.pz-col h2 { margin: 22px 0 16px -3px; font: 700 70px/1 var(--display); letter-spacing: 0.03em; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35); }
+.pz-rule { width: 62px; height: 2px; margin: 0 0 26px; background: var(--gold); }
+
+/* A line of the list: a word, and its key when it has one. */
+.pz-nav { display: flex; flex-direction: column; align-items: flex-start; }
+.pz-item { position: relative; display: flex; align-items: center; height: 52px; margin: 0; padding: 0 12px 0 0; background: none; border: 0; cursor: pointer; font: 600 26px/1 var(--display); letter-spacing: 0.05em; color: rgba(241, 234, 217, 0.58); transition: color 0.12s; }
+.pz-item kbd { margin: 0 0 0 16px; opacity: 0.5; transition: opacity 0.12s; }
+.pz-item.sel, .pz-item.on { color: #fff; }
+.pz-item.sel { text-shadow: 0 0 18px rgba(191, 248, 255, 0.35); }
+.pz-item.sel kbd { opacity: 1; }
+.pz-gap { height: 20px; }
+/* The arrow that marks the choice: the hunter's own, cool white with cyan fletching. */
+.pz-item::before { content: ''; position: absolute; left: -84px; top: 50%; width: 64px; height: 18px; margin-top: -9px; opacity: 0; transform: translateX(-10px); transition: opacity 0.12s, transform 0.16s ease-out; filter: drop-shadow(0 0 6px rgba(191, 248, 255, 0.6));
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 18'%3E%3Cpath d='M3 3l8 6-8 6M10 3l8 6-8 6' fill='none' stroke='%23bff8ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M11 9h38' stroke='%23f4fdff' stroke-width='2.2' stroke-linecap='round'/%3E%3Cpath d='M47 3.2L62 9l-15 5.8z' fill='%23f4fdff'/%3E%3C/svg%3E") no-repeat center / contain; }
+.pz-item.sel::before { opacity: 1; transform: none; }
+/* The arrow is the highlight here, for a controller too. */
+body.pad #pause .pz-item.pad-focus { outline: none; box-shadow: none; }
+
+/* ---- Wave beads: a dot per wave, a diamond for a guardian wave ---- */
+.pz-beads { position: relative; display: inline-flex; align-items: center; gap: 9px; flex: none; }
+.pz-beads::before { content: ''; position: absolute; left: 4px; right: 4px; top: 50%; height: 1px; margin-top: -0.5px; background: rgba(241, 234, 217, 0.25); }
+.pz-beads i { position: relative; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #10150f; border: 1.5px solid rgba(241, 234, 217, 0.42); }
+.pz-beads i.g { width: 9px; height: 9px; margin: 0 1px; border-radius: 1.5px; transform: rotate(45deg); }
+.pz-beads i.d { background: var(--gold); border-color: var(--gold); }
+.pz-beads i.c { width: 15px; height: 15px; border: 2px solid var(--player); box-shadow: 0 0 9px rgba(191, 248, 255, 0.65); }
+
+/* ---- A page beside the list ---- */
+.pz-pane { position: absolute; left: calc(var(--pz-left) + 516px * var(--pz)); top: 50%; transform: translateY(-50%); width: min(600px * var(--pz), 100vw - var(--pz-left) - 516px * var(--pz) - 40px); max-height: calc(100vh - 40px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(216, 180, 106, 0.4) transparent; }
+#pause:not(.paged) .pz-pane { pointer-events: none; }
+.pz-page { display: none; zoom: var(--pz); }
+.pz-page.show { display: block; animation: pz-in 0.2s ease-out; }
+@keyframes pz-in { from { opacity: 0; transform: translateX(-10px); } }
+#pause .pz-page.menu { width: auto; padding: 0; }
+/* The brass hairline between the list and the page. */
+#pause.paged .pz-col::after { content: ''; position: absolute; left: calc(458px * var(--pz)); top: 6%; bottom: 0; width: 1px; background: linear-gradient(180deg, transparent, rgba(216, 180, 106, 0.45) 18%, rgba(216, 180, 106, 0.45) 82%, transparent); }
+.pz-eyebrow { margin-bottom: 20px; font: 600 13px/1 var(--font); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
+/* Back shows only where the page takes the list's place (below). */
+#pause .pz-back { display: none; }
+/* The controls page keeps one height, so its device chips do not move under the pointer. */
+.pz-page[data-page='controls'] { min-height: 430px; }
+
+/* ---- Records: the trial ladder ---- */
+.pz-trial { display: grid; grid-template-columns: 54px 150px 1fr auto; align-items: center; gap: 14px; width: 100%; margin: 0; padding: 15px 0; background: none; border: 0; border-top: 1px solid var(--rule); border-radius: 0; text-align: left; color: var(--text); font: inherit; }
+.pz-trial:first-child { border-top: 0; }
+button.pz-trial { cursor: pointer; }
+.pz-trial b { font: 700 34px/1 var(--display); }
+.pz-trial .nm { font: 600 19px/1.1 var(--font); }
+.pz-trial small { display: block; margin-top: 4px; font: 500 13px/1 var(--font); letter-spacing: 0.02em; color: var(--muted); }
+.pz-trial .t { text-align: right; font: 700 19px/1 var(--font); font-variant-numeric: tabular-nums; }
+.pz-trial .pz-beads { justify-self: start; }
+.pz-trial.next b, .pz-trial.next .nm { color: var(--gold-hi); }
+button.pz-trial:hover b, button.pz-trial:hover .nm { color: #fff; }
+.pz-trial.lock { opacity: 0.45; }
+.pz-trial .lk { display: flex; align-items: center; gap: 9px; font: 500 14px/1 var(--font); color: var(--muted); }
+.pz-trial .lk svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pz-next { display: flex; align-items: center; gap: 12px; margin-top: 16px; font: 500 14px/1.2 var(--font); color: var(--muted); }
+.pz-next b { font: 600 13px/1 var(--font); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold-hi); white-space: nowrap; }
+.pz-next .keys { margin-left: auto; white-space: nowrap; }
+.pz-next kbd { margin: 0 0 0 4px; }
+
+/* ---- Controls: a picture, not a list ---- */
+.pz-chips { display: inline-flex; margin-bottom: 26px; border: 1px solid rgba(241, 234, 217, 0.2); border-radius: 999px; overflow: hidden; }
+.pz-chip { margin: 0; padding: 8px 16px; background: none; border: 0; cursor: pointer; font: 600 13px/1 var(--font); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.pz-chip:hover { color: var(--text); }
+.pz-chip.on { background: rgba(216, 180, 106, 0.2); color: var(--gold-hi); }
+.pz-ctl { display: grid; grid-template-columns: repeat(3, 1fr); row-gap: 30px; column-gap: 12px; align-items: end; }
+.pz-ctl .g { display: grid; justify-items: center; justify-self: center; align-content: end; gap: 10px; }
+.pz-ctl .g:nth-child(3n + 1), .pz-ctl .g.two { justify-self: start; }
+.pz-ctl .g:nth-child(3n), .pz-ctl .g.two + .g { justify-self: end; }
+.pz-ctl .g.two { grid-column: span 2; }
+.pz-ctl .g span { text-align: center; font: 600 14px/1 var(--font); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.pz-ctl .g u { display: block; margin-top: 5px; text-decoration: none; font-weight: 500; font-size: 12px; letter-spacing: 0.04em; text-transform: none; opacity: 0.8; }
+.pz-kc { display: inline-grid; place-items: center; min-width: 42px; height: 42px; padding: 0 8px; font: 700 16px/1 var(--font); color: var(--text); background: linear-gradient(180deg, rgba(241, 234, 217, 0.16), rgba(241, 234, 217, 0.06)); border: 1.5px solid rgba(241, 234, 217, 0.32); border-bottom: 4px solid rgba(0, 0, 0, 0.6); border-radius: 8px; }
+.pz-kc.sp { width: 168px; }
+.pz-kc.sh { width: 92px; }
+.pz-kc.tr { min-width: 64px; border-radius: 14px 14px 8px 8px; }
+.pz-kc.rnd { min-width: 62px; height: 62px; border-radius: 50%; border-bottom-width: 1.5px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; }
+.pz-kc.s { min-width: 24px; height: 22px; padding: 0 6px; margin-right: 4px; font-size: 12px; font-weight: 600; border-width: 1px; border-bottom-width: 2px; border-radius: 5px; }
+.pz-ctl .wasd { display: grid; grid-template-columns: repeat(3, 42px); gap: 5px; }
+.pz-ctl .wasd .pz-kc:first-child { grid-column: 2; }
+.pz-ctl .wasd .pz-kc:nth-child(2) { grid-column: 1; }
+.pz-dpad { display: inline-flex; align-items: center; gap: 6px; }
+.pz-dpad .pz-kc.s { min-width: 34px; height: 34px; margin: 0; font-size: 16px; }
+.pz-mouse { width: 50px; height: 74px; }
+.pz-thumb { height: 50px; }
+.pz-thumb.back { transform: scaleX(-1); }
+.pz-mouse .body, .pz-thumb .body { fill: rgba(241, 234, 217, 0.07); stroke: rgba(241, 234, 217, 0.5); stroke-width: 1.6; }
+.pz-mouse .ln, .pz-thumb .ln { fill: none; stroke: rgba(241, 234, 217, 0.5); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pz-thumb .ln { stroke: var(--player); stroke-width: 2; }
+.pz-mouse .wh { fill: rgba(241, 234, 217, 0.4); }
+.pz-mouse .lit, .pz-thumb .lit { fill: var(--player); }
+.pz-stick { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: rgba(241, 234, 217, 0.07); border: 1.6px solid rgba(241, 234, 217, 0.5); }
+.pz-stick i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(180deg, rgba(241, 234, 217, 0.3), rgba(241, 234, 217, 0.12)); border: 1.5px solid rgba(241, 234, 217, 0.5); font: 700 14px/1 var(--font); font-style: normal; color: var(--text); }
+.pz-minor { display: flex; flex-wrap: wrap; gap: 10px 26px; margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--rule); font: 500 14px/1 var(--font); color: var(--muted); }
+.pz-minor div { display: flex; align-items: center; gap: 3px; }
+.pz-minor .pz-kc.s:last-of-type { margin-right: 6px; }
+
+/* ---- Settings rows sit on the glade, so their rules are a little stronger ---- */
+#pause .set-row { font-size: 15px; }
+
+/* ---- Short windows: the same list, smaller ---- */
+@media (max-height: 719px) { #pause { --pz: 0.88; } }
+@media (max-height: 639px) { #pause { --pz: 0.78; } }
+@media (max-height: 559px) { #pause { --pz: 0.68; } }
+@media (max-height: 479px) { #pause { --pz: 0.6; } }
+
+/* ---- Narrow windows and phones: a page takes the list's place ---- */
+@media (max-width: 999px) {
+  #pause.paged .pz-col { display: none; }
+  #pause .pz-pane { left: max(24px, env(safe-area-inset-left)); right: max(24px, env(safe-area-inset-right)); width: auto; max-width: calc(620px * var(--pz)); margin: 0 auto; }
+  #pause .pz-back { display: flex; justify-content: space-between; align-items: center; width: 100%; margin: 18px 0 4px; padding: 10px 14px; background: linear-gradient(180deg, rgba(216, 180, 106, 0.22), rgba(216, 180, 106, 0.08)); border: 1px solid var(--edge-hi); border-radius: 6px; cursor: pointer; font: 600 14px var(--font); letter-spacing: 0.04em; color: #fff; }
+  .pz-blur.wide { -webkit-mask-image: none; mask-image: none; }
+  .pz-dim.wide { background: rgba(5, 9, 6, 0.84); }
+}
+
+/* ---- Touch: thumb-sized lines, no key hints, a tighter heading on a phone ---- */
+body.touch #pause .pz-pane, body.touch #pause .pz-col { touch-action: pan-y; }
+body.touch .pz-next .keys { display: none; } /* a tap on a row picks the trial */
+body.mobile #pause { --pz: 1; --pz-left: max(96px, env(safe-area-inset-left) + 84px); }
+body.mobile .pz-col { max-height: 100vh; }
+body.mobile .pz-col h2 { margin: 12px 0 10px -2px; font-size: 44px; }
+body.mobile .pz-rule { margin-bottom: 12px; }
+body.mobile .pz-item { height: 46px; font-size: 24px; }
+body.mobile .pz-gap { height: 10px; }
+@media (max-height: 520px) { body.mobile #pause { --pz: 0.92; } }
+@media (max-height: 440px) { body.mobile #pause { --pz: 0.8; } }
+@media (max-height: 370px) { body.mobile #pause { --pz: 0.72; } }

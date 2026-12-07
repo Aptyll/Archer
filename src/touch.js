@@ -96,19 +96,6 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
     };
     if (!document.fullscreenEnabled) el.full.remove();
     for (const b of root.querySelectorAll('.t-btn')) bindButton(b);
-    // Touch wording for the controls list in the pause menu.
-    const binds = document.querySelector('#pause .binds');
-    if (binds) {
-      const t = document.createElement('table');
-      t.className = 'binds t-binds';
-      t.innerHTML = `<caption>Controls</caption>
-        <tr><td>Move</td><td>Left thumb, anywhere on the left</td></tr>
-        <tr><td>Aim, draw and release</td><td>Hold and drag on the right, lift to fire</td></tr>
-        <tr><td>Let a draw go</td><td>Slide the thumb back, then lift</td></tr>
-        <tr><td>Dodge roll, slide</td><td>The two buttons on the right</td></tr>
-        <tr><td>Zoom the view</td><td>Pinch with two fingers on one side</td></tr>`;
-      binds.after(t);
-    }
     requestAnimationFrame(tick);
   }
 

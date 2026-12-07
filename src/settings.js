@@ -1,6 +1,7 @@
 import { store } from './store.js';
+import { pauseMenu } from './pausemenu.js';
 
-// Settings: the player's own preferences, one plaque inside the pause screen.
+// Settings: the player's own preferences, one page of the pause menu (src/pausemenu.js).
 //
 // A setting is a row. Any module can add its own with `settings.add(row)`, so a new
 // system brings its option along instead of growing this file:
@@ -22,7 +23,7 @@ import { store } from './store.js';
 // Every control is a plain button, so the mouse, a touch, the keyboard's Tab and the
 // controller's highlight (src/padui.js looks for visible buttons inside #pause) all
 // work the same way with no code per device. Escape, or B on a controller, goes back
-// to the pause menu.
+// to the pause menu's list.
 const KEY = 'archer-settings';
 // The order groups show in. A group that is not listed here shows after these.
 const GROUPS = ['Sound', 'Screen', 'Game', 'Controller', 'Touch'];
@@ -38,7 +39,6 @@ function createSettings() {
   } catch {
     saved = {};
   }
-  let root = null; // #pause
   let panel = null;
   let list = null;
   let open = false;
@@ -146,29 +146,28 @@ function createSettings() {
       const r = rows.find((x) => x.id === id);
       return r ? read(r) : undefined;
     },
-    // Put the plaque inside the pause screen and wire the button that opens it.
-    mount(pauseEl) {
-      root = pauseEl;
-      if (!root || panel) return api;
+    // Add the Settings line and its page to the pause menu.
+    mount() {
+      if (panel) return api;
       const css = document.createElement('link');
       css.rel = 'stylesheet';
       css.href = new URL('./settings.css', import.meta.url).href;
       document.head.append(css);
       panel = document.createElement('div');
-      panel.className = 'menu panel plaque settings';
+      panel.className = 'menu settings';
       panel.id = 'settings';
-      panel.innerHTML = `
-        <div class="eyebrow">The trial waits</div>
-        <h2>Settings</h2>
-        <div class="set-list"></div>
-        <button id="settings-back" class="primary">Back <kbd>Esc</kbd></button>`;
-      root.append(panel);
+      panel.innerHTML = '<div class="pz-eyebrow">Settings</div><div class="set-list"></div>';
       list = panel.querySelector('.set-list');
-      panel.querySelector('#settings-back').addEventListener('click', () => api.close());
-      root.querySelector('#open-settings')?.addEventListener('click', () => api.show());
-      // However the pause screen leaves (resume, a restart, R), the settings leave with
-      // it, so the next pause opens on the pause menu.
-      new MutationObserver(() => root.classList.contains('hidden') && api.close()).observe(root, { attributes: true, attributeFilter: ['class'] });
+      // However the pause screen leaves (resume, a restart, R), the pause menu closes
+      // its page, so the next pause opens on the list.
+      pauseMenu.add({
+        id: 'settings', label: 'Settings', order: 90, page: panel,
+        onShow: () => {
+          open = true;
+          build();
+        },
+        onHide: () => (open = false),
+      });
       // Values that change outside this screen while it is up: M mutes, F11 or the
       // browser leaves full screen.
       addEventListener('keydown', () => open && setTimeout(update));
@@ -176,15 +175,10 @@ function createSettings() {
       return api;
     },
     show() {
-      if (!panel || open) return;
-      open = true;
-      build();
-      root.classList.add('in-settings');
+      if (panel && !open) pauseMenu.show('settings');
     },
     close() {
-      if (!open) return;
-      open = false;
-      root.classList.remove('in-settings');
+      if (open) pauseMenu.close();
     },
     // Escape: true when it closed this screen, so the caller does not also unpause.
     back() {

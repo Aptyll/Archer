@@ -1,4 +1,4 @@
-// Settings check: the settings plaque in the pause screen (src/settings.js) opens, each
+// Settings check: the settings page of the pause menu (src/settings.js) opens, each
 // row changes what it says it changes, the values survive a reload, Escape goes back
 // one screen at a time, and it works with a mouse, a controller and on a phone.
 //
@@ -112,6 +112,7 @@ const shakeMove = (page) =>
     let far = 0;
     for (let i = 0; i < 20; i++) {
       g.state.shake = 0.6;
+      g.state.time += 1 / 60;
       g.step(1 / 60);
       far = Math.max(far, g.camera.position.distanceTo(rest));
     }
@@ -137,7 +138,7 @@ try {
   const menuShown = v.paused && v.pauseMenu > 0 && v.plaque === 0;
   await page.click('#open-settings');
   v = await view(page);
-  check('the pause menu has a Settings button that swaps the menu for the settings', menuShown && v.open && v.plaque > 0 && v.pauseMenu === 0 && v.paused, `menu shown first ${menuShown}, settings open ${v.open}, pause buttons hidden ${v.pauseMenu === 0}`);
+  check('the pause menu has a Settings line that opens the settings beside the list', menuShown && v.open && v.plaque > 0 && v.pauseMenu > 0 && v.paused, `list shown first ${menuShown}, settings open ${v.open}, list still shown ${v.pauseMenu > 0}`);
 
   await page.click(`${row('volume')} .set-step[data-d="-1"]`);
   v = await view(page);
@@ -227,7 +228,7 @@ try {
     frame(3);
     press(B.START);
     const path = [cur()];
-    for (let i = 0; i < 6 && cur() !== 'open-settings'; i++) {
+    for (let i = 0; i < 10 && cur() !== 'open-settings'; i++) {
       press(B.DOWN);
       path.push(cur());
     }

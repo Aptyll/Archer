@@ -5,6 +5,7 @@ import { TrialTrack } from './trialtrack.js';
 import { input } from './input.js';
 import { EdgeArrows } from './edge-arrows.js';
 import { HP_SEG } from './fx.js';
+import { pauseMenu } from './pausemenu.js';
 
 // Desktop HUD, laid out for mouse and keyboard. Noah's rule (6 December): during play
 // the only thing at the top of the screen is a guardian's name and health, and there
@@ -18,8 +19,9 @@ import { HP_SEG } from './fx.js';
 //                   between waves and for the first moments of a wave, then leaves
 //   screen edge   : arrows that point at creatures in sight but out of view
 // Time, score, kills and accuracy are on the end card. Floating damage numbers, a
-// low-health vignette, the pause menu and the end-of-run summary sit on top; menus
-// and cards keep the wood and brass plaques.
+// low-health vignette, the pause menu and the end-of-run summary sit on top. The pause
+// menu is a quiet list with no panel (src/pausemenu.js); cards keep the wood and
+// brass plaques.
 
 // Seconds the trial track stays on screen after a wave begins.
 const TRACK_STAY = 2.4;
@@ -77,37 +79,7 @@ export class Hud {
 
       <div id="banner"></div>
 
-      <div id="pause" class="hidden">
-        <div class="menu panel plaque">
-          <div class="eyebrow">The trial waits</div>
-          <h2>Paused</h2>
-          <button id="resume" class="primary">Resume <kbd>Esc</kbd></button>
-          <button id="restart2">Restart run <kbd>R</kbd></button>
-          <button id="open-settings">Settings</button>
-          <div class="tier" id="pause-tier"></div>
-        </div>
-        <div class="menu panel plaque records">
-          <div class="eyebrow">Personal bests</div>
-          <h2>Your trials</h2>
-          <table class="reclist" id="records"></table>
-          <div class="note">Bests are kept in this browser, one row per trial.</div>
-          <table class="binds">
-            <caption>Controls</caption>
-            <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
-            <tr><td>Aim</td><td><kbd>Mouse</kbd></td></tr>
-            <tr><td>Draw and release</td><td><kbd>Hold LMB</kbd></td></tr>
-            <tr><td>Dodge roll</td><td><kbd>Space</kbd></td></tr>
-            <tr><td>Slide (keeps momentum, can shoot)</td><td><kbd>Shift</kbd></td></tr>
-            <tr><td>Zoom the view in or out</td><td><kbd>Wheel</kbd></td></tr>
-            <tr><td>Wardrobe</td><td><kbd>C</kbd></td></tr>
-            <tr><td>Mute</td><td><kbd>M</kbd></td></tr>
-            <tr class="devonly"><td>Show hitboxes</td><td><kbd>H</kbd></td></tr>
-            <tr class="devonly"><td>Tuning panel</td><td><kbd>\`</kbd></td></tr>
-            <tr class="devonly"><td>Clear the wave</td><td><kbd>]</kbd></td></tr>
-            <tr><td>Developer overlay</td><td><kbd>F3</kbd></td></tr>
-          </table>
-        </div>
-      </div>
+      <div id="pause" class="hidden"></div>
     `;
     const $ = (id) => document.getElementById(id);
     this.el = {
@@ -115,6 +87,7 @@ export class Hud {
       reticle: $('reticle'), retDraw: $('ret-draw'),
       banner: $('banner'), lowhp: $('lowhp'), floaters: $('floaters'), pause: $('pause'),
     };
+    pauseMenu.mount(this.el.pause); // the pause screen (src/pausemenu.js)
     this.track = new TrialTrack($('t-track'));
     this.edge = new EdgeArrows($('edge'));
     this.guardians = WAVES.map((w) => !!w.guardian);
@@ -139,9 +112,11 @@ export class Hud {
     this.bannerT = time;
   }
 
-  setPaused(p) {
+  // run: { wave, fighting } as the run stands, for the beads at the top of the pause menu.
+  setPaused(p, run) {
     this.el.pause.classList.toggle('hidden', !p);
     document.body.classList.toggle('paused', !!p); // party tags and bubbles hide under the pause menu
+    pauseMenu.opened(p, { label: this.trialLabel.split(' · ')[0], ...run });
   }
 
   // A new tier: the track gets one bead per wave. The tier's name is not shown during

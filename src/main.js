@@ -37,6 +37,7 @@ import { Kit, chestRoll } from './gear.js';
 import { createGearUI } from './gearui.js';
 import { createCoop } from './coop.js';
 import { settings, gameSettings, OPTIONS } from './settings.js';
+import { pauseMenu } from './pausemenu.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -480,8 +481,8 @@ function applyTier() {
   hud.setTrial(`${tierLabel(trial.tier)} · ${TIERS[trial.tier - 1].name}`, TUNE.maxHp, WAVE_COUNT);
   renderTierPick();
 }
-// The tier picker shown on the end card and the pause menu. Q and E step through
-// unlocked tiers; the choice applies to the next run.
+// The tier picker shown on the end card (the pause menu picks on its Records page).
+// Q and E step through unlocked tiers; the choice applies to the next run.
 function renderTierPick() {
   const t = TIERS[trial.next - 1];
   const locked = records.unlocked < MAX_TIER ? TIERS[records.unlocked] : null;
@@ -490,26 +491,21 @@ function renderTierPick() {
     <div class="pick"><b>${tierLabel(trial.next)}</b><span>${t.name}</span>${trial.next > records.unlocked ? '<i>locked, developer pick</i>' : records.unlocked > 1 ? `<i>${trial.next} of ${records.unlocked} unlocked</i>` : ''}</div>
     <div class="rule">${t.rule}</div>
     ${locked ? `<div class="lock">Clear ${tierLabel(records.unlocked)} to unlock ${tierLabel(locked.n)}: ${locked.name}</div>` : ''}`;
-  for (const id of ['go-tier', 'pause-tier']) {
-    const el = document.getElementById(id);
-    if (el) el.innerHTML = html;
-  }
+  const el = document.getElementById('go-tier');
+  if (el) el.innerHTML = html;
   renderRecords();
 }
 const devOn = () => document.body.classList.contains('dev');
-// The records page beside the pause menu: one row per tier, so the ladder reads as
-// the player's own history.
+// The Records page of the pause menu (src/pausemenu.js): one row per tier, so the
+// ladder reads as the player's own history. A row picks that tier for the next run.
 function renderRecords() {
-  const el = document.getElementById('records');
-  if (!el) return;
-  const head = '<tr><th>Trial</th><th>Best score</th><th>Best time</th><th>Furthest</th><th>Clears</th></tr>';
-  const rows = TIERS.map((t) => {
-    const r = records.of(t.n);
-    if (t.n > records.unlocked) return `<tr class="locked"><td><b>${t.numeral}</b> ${t.name}</td><td colspan="4">Clear Trial ${TIERS[t.n - 2].numeral} to unlock</td></tr>`;
-    const cur = t.n === trial.tier ? ' class="cur"' : '';
-    return `<tr${cur}><td><b>${t.numeral}</b> ${t.name}</td><td>${r.score ? r.score.toLocaleString() : '-'}</td><td>${r.time ? fmtTime(r.time) : '-'}</td><td>${r.clears ? 'Cleared' : r.wave ? `Wave ${r.wave}` : '-'}</td><td>${r.clears || '-'}</td></tr>`;
+  pauseMenu.records({
+    next: trial.next,
+    pickable: devOn() ? MAX_TIER : records.unlocked,
+    tiers: TIERS.map((t) => ({ ...records.of(t.n), n: t.n, numeral: t.numeral, name: t.name, rule: t.rule, locked: t.n > records.unlocked })),
+    time: fmtTime,
+    pick: (n) => stepTier(n - trial.next),
   });
-  el.innerHTML = head + rows.join('');
 }
 function stepTier(d) {
   // With the developer overlay on (F3), every tier can be picked for testing.
@@ -566,7 +562,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     setDev(!document.body.classList.contains('dev'));
   }
-  if (k === 'escape' && !state.over && !settings.back()) setPaused(!state.paused);
+  if (k === 'escape' && !state.over && !pauseMenu.back()) setPaused(!state.paused);
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => {
@@ -616,6 +612,7 @@ function openGear() {
   player.draw = 0;
 }
 if (GEAR_ON) input.on('gear', openGear);
+if (GEAR_ON) pauseMenu.add({ id: 'gear', label: 'Gear', key: 'I', order: 50, run: openGear });
 // Party orders and the tier picker, for devices without the 1 2 3 and Q E keys.
 for (const n of [1, 2, 3])
   input.on(`order${n}`, (slot) => {
@@ -665,7 +662,7 @@ const pads = createGamepads({
 document.getElementById('restart').addEventListener('click', () => restart());
 function setPaused(p) {
   state.paused = p;
-  hud.setPaused(p);
+  hud.setPaused(p, { wave: state.wave, fighting: state.phase === 'fight' });
   if (p) {
     mouseDown = false;
     keys.clear();
@@ -849,8 +846,8 @@ const flow = new Flow(
 );
 document.getElementById('restart2').addEventListener('click', () => restart());
 document.getElementById('resume').addEventListener('click', () => setPaused(false));
-// Settings (src/settings.js): a plaque in the pause screen; any module adds its own rows.
-settings.mount(document.getElementById('pause'));
+// Settings (src/settings.js): a page of the pause menu; any module adds its own rows.
+settings.mount();
 gameSettings({
   sfx, party,
   replayWarmup: () => {
@@ -2252,6 +2249,7 @@ if (params.has('test')) {
     },
   };
   Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
+  window.__g.pauseMenu = pauseMenu; // tools/pause.mjs
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
