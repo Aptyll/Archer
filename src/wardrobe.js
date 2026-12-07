@@ -5,6 +5,7 @@ import {
   CATEGORIES, CATALOG, DEFAULT_LOADOUT, findItem, getLoadout, getSlots, setPiece, setLoadout, setActiveSlot,
   randomLoadout, resolvePreview, isUnlocked, unlockText, getProgress, onLoadoutChange,
 } from './loadout.js';
+import { pauseMenu } from './pausemenu.js';
 
 // The wardrobe: a full-screen customization screen laid out for mouse and keyboard.
 //   left   : every slot of the loadout with its current piece, saved loadouts
@@ -546,7 +547,8 @@ export function createWardrobe({ renderer, post, S, onOpen = () => {}, onClose =
     onClose();
   }
 
-  // Entry points in the game's own menus, added here so the HUD module stays untouched.
+  // Entry points in the game's own menus, added here so the HUD module stays untouched:
+  // a line in the pause menu (src/pausemenu.js) and a button on the end card.
   function addEntry(parent, before, label) {
     if (!parent) return;
     const b = document.createElement('button');
@@ -555,8 +557,7 @@ export function createWardrobe({ renderer, post, S, onOpen = () => {}, onClose =
     b.addEventListener('click', () => open());
     parent.insertBefore(b, before || null);
   }
-  const pauseMenu = document.querySelector('#pause .menu');
-  addEntry(pauseMenu, pauseMenu && pauseMenu.querySelector('.binds'), 'Wardrobe');
+  pauseMenu.add({ id: 'wardrobe', label: 'Wardrobe', key: 'C', order: 40, run: () => open() });
   addEntry(document.querySelector('#gameover .card'), null, 'Wardrobe');
 
   // ---- Frame -----------------------------------------------------------------

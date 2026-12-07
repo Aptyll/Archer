@@ -1,8 +1,5 @@
-/* Settings: one plaque inside the pause screen (src/settings.js). It reuses the theme
-   tokens and the .menu styles of style.css. While it is open the pause plaques leave. */
-#pause > .menu.settings { display: none; }
-#pause.in-settings > .menu { display: none; }
-#pause.in-settings > .menu.settings { display: block; }
+/* Settings: one page of the pause menu (src/settings.js, src/pausemenu.js). It reuses
+   the theme tokens and the .menu button look of style.css. */
 
 .set-group { padding: 12px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .set-group:first-child { padding-top: 0; }
@@ -20,8 +17,6 @@
 .set-meter { position: relative; width: 96px; height: 10px; border-radius: 5px; border: 1px solid var(--edge); background: rgba(241, 234, 217, 0.06); overflow: hidden; cursor: pointer; touch-action: none; }
 .set-meter i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, var(--gold), var(--gold-hi)); transition: width 0.1s; }
 .set-val { width: 44px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-
-#settings-back { margin: 14px 0 0; }
 
 /* Touch: the small plus and minus get a thumb-sized target. */
 body.touch .menu .set-ctl .set-step { width: 44px; height: 44px; }

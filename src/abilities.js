@@ -1013,16 +1013,6 @@ export function createAbilities(g) {
     });
   }
 
-  // The pause menu's control list: the three keys and the book, after the slide.
-  const binds = typeof document !== 'undefined' ? document.querySelector('#pause .binds') : null;
-  if (binds) {
-    const row = binds.insertRow(Math.min(binds.rows.length, 5));
-    row.className = 'abil-keys';
-    row.innerHTML = `<td>Abilities</td><td>${SLOT_KEYS.map((k) => `<kbd>${k}</kbd>`).join('')}</td>`;
-    const row2 = binds.insertRow(Math.min(binds.rows.length, 6));
-    row2.innerHTML = '<td>Choose your abilities</td><td><kbd>K</kbd></td>';
-  }
-
   return {
     ABIL,
     POOL,

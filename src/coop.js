@@ -18,6 +18,7 @@ import { createArcher } from './archer.js';
 import { DEFAULT_LOADOUT, getLoadout, resolveLoadout, onLoadoutChange } from './loadout.js';
 import { input } from './input.js';
 import { PARTY } from './party.js';
+import { pauseMenu } from './pausemenu.js';
 
 // Feel values, shown in the tuning panel (Two hunters).
 export const COOP = {
@@ -72,12 +73,8 @@ export function createCoop(g) {
     }
     return marks[i];
   }
-  // One line in the pause menu's control list.
-  const binds = document.querySelector('#pause .binds');
-  if (binds) {
-    const row = binds.insertRow(-1);
-    row.innerHTML = '<td>Second hunter joins or leaves</td><td><kbd>View</kbd> on a second controller</td>';
-  }
+  // One line under the pause menu's controls picture.
+  pauseMenu.bind({ keys: ['View'], label: 'on a second controller: a second hunter joins or leaves', on: ['keys', 'pad'] });
 
   // ---- World: a ring under each hunter, shown only with two ----
   const ringGeo = new THREE.RingGeometry(0.47, 0.57, 36);

@@ -735,8 +735,15 @@ if (out.results) {
     await page.keyboard.press('k');
     const overPause = await page.evaluate(() => window.__g.skillBook.open);
     await page.keyboard.press('k');
-    const back = await page.evaluate(() => ({ open: window.__g.skillBook.open, paused: !!window.__g.state.paused, rows: [...document.querySelectorAll('#pause .binds tr')].filter((r) => /Abilities|Choose your abilities/.test(r.textContent)).length }));
-    check('Skill book: it opens from the pause menu and returns to it; the menu lists the ability keys', overPause && !back.open && back.paused && back.rows === 2, JSON.stringify({ overPause, ...back }));
+    const back = await page.evaluate(() => ({ open: window.__g.skillBook.open, paused: !!window.__g.state.paused, line: !!document.querySelector('#pause #open-abilities') }));
+    // The menu's own Abilities line opens it too, and its controls picture names the keys (src/pausemenu.js).
+    await page.click('#open-abilities');
+    const byLine = await page.evaluate(() => window.__g.skillBook.open);
+    await page.keyboard.press('k');
+    await page.evaluate(() => window.__g.pauseMenu.show('controls'));
+    const keys = await page.evaluate(() => /Abilities/.test(document.querySelector('#pause .pz-ctl')?.textContent || ''));
+    await page.keyboard.press('Escape');
+    check('Skill book: it opens from the pause menu (K, or its line) and returns to it; the controls picture names the ability keys', overPause && !back.open && back.paused && back.line && byLine && keys, JSON.stringify({ overPause, ...back, byLine, keys }));
     await page.keyboard.press('Escape');
     await waitFor(() => !window.__g.state.paused);
 

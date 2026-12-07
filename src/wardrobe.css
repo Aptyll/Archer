@@ -112,8 +112,8 @@ body.wardrobe-open #app canvas:active { cursor: grabbing; }
 .wd-hint span { width: 3px; height: 3px; border-radius: 50%; background: currentColor; margin: 0 8px; opacity: 0.6; }
 #wardrobe .wd-hint kbd { margin: 0 3px 0 0; }
 
-/* Entry buttons. In the pause menu the theme's own .menu button rule styles it;
-   on the end of run card it borrows the same look. */
+/* The entry button on the end of run card (the pause menu has its own line for the
+   wardrobe, see src/pausemenu.js). */
 #gameover .wd-entry {
   display: flex; justify-content: space-between; align-items: center; width: 100%; margin-top: 7px;
   font: 600 14px var(--font); letter-spacing: 0.04em; color: var(--text);
