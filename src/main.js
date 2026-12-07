@@ -691,7 +691,7 @@ function drawHitboxes() {
     n++;
   };
   if (debug.hitboxes) {
-    put(player.pos.x, player.pos.z, TUNE.playerHurtR, 0, 1.6, hbMats.player);
+    for (const h of hunters) put(h.pos.x, h.pos.z, TUNE.playerHurtR, 0, 1.6, hbMats.player);
     for (const e of enemies) {
       const hb = e.hurtbox();
       put(e.pos.x, e.pos.z, hb.r, hb.y0, hb.y1, hbMats.enemy);
@@ -1606,7 +1606,7 @@ const enemyCtx = {
   lungers: { n: 0, max: 2 },
   lead: 0,
   slamAt,
-  hurtPlayer: (amount, from, by) => damagePlayer(amount, from, by),
+  hurtPlayer: (amount, from, by, h) => damagePlayer(amount, from, by, h),
   banner: (html, t) => hud.banner(html, t),
   onSweep: () => sfx.slam(),
   spawnAdd: (typeId, x, z) => spawnEnemy(typeId, x, z),
@@ -1907,6 +1907,7 @@ const coop = createCoop({
   viewHalf: () => (innerWidth < innerHeight ? (VIEW * innerHeight) / innerWidth : VIEW) * camZoom.value,
   collide: collideCircle,
   drawFill: (d) => hudCtx.drawFill(d),
+  canJoin: () => !opening.active && !wardrobe.active && !gearUI.open,
 });
 onLoadoutChange(() => archer.setLoadout(resolveLoadout()));
 if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);

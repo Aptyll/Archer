@@ -40,7 +40,7 @@ const RING_LEN = 2 * Math.PI * 15;
 
 /**
  * g: { scene, S, M, camera, hunters, makeHunter, resetHunter, party, state, hud, fx,
- *      camRight, camFwd, pitch, viewHalf(), collide(pos, r), tune, drawFill(draw) }
+ *      camRight, camFwd, pitch, viewHalf(), collide(pos, r), tune, drawFill(draw), canJoin() }
  */
 export function createCoop(g) {
   const { scene, camera, hunters, party, state } = g;
@@ -150,7 +150,7 @@ export function createCoop(g) {
 
   // View/Back on a controller: join with it, or leave if it is player 2's.
   input.on('join', (slot, src) => {
-    if (!src || state.paused) return;
+    if (!src || state.paused || !g.canJoin()) return;
     if (duo()) {
       if (src === source) leave();
     } else join(src);
