@@ -2,12 +2,17 @@
 // join: one tank, one healer. Each rolls a class, a personality, a skill level matched to
 // the tier, a player-style name and colors, so parties feel like people you queued with.
 //
+// Hunters are the humans (main.js's player objects, `isPlayer`). There can be two on one
+// device (src/coop.js). A second hunter takes a bot's place, so the party stays at
+// three, and every rule below treats hunters and bots alike as "actors".
+//
 // Rules here:
 //  - Threat: enemies attack whoever holds the most threat (WoW style). Slimes ignore it
 //    and go for the nearest party member. Taunts force a target for a few seconds.
 //  - Bots read telegraphs: any orange-red danger decal they have seen for longer than
 //    their reaction time is a zone to step out of.
 //  - Downed and revive: 0 HP puts a member down for 12 s. Stand next to them to revive.
+//    A downed hunter's clock only runs while no other hunter is standing.
 //  - Orders: 1 focus the creature under the cursor, 2 regroup on me, 3 hold here.
 //  - Human touches: pings, emotes, short chat lines (can be turned off).
 import * as THREE from 'three';
@@ -156,7 +161,10 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   let focus = null;
   let regroupT = 0;
   let hold = null;
-  let playerDown = null;
+  let hunters = []; // the humans: main.js's player objects
+  let botsWanted = active ? 2 : 0;
+  let enabled = true; // false for stills: no party at all
+  let regroupOn = null;
   let tier = 1;
   let chatOn = store.get('archer-botchat') !== '0';
 
@@ -172,6 +180,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   const framesEl = root.querySelector('.party-frames');
   const chatEl = root.querySelector('.party-chat');
   const tagsEl = root.querySelector('.party-tags');
+  const ordersEl = root.querySelector('.party-orders');
   root.style.display = active ? '' : 'none';
 
   const pingGeo = new THREE.RingGeometry(0.7, 0.85, 32);
@@ -259,20 +268,53 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     focus = null;
     regroupT = 0;
     hold = null;
-    playerDown = null;
+    regroupOn = null;
+    for (const h of hunters) h.rez = 0;
   }
 
-  // A new party for every run: one tank, one healer.
+  // The party is three: every hunter past the first takes a bot's place.
+  const botCount = () => (enabled ? Math.max(0, Math.min(botsWanted, 3 - Math.max(1, hunters.length))) : 0);
+  function refresh() {
+    party.active = enabled && (botsWanted > 0 || hunters.length > 1);
+    root.style.display = party.active ? '' : 'none';
+    ordersEl.style.display = members.length ? '' : 'none';
+  }
+  // Who is playing. Call when a hunter joins or leaves; a bot steps out for a new hunter
+  // right away, and comes back with the next run when one leaves.
+  function setHunters(list) {
+    hunters = list;
+    for (const h of hunters) h.isPlayer = true;
+    for (const e of party.enemies || []) e.tgtT = 0; // nobody keeps hunting a hunter who left
+    const extra = members.length - botCount();
+    for (let i = 0; i < extra; i++) {
+      const m = members.splice(Math.floor(Math.random() * members.length), 1)[0];
+      scene.remove(m.hero.g);
+      m.bar.dispose(scene);
+      m.tag.remove();
+      for (const e of party.enemies || []) if (e.threat) e.threat.delete(m);
+    }
+    if (extra > 0) renderFrames();
+    refresh();
+  }
+  // How much tougher non-slime creatures are: the full bonus at a party of three.
+  const hpMul = () => (party.active ? 1 + ((PARTY.enemyHpMul - 1) * (Math.max(1, hunters.length) + members.length - 1)) / 2 : 1);
+
+  // A new party for every run: one tank, one healer (one of the two with two hunters).
   function reset(newTier = 1) {
     clear();
     tier = newTier;
-    if (!party.active) return;
+    refresh();
+    const n = botCount();
+    if (!party.active || !n) return renderFrames();
     const used = new Set();
-    const tank = makeMember('tank', used);
-    const healer = makeMember('healer', used);
-    members.push(tank, healer);
-    tank.pos.set(-1.6, 0, 1.2);
-    healer.pos.set(1.6, 0, 1.6);
+    const roles = n >= 2 ? ['tank', 'healer'] : [Math.random() < 0.5 ? 'tank' : 'healer'];
+    for (const role of roles) {
+      const m = makeMember(role, used);
+      members.push(m);
+      if (role === 'tank') m.pos.set(-1.6, 0, 1.2);
+      else m.pos.set(1.6, 0, 1.6);
+    }
+    refresh();
     renderFrames();
     chatEl.innerHTML = '';
     // They say hello once they have "loaded in".
@@ -295,13 +337,17 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     });
   }
 
-  const alive = (a) => a && !a.down && !(a.isPlayer && playerDown);
-  const actors = (player) => {
+  const alive = (a) => a && !a.down && !a.downed;
+  // Everyone who can still fight: standing hunters, then standing bots.
+  const actors = () => {
     const out = [];
-    if (!playerDown) out.push(player);
+    for (const h of hunters) if (!h.downed) out.push(h);
     for (const m of members) if (!m.down) out.push(m);
     return out;
   };
+  const near = (a, b, d) => Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) < d;
+  // The hunter a bot plays around: the standing one closest to `pos`.
+  const lead = (pos, fallback) => nearest(hunters.filter((h) => !h.downed), pos) || hunters[0] || fallback;
 
   // ---- Threat ----
   function addThreat(e, actor, amount) {
@@ -345,8 +391,8 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   // Who this creature attacks right now.
   function targetFor(e, player) {
     if (e.tgtT > 0 && e.tgt && alive(e.tgt)) return e.tgt;
-    const list = actors(player);
-    if (!list.length) return player;
+    const list = actors();
+    if (!list.length) return hunters[0] || player;
     let t = null;
     if (e.tauntT > 0 && list.includes(e.tauntBy)) t = e.tauntBy;
     else if (SLIMES.has(e.typeId)) t = nearest(list, e.pos);
@@ -362,7 +408,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     if (!e._pctx) e._pctx = Object.create(base);
     const c = e._pctx;
     c.player = t;
-    c.hurtPlayer = t === base.player ? base.hurtPlayer : (amount, from, by) => damage(t, amount, from, by);
+    c.hurtPlayer = t.isPlayer ? (amount, from, by) => base.hurtPlayer(amount, from, by, t) : (amount, from, by) => damage(t, amount, from, by);
     return c;
   }
 
@@ -393,11 +439,11 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     say(m, 'down', true);
     for (const e of party.enemies || []) if (e.threat) e.threat.delete(m);
   }
-  function heal(target, amount, player, healer) {
+  function heal(target, amount, healer) {
     if (!target) return 0;
-    if (target === player) {
-      if (playerDown) return 0;
-      return party.healPlayer(amount);
+    if (target.isPlayer) {
+      if (target.downed) return 0;
+      return party.healPlayer(amount, target);
     }
     if (target.down) return 0;
     const before = target.hp;
@@ -406,18 +452,20 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     if (got > 0 && healer) for (const e of party.enemies || []) if (e.threat && e.threat.size) addThreat(e, healer, got * 0.5 / Math.max(1, (party.enemies || []).length));
     return got;
   }
-  function frac(a, player) {
-    if (a === player) return playerDown ? 0 : player.hp / party.playerMax();
+  function frac(a) {
+    if (a.isPlayer) return a.downed ? 0 : a.hp / party.playerMax(a);
     return a.down ? 0 : a.hp / a.maxHp;
   }
 
-  // Player at 0 HP goes down instead of dying, while someone can still pick them up.
-  function tryDownPlayer() {
-    if (!party.active || !members.some((m) => !m.down)) return false;
-    playerDown = { t: PARTY.downTime };
-    for (const e of party.enemies || []) if (e.threat) e.threat.clear();
-    const h = members.find((m) => m.role === 'healer' && !m.down) || members.find((m) => !m.down);
-    if (h) say(h, 'reviving', true);
+  // A hunter at 0 HP goes down instead of dying, while someone can still pick them up:
+  // another hunter or a bot. main.js sets `downed` when this says yes.
+  function tryDownPlayer(h = hunters[0]) {
+    if (!party.active || !h || !actors().some((a) => a !== h)) return false;
+    h.downT = PARTY.downTime;
+    h.rez = 0;
+    for (const e of party.enemies || []) if (e.threat) e.threat.delete(h);
+    const m = members.find((x) => x.role === 'healer' && !x.down) || members.find((x) => !x.down);
+    if (m) say(m, 'reviving', true);
     return true;
   }
 
@@ -484,7 +532,6 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   }
 
   function thinkTank(m, ctx, foes) {
-    const { player } = ctx;
     const C = CLASSES[m.cls];
     const healer = members.find((x) => x.role === 'healer');
     let tgt = null;
@@ -499,7 +546,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         m.cd.taunt = 7;
         ping(t.pos);
         bubble(m, 'Taunt!', true);
-        if (t.tgt === player && Math.random() < 0.5) say(m, 'pull');
+        if (t.tgt && t.tgt.isPlayer && Math.random() < 0.5) say(m, 'pull');
         tgt = tgt || t;
       }
     }
@@ -531,6 +578,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     m.target = tgt;
     if (tgt) {
       // Stand on the far side so the creature turns its back on the ranger.
+      const player = lead(tgt.pos, ctx.player);
       tmp.set(tgt.pos.x - player.pos.x, 0, tgt.pos.z - player.pos.z);
       if (tmp.lengthSq() < 0.01) tmp.set(1, 0, 0);
       tmp.normalize().multiplyScalar((tgt.r || 0.6) + 0.75);
@@ -540,18 +588,17 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       if (d < (tgt.r || 0.6) + 1.4) m.goal.lerp(tgt.pos, 0.2);
     } else {
       // Nothing to fight: stay a step ahead of the ranger toward the middle.
+      const player = lead(m.pos, ctx.player);
       m.goal.set(player.pos.x * 0.8 - 1.4, 0, player.pos.z * 0.8 - 1);
     }
     void C;
   }
 
   function thinkHealer(m, ctx, foes) {
-    const { player } = ctx;
     const C = CLASSES[m.cls];
-    const all = [player, ...members];
+    const all = [...hunters, ...members];
     // Revive first, if it is safe.
-    const downed = [];
-    if (playerDown) downed.push(player);
+    const downed = hunters.filter((h) => h.downed);
     for (const x of members) if (x !== m && x.down && !x.out) downed.push(x);
     let rez = null;
     for (const d of downed) {
@@ -568,6 +615,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       m.rezTarget = null;
       // Keep the group in reach but stay away from the fight.
       const tank = members.find((x) => x.role === 'tank' && !x.down);
+      const player = lead(m.pos, ctx.player);
       const anchor = PERSONALITIES[m.pers].protect || !tank ? player.pos : tmp2.copy(player.pos).lerp(tank.pos, 0.35);
       let ax = 0;
       let az = 0;
@@ -590,8 +638,8 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     let wf = 1;
     for (const a of all) {
       if (a === m && m.down) continue;
-      if (a.down || (a === player && playerDown)) continue;
-      let f = frac(a, player);
+      if (a.down || a.downed) continue;
+      let f = frac(a);
       if (threatZone(m, a.pos.x, a.pos.z, -0.2)) f -= 0.25;
       if (f < wf) {
         wf = f;
@@ -603,33 +651,33 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       if (dist < 11) {
         if (C.heal === 'orb') {
           launch('orb', m.pos, worst, () => {
-            heal(worst, 14, player, m);
+            heal(worst, 14, m);
             if (worst.isAlly) {
               worst.hot = 4;
               worst.hotT = 3;
-            } else party.hotPlayer(4, 3);
+            } else party.hotPlayer(4, 3, worst);
           }, '#c9f5b0');
           m.cd.heal = 1.8;
         } else if (C.heal === 'shield') {
           if (worst.isAlly) worst.shield = Math.max(worst.shield, 25);
-          else party.shieldPlayer(25);
-          heal(worst, 8, player, m);
+          else party.shieldPlayer(25, worst);
+          heal(worst, 8, m);
           ping(worst.pos, '#d9d4ff');
           m.cd.heal = 3.2;
         } else {
           const at = worst.pos.clone();
           launch('potion', m.pos, at, () => {
-            for (const a of [player, ...members]) if (Math.hypot(a.pos.x - at.x, a.pos.z - at.z) < 2.6) heal(a, 18, player, m);
+            for (const a of all) if (Math.hypot(a.pos.x - at.x, a.pos.z - at.z) < 2.6) heal(a, 18, m);
             party.fx?.burst(new THREE.Vector3(at.x, 0.4, at.z), '#d8f5a0', 14, { speed: 3, up: 2, size: 0.1, life: 0.5 });
           }, '#e9e0b0');
           m.cd.heal = 2.4;
         }
-        if (worst === player && Math.random() < 0.15) say(m, 'heal');
+        if (worst.isPlayer && Math.random() < 0.15) say(m, 'heal');
       }
     }
     // Druid ring when several are hurt.
     if (C.heal === 'orb' && m.cd.ring <= 0) {
-      const hurt = all.filter((a) => !a.down && !(a === player && playerDown) && frac(a, player) < 0.75);
+      const hurt = all.filter((a) => !a.down && !a.downed && frac(a) < 0.75);
       if (hurt.length >= 2) {
         m.cd.ring = 11;
         const c = hurt.reduce((v, a) => v.add(a.pos), new THREE.Vector3()).multiplyScalar(1 / hurt.length);
@@ -656,8 +704,8 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   function update(dt, ctx) {
     if (!party.active) return;
     time += dt;
-    const { player, enemies, collide, playR } = ctx;
-    player.isPlayer = true;
+    const { enemies, collide, playR } = ctx;
+    if (ctx.hunters && ctx.hunters !== hunters) setHunters(ctx.hunters);
     party.enemies = enemies;
     const foes = liveEnemies(enemies);
     for (const e of enemies) {
@@ -673,22 +721,26 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     if (regroupT > 0) regroupT -= dt;
     if (hold && (hold.t -= dt) <= 0) hold = null;
 
-    // The player, down.
-    if (playerDown) {
-      playerDown.t -= dt;
-      const rescuer = members.find((m) => !m.down && Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) < PARTY.reviveRange);
+    // Hunters who are down. Anyone standing next to one picks them up: the other hunter
+    // or a bot. The clock only runs while no hunter is on their feet.
+    const hunterUp = hunters.some((h) => !h.downed);
+    for (const h of hunters) {
+      if (!h.downed) continue;
+      if (!hunterUp) h.downT -= dt;
+      const rescuer = actors().find((a) => near(a, h, PARTY.reviveRange));
       if (rescuer) {
-        playerDown.rez = (playerDown.rez || 0) + dt;
-        if (playerDown.rez >= PARTY.reviveTime) {
-          playerDown = null;
-          party.revivePlayer(PARTY.reviveHp);
-          say(rescuer, 'reviving');
+        h.rez = (h.rez || 0) + dt;
+        if (h.rez >= PARTY.reviveTime) {
+          h.rez = 0;
+          party.revivePlayer(PARTY.reviveHp, h);
+          if (rescuer.isAlly) say(rescuer, 'reviving');
         }
-      } else if (playerDown.rez) playerDown.rez = Math.max(0, playerDown.rez - dt * 0.5);
-      if (playerDown && (playerDown.t <= 0 || !members.some((m) => !m.down))) {
-        playerDown = null;
-        party.wipe();
-      }
+      } else if (h.rez) h.rez = Math.max(0, h.rez - dt * 0.5);
+    }
+    // The run is lost when no hunter stands and nobody can reach one in time.
+    if (hunters.length && hunters.every((h) => h.downed) && (!members.some((m) => !m.down) || hunters.every((h) => h.downT <= 0))) {
+      for (const h of hunters) h.rez = 0;
+      party.wipe();
     }
 
     for (const m of members) {
@@ -698,13 +750,13 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       m.hurtT = Math.max(0, (m.hurtT || 0) - dt * 4);
       if (m.hotT > 0) {
         m.hotT -= dt;
-        heal(m, m.hot * dt, player, null);
+        heal(m, m.hot * dt, null);
       }
       if (m.down) {
         if (!m.out) {
           m.downT -= dt;
           // Revived by the ranger standing close, or by a healer bot.
-          const byPlayer = !playerDown && Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z) < PARTY.reviveRange;
+          const byPlayer = hunters.some((h) => !h.downed && near(h, m, PARTY.reviveRange));
           const byBot = members.some((x) => x !== m && !x.down && x.rezTarget === m && Math.hypot(x.pos.x - m.pos.x, x.pos.z - m.pos.z) < PARTY.reviveRange);
           if (byPlayer || byBot) m.rez = (m.rez || 0) + dt;
           else if (m.rez) m.rez = Math.max(0, m.rez - dt * 0.5);
@@ -727,7 +779,10 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         if (m.role === 'tank') thinkTank(m, ctx, foes);
         else thinkHealer(m, ctx, foes);
         // Orders win over the plan, but never over a telegraph.
-        if (regroupT > 0) m.goal.set(player.pos.x + (m.role === 'tank' ? -1.3 : 1.3), 0, player.pos.z + 1);
+        if (regroupT > 0) {
+          const on = regroupOn && !regroupOn.downed ? regroupOn : lead(m.pos, ctx.player);
+          m.goal.set(on.pos.x + (m.role === 'tank' ? -1.3 : 1.3), 0, on.pos.z + 1);
+        }
         if (hold) m.goal.set(hold.pos.x + (m.role === 'tank' ? -0.8 : 0.8), 0, hold.pos.z);
         const hit = threatZone(m, m.pos.x, m.pos.z);
         if (hit) escapeFrom(hit, m.pos.x, m.pos.z, m.goal);
@@ -736,7 +791,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
           if (g) escapeFrom(g, m.goal.x, m.goal.z, m.goal);
         }
         // Idle between waves: drift and fidget.
-        if (!foes.length && !playerDown && Math.random() < 0.02) emote(m, pick(['shrug', 'flex', 'point']));
+        if (!foes.length && hunterUp && Math.random() < 0.02) emote(m, pick(['shrug', 'flex', 'point']));
       }
       // Move.
       tmp.set(m.goal.x - m.pos.x, 0, m.goal.z - m.pos.z);
@@ -774,7 +829,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
           const dmg = C.dmg * (1 + 0.1 * (tier - 1));
           party.hitEnemy(e, dmg, m, C.knock ? tmp2.set(e.pos.x - m.pos.x, 0, e.pos.z - m.pos.z).normalize().multiplyScalar(C.knock) : null);
           addThreat(e, m, dmg * 3);
-          if (C.leech) heal(m, C.leech, player, null);
+          if (C.leech) heal(m, C.leech, null);
         }
       }
       // Reviving pose.
@@ -786,7 +841,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     for (let i = party.rings.length - 1; i >= 0; i--) {
       const r = party.rings[i];
       r.t -= dt;
-      for (const a of [player, ...members]) if (Math.hypot(a.pos.x - r.x, a.pos.z - r.z) < 3) heal(a, 6 * dt, player, r.healer);
+      for (const a of [...hunters, ...members]) if (Math.hypot(a.pos.x - r.x, a.pos.z - r.z) < 3) heal(a, 6 * dt, r.healer);
       if (Math.random() < dt * 20) party.fx?.burst(new THREE.Vector3(r.x + (Math.random() - 0.5) * 5, 0.2, r.z + (Math.random() - 0.5) * 5), '#c9f5b0', 1, { speed: 0.3, up: 1.5, size: 0.08, life: 0.7, gravity: -1 });
       if (r.t <= 0) party.rings.splice(i, 1);
     }
@@ -867,7 +922,6 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         m.frame.state.textContent = m.down ? (m.out ? 'Out until the wave ends' : m.rez ? `Reviving ${Math.round((m.rez / PARTY.reviveTime) * 100)}%` : `Down ${Math.ceil(m.downT)} s, stand next to them`) : '';
       }
     }
-    party.downInfo = playerDown ? { t: playerDown.t, rez: (playerDown.rez || 0) / PARTY.reviveTime } : null;
   }
 
   // ---- Orders ----
@@ -884,6 +938,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       ping(e.pos, '#bff8ff');
     } else if (n === 2) {
       regroupT = PARTY.orderTime;
+      regroupOn = player;
       hold = null;
       ping(player.pos, '#bff8ff');
     } else if (n === 3) {
@@ -895,7 +950,9 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   }
 
   // ---- Events ----
-  function onWaveClear(player) {
+  function onWaveClear() {
+    // A hunter still down when the glade falls quiet gets back up.
+    for (const h of hunters) if (h.downed) party.revivePlayer(PARTY.reviveHp, h);
     for (const m of members) {
       if (m.down) {
         m.down = false;
@@ -908,7 +965,6 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     const m = pick(members);
     if (m && Math.random() < 0.35) say(m, 'wave');
     if (m && Math.random() < 0.3) emote(m, pick(['cheer', 'flex', 'dance']));
-    void player;
   }
   function onGuardian(e) {
     const m = members.find((x) => x.role === 'tank') || members[0];
@@ -960,18 +1016,20 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     if (!on) chatEl.innerHTML = '';
   }
   function setActive(on) {
-    party.active = on;
-    root.style.display = on ? '' : 'none';
+    enabled = on;
+    refresh();
     if (!on) clear();
   }
 
   const party = {
-    active, members, rings: [], enemies: null, fx: null, downInfo: null,
+    active, members, rings: [], enemies: null, fx: null,
     reset, update, updateHud, targetFor, ctxFor, addThreat, damage, areaHit, segHit, contact, tryDownPlayer, order,
-    onWaveClear, onGuardian, onGuardianKill, onPerfectKill, onEnd, setChat, setActive,
+    onWaveClear, onGuardian, onGuardianKill, onPerfectKill, onEnd, setChat, setActive, setHunters, hpMul,
     get chatOn() { return chatOn; },
-    get playerDown() { return !!playerDown; },
-    // Filled in by main.js:
+    get hunters() { return hunters; },
+    // Filled in by main.js. Each takes the hunter it is for as its last argument:
+    // healPlayer(amount, h), hotPlayer(perSec, secs, h), shieldPlayer(amount, h),
+    // revivePlayer(frac, h), playerMax(h).
     hitEnemy: () => {}, healPlayer: () => 0, hotPlayer: () => {}, shieldPlayer: () => {}, revivePlayer: () => {}, wipe: () => {}, playerMax: () => 100, onThorns: null,
   };
   return party;

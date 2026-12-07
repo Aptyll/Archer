@@ -43,3 +43,5 @@ jobs:
         run: node tools/touch.mjs
       - name: Controller check
         run: node tools/gamepad.mjs
+      - name: Two-hunter check
+        run: node tools/coop.mjs

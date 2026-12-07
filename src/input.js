@@ -73,7 +73,7 @@ export const input = {
       },
       use() {
         src.lastUsed = now();
-        input.device = kind;
+        if (!(src.slot > 0)) input.device = kind; // hints follow the first player's device
       },
       aim(x, y, dist) {
         const l = Math.hypot(x, y);

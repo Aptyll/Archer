@@ -18,6 +18,7 @@ npm run launch   # a fresh visit with no test hook reaches wave 1 (title, warm-u
 npm run touch    # touch controls on an emulated phone: sticks, draw and release, buttons, pinch
 npm run gamepad  # a simulated controller plays through every controller rule
 npm run layout   # checks the hand-placed cover against its rules, scores it, draws it top-down
+npm run coop     # two hunters on one device: join, own input, down and pick-up, shared camera, whole run
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -73,6 +74,15 @@ and the key hints. It runs on every pull request. It checks rules, not how a thu
 feels: nobody in the cloud can hold a controller. When you change input, the pad
 layout or a menu's keys on purpose, update `tools/gamepad.mjs` in the same change.
 
+`npm run coop` checks the second hunter (local co-op, `src/coop.js`): it joins in its own
+input slot, moves, draws and rolls only from its own device, creatures hunt it, a fallen
+hunter is picked up by the other, the run ends when both are down, the one camera keeps
+both on screen, the fog of war sees for both, a second hunter takes one bot's place, two
+hunters can play the whole trial, and leaving puts the solo game back. Player 2 is driven
+through a virtual input source, and then through two fake gamepads behind the real
+Gamepad API (one controller with keyboard and mouse, and two controllers), so it needs
+no controller. It runs on every pull request and gates the deploy.
+
 ## Landing work
 
 - Run `npm run smoke` before you push. A red check on `main` blocks the deploy.
@@ -81,6 +91,13 @@ layout or a menu's keys on purpose, update `tools/gamepad.mjs` in the same chang
 - `src/main.js` is the shared hot file (loop, input, player, waves, damage, camera).
   Keep edits there as small as you can. A new system goes in its own module and is
   wired in with a few lines.
+- There can be two hunters (local co-op). In `src/main.js` nothing about "the player" is
+  a module variable any more: state, rig, aim and input buffers hang off a hunter in
+  `hunters`, and `updateHunter` is one body that runs for each. Inside it, `player`,
+  `archer`, `aimDir` and helpers such as `rolling()` already mean the hunter being
+  updated, so write there as before. Outside it, a function that acts on a hunter takes
+  one (`damagePlayer(amount, from, by, hunter)`, `fireArrow(hunter)`); with none given it
+  means the first. Anything that hits "the player" in an area loops over `hunters`.
 - Never skip or weaken the smoke check to get green. Fix the game.
 - Before you start building, fetch `main` and read its log. It changes several times
   an hour, and an hour-old picture of it is wrong.
@@ -113,7 +130,8 @@ layout or a menu's keys on purpose, update `tools/gamepad.mjs` in the same chang
 
 | File | What it holds |
 | --- | --- |
-| `src/main.js` | Game loop, input, player, bow draw, waves, damage, camera, test hooks |
+| `src/main.js` | Game loop, input, hunters (the player, and a second one in co-op), bow draw, waves, damage, camera, test hooks |
+| `src/coop.js`, `src/coop.css` | Local co-op: a second hunter on a second controller (its View button sends `join`, the same button leaves), player 2's look and draw ring, a ring under each hunter, the mark over a downed hunter, and the one shared camera (looks between the hunters, widens until both fit, then a leash). Values in `COOP` (panel: Two hunters). `?coop=1` starts with the second hunter in |
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
 | `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
@@ -141,7 +159,7 @@ layout or a menu's keys on purpose, update `tools/gamepad.mjs` in the same chang
 | `src/trialtrack.js` | The trial track: a bead per wave, diamonds for guardians, the current wave as a ring with one segment per creature, a sweep for the rest between waves. It shows under the wave banner between waves and as a wave begins, then leaves |
 | `src/edge-arrows.js` | Arrows on the screen edge that point at creatures in sight but out of view. They respect the fog of war; `EDGE` holds the switches (tuning panel, Edge arrows) |
 | `src/guardians.js` | Named guardians and the guardian bar |
-| `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. Off under `?test=1` unless `?party=1`; `?party=0` turns it off |
+| `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. It treats hunters (humans) and bots alike as actors: a second hunter takes one bot's place, and its rules run for two hunters even with no bots. Bots are off under `?test=1` unless `?party=1`; `?party=0` turns them off |
 | `src/gear.js`, `src/gearui.js` | Gear: six slots, item level, rarity, effects, guardian chests, final chest, gear screen (I), saved as `archer-gear`. Off under `?test=1` unless `?gear=1` |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
@@ -154,6 +172,7 @@ layout or a menu's keys on purpose, update `tools/gamepad.mjs` in the same chang
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
 | `tools/touch.mjs` | Touch check: real multi-touch on an emulated phone; `--shot file.png` saves a picture |
 | `tools/gamepad.mjs` | Controller check: a simulated pad through the real Gamepad API path |
+| `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, and the whole trial with two hunters |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
@@ -164,7 +183,7 @@ in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model 
 `?touch=1` forces the touch controls and phone settings on and `?touch=0` off,
 `?quality=mobile` or `?quality=high` forces a render preset,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
-still. There is one art style (toon); the old `?style` switch is gone.
+still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it). There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 
