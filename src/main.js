@@ -188,6 +188,7 @@ const fx = new Particles(scene, S);
 let shakeClock = 0; // own clock for the shake noise: advances wherever the camera does
 // Mud slows, short moss speeds up (src/ground.js).
 const ground = createGround(scene, S);
+const GROUND_NONE = { kind: 'grass', speed: 1, slide: 1 };
 const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
 
@@ -1576,7 +1577,10 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
   }
 
   // What is underfoot, eased so crossing an edge does not snap the speed.
-  const under = ground.at(player.pos.x, player.pos.z);
+  // Mud and moss are placed on the glade; another world (world.def, endless runs) has none.
+  const inGlade = !world.def || world.def.id === 'glade';
+  ground.group.visible = inGlade;
+  const under = inGlade ? ground.at(player.pos.x, player.pos.z) : GROUND_NONE;
   player.groundMul = (player.groundMul ?? 1) + (under.speed - (player.groundMul ?? 1)) * expK(GROUND.blendK, dt);
   const slideDrag = under.slide;
 
