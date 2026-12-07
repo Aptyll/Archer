@@ -22,6 +22,7 @@ const HINTS = {
   draw: 'Hold <kbd>LMB</kbd> to draw, release to shoot',
   full: 'Release <kbd>LMB</kbd> on the flash for a perfect, piercing shot',
   roll: '<kbd>Space</kbd> Roll through attacks',
+  open: 'It guards its front. Shoot when the ring lights: after its attack, or from behind',
 };
 
 // A straw practice target that plugs into the enemy list: arrows hit it, it shows an
@@ -264,6 +265,8 @@ export class Flow {
       if (!this.did.shot && state.waveT > 4) this.hint('draw');
       else if (!this.did.roll && state.damageTaken >= 30) this.hint('roll');
       else if (!this.did.full && state.kills >= 4) this.hint('full');
+      // Three arrows glanced off a guard and none found an opening yet: say how duels work.
+      else if (state.tally && (state.tally.guardHit || 0) >= 3 && !state.tally.openHit) this.hint('open');
     }
     if (this.hintId) {
       this.v.set(player.pos.x, 0, player.pos.z).project(camera);
