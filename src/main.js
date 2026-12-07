@@ -605,6 +605,8 @@ const touch = createTouch({
   blocked: () => state.paused || state.over || opening.active || wardrobe.active || gearUI.open,
   rollReady: () => player.dashCd <= 0,
   orders: () => party.active,
+  hunter: () => hunterOf(0),
+  targets: () => enemies,
 });
 // The gear screen (I, or the bag button on touch).
 function openGear() {
@@ -2152,6 +2154,7 @@ function step(dt) {
   if (!state.over && state.wave > 0) state.runTime += dt;
   world.update(state.time);
   pads.step(dt); // once per step, before any hunter reads its input
+  touch.step(dt);
   for (const h of hunters) {
     updatePlayer(dt, h);
     if (h.gloopT > 0) {
@@ -2185,6 +2188,7 @@ function step(dt) {
   hud.update(dt, hudCtx);
   coop.hud(dt);
   party.updateHud(dt, state.over || state.paused);
+  touch.hud(party.active ? party.members : null, camera, state.over || state.paused);
   updateDownUi(dt);
   guardianBar.update(dt, enemies);
   drawHitboxes();
