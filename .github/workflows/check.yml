@@ -63,3 +63,6 @@ jobs:
       - name: Trial rules check
         if: ${{ !cancelled() }}
         run: node tools/rules.mjs
+      - name: Perk check
+        if: ${{ !cancelled() }}
+        run: node tools/perks.mjs
