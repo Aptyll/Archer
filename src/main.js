@@ -26,6 +26,7 @@ import { prewarm, guests, PREWARM } from './prewarm.js';
 import { createHeroPop, HERO } from './heropop.js';
 import { store } from './store.js';
 import { createCamZoom, ZOOM_TUNE } from './camzoom.js';
+import { createGround, GROUND } from './ground.js';
 import { input } from './input.js';
 import { createTouch, MOBILE, TOUCH } from './touch.js';
 import { QUALITY } from './quality.js';
@@ -94,6 +95,10 @@ const TUNE = {
   slideMaxTime: 1.4,
   slideSteerK: 4, // how fast the slide direction bends toward held keys
   slideCooldown: 0.35,
+  vaultMaxH: 1.2, // a slide hops over cover this low or lower (logs, stumps, small rocks)
+  vaultReach: 0.25, // how close to the cover the hop starts
+  vaultMaxDist: 3.6, // longest hop; cover deeper than this stops the slide as before
+  vaultLift: 0.3, // apex above the cover's top, m
   readyFlash: 1, // roll-ready sparkle and cape toss, 0 turns it off
   skidMin: 0.7, // share of top speed a hard stop or reversal needs to kick up dust
   camFollowK: 8,
@@ -180,6 +185,9 @@ const world = buildWorld(scene, S, M, mulberry32(1337));
 // Fog of war: what the hunter can see (src/vision.js). Post dims the rest.
 const vision = (post.vision = createVision({ colliders: world.colliders, half: PLAY_R + 11, dangerColor: P.danger }));
 const fx = new Particles(scene, S);
+let shakeClock = 0; // own clock for the shake noise: advances wherever the camera does
+// Mud slows, short moss speeds up (src/ground.js).
+const ground = createGround(scene, S);
 const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
 
@@ -226,6 +234,9 @@ function makeHunter(rig, slot = 0) {
     ghostT: 0,
     slideT: -1,
     slideCd: 0,
+    vaultT: -1,
+    vault: null,
+    groundMul: 1,
     bar: new HpBar(scene, { width: 1.15, height: 0.11, color: '#7be36b', sub: '#bff8ff', seg: 'hunter', max: () => TUNE.maxHp }),
   };
   // The helpers updateHunter calls, bound to this hunter.
@@ -250,7 +261,7 @@ function resetHunter(h, x = 0, z = 0) {
   Object.assign(h, {
     hp: TUNE.maxHp, drawing: false, draw: 0, fullFlash: false, invuln: 0, stepT: 0, dashCd: 0,
     rollAge: -1, rollEase: 0, rollV0: 0, rollV1: 0, endLag: 0, hurtT: 0, deadT: -1, releaseQueued: false, recoverT: 1, drawAge: 0, speedMul: 1,
-    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false, slideT: -1, slideCd: 0,
+    fullAge: -1, glintT: 0, ghostT: 0, drawBuffered: false, slideT: -1, slideCd: 0, vaultT: -1, vault: null, groundMul: 1,
     downed: false, downT: 0, rez: 0, shield: 0, hot: 0, hotT: 0, gloopT: 0, nockT: 0, rollBuf: 0, slideBuf: 0,
   });
   h.bar.set(1);
@@ -817,6 +828,8 @@ async function toggleGui() {
   f('Bow', [['drawTime', 0.2, 2, 0.05], ['drawSlow', 0.1, 1, 0.01], ['drawSlowFull', 0.1, 1, 0.01], ['drawSlowIn', 0, 0.5, 0.01], ['releaseRecover', 0, 0.6, 0.01], ['releaseNudge', 0, 2, 0.05]]);
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01], ['rollExitSpeed', 0, 14, 0.1], ['rollCarry', 0, 1, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
+  f('Vault', [['vaultMaxH', 0, 2, 0.05], ['vaultReach', 0, 1, 0.05], ['vaultMaxDist', 1, 6, 0.1], ['vaultLift', 0, 1, 0.05]]);
+  f('Ground', []).add(GROUND, 'mudSpeed', 0.3, 1, 0.01).parent.add(GROUND, 'mudSlide', 1, 8, 0.1).parent.add(GROUND, 'mossSpeed', 1, 1.5, 0.01);
   f('Movement effects', [['readyFlash', 0, 2, 0.05], ['skidMin', 0, 1.5, 0.05]]);
   {
     const b = gui.addFolder('Bow curve');
@@ -1422,6 +1435,36 @@ function fireArrow(player = hunters[0]) {
 
 const rolling = (player = hunters[0]) => player.rollAge >= 0;
 const sliding = (player = hunters[0]) => player.slideT >= 0;
+// A slide that meets low cover hops it: where the hop lands, or null when the cover is
+// too tall, the far side is blocked by tall cover or the rim, or it is too deep.
+function vaultLanding(pos, dir, r) {
+  let hit = null;
+  for (const c of world.colliders) {
+    const dx = c.x - pos.x;
+    const dz = c.z - pos.z;
+    const d = Math.hypot(dx, dz) || 1e-6;
+    if (d > c.r + r + TUNE.vaultReach) continue;
+    if ((dx * dir.x + dz * dir.z) / d < 0.5) continue;
+    if (c.h > TUNE.vaultMaxH) return null;
+    hit = hit && hit.h >= c.h ? hit : c;
+  }
+  if (!hit) return null;
+  for (let s = 0.2; s <= TUNE.vaultMaxDist; s += 0.1) {
+    const x = pos.x + dir.x * s;
+    const z = pos.z + dir.z * s;
+    if (Math.hypot(x, z) > PLAY_R - r) return null;
+    let blocked = false;
+    for (const c of world.colliders) {
+      if (Math.hypot(x - c.x, z - c.z) < c.r + r) {
+        if (c.h > TUNE.vaultMaxH) return null;
+        blocked = true;
+      }
+    }
+    if (!blocked) return { x, z, dist: s, h: hit.h };
+  }
+  return null;
+}
+
 function startSlide(dir, speed, player = hunters[0]) {
   player.slideT = 0;
   const v = Math.min(TUNE.slideMaxSpeed, Math.max(speed, TUNE.topSpeed * TUNE.slideBoost));
@@ -1432,6 +1475,10 @@ function startSlide(dir, speed, player = hunters[0]) {
 }
 function endSlide(player = hunters[0]) {
   player.slideT = -1;
+  if (player.vaultT >= 0) {
+    player.vaultT = -1;
+    player.pos.y = 0;
+  }
   player.slideCd = TUNE.slideCooldown;
   // Hand off to normal movement without the draw slowdown snapping in.
   player.speedMul = 1;
@@ -1493,7 +1540,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
   }
   player.rollBuf = Math.max(0, player.rollBuf - dt);
   player.endLag = Math.max(0, player.endLag - dt);
-  if (player.rollBuf > 0 && player.dashCd <= 0 && !rolling() && !state.over) {
+  if (player.rollBuf > 0 && player.dashCd <= 0 && !rolling() && !(player.vaultT >= 0) && !state.over) {
     player.rollBuf = 0;
     // Linear speed profile from v0 to v1 that covers rollDist (more if entered fast),
     // ending at a speed running or a slide can take over without a brake.
@@ -1528,15 +1575,42 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     startSlide(tmp.set(player.vel.x, 0, player.vel.z).divideScalar(hspd), hspd);
   }
 
-  if (sliding()) {
+  // What is underfoot, eased so crossing an edge does not snap the speed.
+  const under = ground.at(player.pos.x, player.pos.z);
+  player.groundMul = (player.groundMul ?? 1) + (under.speed - (player.groundMul ?? 1)) * expK(GROUND.blendK, dt);
+  const slideDrag = under.slide;
+
+  if (sliding() && player.vaultT >= 0) {
+    // ---- Vault: an arc over low cover that keeps the slide's speed. ----
+    const vt = player.vault;
+    player.vaultT = Math.min(vt.dur, player.vaultT + dt);
+    const k = player.vaultT / vt.dur;
+    player.pos.x = vt.fx + (vt.tx - vt.fx) * k;
+    player.pos.z = vt.fz + (vt.tz - vt.fz) * k;
+    player.pos.y = Math.sin(Math.PI * k) * (vt.h + TUNE.vaultLift);
+    if (k >= 1) {
+      player.vaultT = -1;
+      player.pos.y = 0;
+      fx.burst(tmp.set(player.pos.x, 0.1, player.pos.z), P.dust, 7, { speed: 2.2, up: 1.2, size: 0.13, life: 0.45 });
+      world.foliage.kick(player.pos.x, player.pos.z, player.vel.x, player.vel.z);
+      if (!inp.slideHeld || state.over) endSlide();
+    }
+  } else if (sliding()) {
     player.slideT += dt;
-    const floor = TUNE.topSpeed * TUNE.slideFloor;
+    const floor = TUNE.topSpeed * TUNE.slideFloor * player.groundMul;
     const v0 = Math.hypot(player.vel.x, player.vel.z);
-    const v = v0 > floor ? floor + (v0 - floor) * Math.exp(-TUNE.slideFriction * dt) : v0 * Math.exp(-TUNE.slideFriction * dt);
+    const fr = TUNE.slideFriction * slideDrag;
+    const v = v0 > floor ? floor + (v0 - floor) * Math.exp(-fr * dt) : v0 * Math.exp(-fr * dt);
     const dir = tmp.set(player.vel.x, 0, player.vel.z).normalize();
     if (move.lengthSq() > 0) dir.lerp(move, expK(TUNE.slideSteerK, dt)).normalize();
     player.vel.copy(dir).multiplyScalar(v);
-    player.pos.addScaledVector(player.vel, dt);
+    const hop = TUNE.vaultMaxH > 0 ? vaultLanding(player.pos, dir, TUNE.playerR) : null;
+    if (hop) {
+      player.vaultT = 0;
+      player.vault = { fx: player.pos.x, fz: player.pos.z, tx: hop.x, tz: hop.z, h: hop.h, dur: Math.max(0.2, hop.dist / Math.max(v, TUNE.topSpeed)) };
+      fx.burst(tmp.set(player.pos.x, 0.1, player.pos.z), P.dust, 5, { speed: 1.8, up: 1.4, size: 0.12, life: 0.4 });
+      sfx.slide();
+    } else player.pos.addScaledVector(player.vel, dt);
     player.stepT -= dt;
     if (player.stepT <= 0) {
       player.stepT = 0.05;
@@ -1592,7 +1666,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     if (player.endLag > 0 || player.deadT >= 0) mul = 0;
     player.speedMul = mul;
     const vlen = Math.hypot(player.vel.x, player.vel.z);
-    let cap = TUNE.topSpeed * mul;
+    let cap = TUNE.topSpeed * mul * player.groundMul;
     // Momentum: keep speed above run speed while moving the same way, bleeding it off
     // at overspeedDecay per second; the direction still follows the keys at accelK.
     let over = false;
@@ -1628,7 +1702,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     }
     player.pos.addScaledVector(player.vel, dt);
   }
-  if (collideCircle(player.pos, TUNE.playerR) && sliding()) {
+  if (!(player.vaultT >= 0) && collideCircle(player.pos, TUNE.playerR) && sliding()) {
     player.vel.multiplyScalar(0.5);
     endSlide();
   }
@@ -1966,10 +2040,11 @@ function updateCamera(dt) {
   } else if (zoomed) resize();
 
   state.shake = Math.max(0, state.shake - dt * 1.6);
+  shakeClock += dt;
   const sh = state.shake * state.shake * OPTIONS.shake; // the player's own setting
   camera.position.copy(camTarget).add(camOffset);
   // Smooth noise (layered sines) instead of per-frame jitter: reads as a jolt, not a buzz.
-  const nt = state.time * 23;
+  const nt = shakeClock * 23;
   camera.position.x += (Math.sin(nt * 1.0) * 0.6 + Math.sin(nt * 2.3 + 1.7) * 0.4) * sh * 0.75;
   camera.position.z += (Math.sin(nt * 1.3 + 4.1) * 0.6 + Math.sin(nt * 2.9 + 0.6) * 0.4) * sh * 0.75;
   camera.lookAt(camera.position.x - camOffset.x, camera.position.y - camOffset.y, camera.position.z - camOffset.z);
@@ -2268,7 +2343,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision, settings, sfx, playR: PLAY_R,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, ground, GROUND, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision, settings, sfx, playR: PLAY_R,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (player.rollBuf = TUNE.rollBuffer),
     slide: () => (player.slideBuf = TUNE.rollBuffer),
