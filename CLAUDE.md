@@ -22,6 +22,7 @@ npm run coop     # two hunters on one device: join, own input, down and pick-up,
 npm run warmup   # the first-run warm-up can be finished: five steps, the guarded target, Enter skips
 npm run settings # the settings plaque: each row applies and is remembered, with mouse, controller and touch
 npm run sound    # renders every sound effect and music mood offline and measures it (levels, tuning, tells)
+npm run samelook # old render path against the fast one, pixel by pixel (about 10 minutes, run by hand)
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -37,6 +38,18 @@ into one mesh per material (`bakeStatic` in `src/world.js`). The ranger is 78 me
 per frame (4096 px shadow map, color pass, normal pass for the ink outlines), so every
 new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for anything
 repeated, and run `npm run perf` before and after adding world detail.
+
+Speed work must not change the picture (Noah, 7 December: the game has to run better
+at the same visual detail; lowering settings is not the answer). `npm run samelook`
+is the proof: it loads staged stills twice, once with `?fast=0` (the old path) and once
+without, with fixed dice and a clock that counts frames, and compares every pixel. On
+7 December the sun's shadow work (src/shadows.js) differed from the old path by at most
+1 level of 255 on about 0.02% of pixels, and two of its three parts by nothing at all.
+`node tools/samelook.mjs A B` compares any two query strings, and `OUT=dir` writes the
+stills and a difference image. When you make rendering cheaper, put the old way behind
+a switch in `FAST`, run this, and quote its table in the pull request. A real machine
+reports what a change is worth with `?gpu=1` (milliseconds on the graphics card per
+pass); open it again with `&fast=0` to compare.
 
 `npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
 perfect window, steady hold, pierce, weak points, ricochet, wall slam, bow curve, nock
@@ -168,6 +181,8 @@ good: that is for Noah's ears. A new sound effect gets a line in `CUES` in
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
 | `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
+| `src/shadows.js` | The sun's soft shadows for less work, same picture: draws the shadow map itself before the scene (only the part of the map the view can see), builds a small cover map from it so fragments in plain sun or deep shade skip the 12 filter samples, and holds the filter shader. `FAST` switches each part (`?fast=0` is the old path), `SHADOW.taps` is the sample count. Every light in the glade scene must be on layer 30 (createSunShadow does this for the lights that exist when it is called) |
+| `src/gpuclock.js` | `?gpu=1`: milliseconds on the graphics card per render pass, shown in a corner and in `window.__gpu`. `?gpu=4` renders each frame four times for steadier numbers on a strong card |
 | `src/vision.js` | Fog of war: what the hunter can see (a radius, minus sight shadows behind cover with `sight: true` or `h > 0.9`), which creatures, bars and shots are drawn, and the sight mask that post.js dims hidden ground with. Values in `FOG` (panel: Fog of war). `vision.fade = 0` lifts it for a title shot or cutscene |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
 | `src/layout.js` | The arena's size (`GLADE_R`, `PLAY_R`; never hard-code them) and the hand-placed cover table: where each tree, stump, boulder and fallen log stands and what it is for. Data only. Run `npm run layout` after editing it |
@@ -213,6 +228,7 @@ good: that is for Noah's ears. A new sound effect gets a line in `CUES` in
 | `tools/warmup.mjs` | Warm-up check: the five first-run steps through real input, and Enter as skip |
 | `tools/settings.mjs` | Settings check: every row applies and persists; mouse, controller and phone |
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
+| `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): old render path against the fast one on seven staged views, pixel by pixel |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
@@ -222,6 +238,9 @@ URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a 
 in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills),
 `?touch=1` forces the touch controls and phone settings on and `?touch=0` off,
 `?quality=mobile` or `?quality=high` forces a render preset,
+`?fast=0` draws with the old render path and `?fast=cover:0,fit:0,fold:0,once:0` turns its parts
+off one by one (src/shadows.js), `?fast=show:1` paints black where the soft-shadow
+samples are still paid, `?gpu=1` shows milliseconds per render pass,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
 still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
 `?music=hearth`, `?music=still` or `?music=drums` picks the music style. There is one art style (toon); the old `?style` switch is gone.
