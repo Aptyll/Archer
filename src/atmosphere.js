@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WIND } from './wind.js';
 import { QUALITY } from './quality.js';
 import { GLADE_R } from './layout.js';
+import { SHADOW, patchShadowShaders, createSunShadow } from './shadows.js';
 
 // The glade's light and air: one strong warm sun, low in the sky, with soft
 // shadows and a cool fill from the sky, so warm light and cool shade give the
@@ -54,22 +55,6 @@ for (const pair of (new URLSearchParams(location.search).get('atmo') || '').spli
 const RIGHT = new THREE.Vector3(Math.SQRT1_2, 0, -Math.SQRT1_2);
 const UP = new THREE.Vector3(-Math.SQRT1_2, 0, -Math.SQRT1_2);
 
-// Soft shadows: three's PCF filter takes 5 samples, which turns to grain once the
-// penumbra is wide. The glade's sun wants a wide, clean penumbra, so the filter is
-// swapped for 12 samples on the same disk. Applied once, before any material compiles.
-let filterPatched = false;
-function patchShadowFilter() {
-  if (filterPatched) return;
-  filterPatched = true;
-  const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
-  const a = chunk.indexOf('shadow = (', chunk.indexOf('float getShadow( sampler2DShadow shadowMap'));
-  const b = chunk.indexOf(') * 0.2;', a);
-  if (a < 0 || b < 0) return; // three changed its filter: keep the stock one
-  const N = QUALITY.shadowTaps; // 12 on desktop, fewer on phones
-  const taps = Array.from({ length: N }, (_, i) => `texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( ${i}, ${N}, phi ) * radius, shadowCoord.z ) )`);
-  THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, a) + `shadow = ( ${taps.join(' + ')} ) / ${N}.0;` + chunk.slice(b + ') * 0.2;'.length);
-}
-
 // A tileable cloud field: two channels of fractal value noise, made once.
 function noiseTexture(size = 256) {
   const data = new Uint8Array(size * size * 4);
@@ -109,7 +94,9 @@ function noiseTexture(size = 256) {
 }
 
 export function createAtmosphere(scene, post) {
-  patchShadowFilter();
+  // Soft shadows: 12 samples on a disk, and the work that saves them (src/shadows.js).
+  SHADOW.taps = QUALITY.shadowTaps; // 12 on desktop, fewer on phones
+  patchShadowShaders();
   const hemi = new THREE.HemisphereLight();
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
@@ -124,6 +111,10 @@ export function createAtmosphere(scene, post) {
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.04;
   scene.add(hemi, sun, sun.target);
+  // From here on src/shadows.js draws the shadow map: only the part of it the
+  // view can see, on the same texel grid. The bounds and the map size set above
+  // stay the authority for how sharp the shadow is.
+  const sunShadow = createSunShadow(scene, sun);
 
   const sunDir = new THREE.Vector3();
   let dappleT = 0;
@@ -170,6 +161,7 @@ export function createAtmosphere(scene, post) {
     sun,
     hemi,
     sunDir,
+    sunShadow,
     apply,
     // Clouds and the mist on the fog's edge drift downwind. Once per frame.
     update(dt) {

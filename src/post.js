@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { FOG, HIDDEN_LAYER } from './vision.js';
+import { createGpuClock } from './gpuclock.js';
 
 // Final composite: screen-space ink outlines (depth + normal edges), color grade,
 // soft bloom, vignette, then tone mapping and sRGB output. Objects on layer 1 (FX, UI in world)
@@ -235,6 +236,7 @@ export class Post {
     });
     this.quad = new FullScreenQuad(this.material);
     this.vision = null; // set by the game: src/vision.js
+    this.clock = createGpuClock(renderer); // null unless ?gpu=1 (src/gpuclock.js)
 
     const half = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     this.bloomDown = Array.from({ length: BLOOM_LEVELS }, half);
@@ -267,8 +269,16 @@ export class Post {
 
   // world: true for the glade (fog of war applies), false for other scenes.
   render(scene, camera, world = false) {
+    const clock = this.clock;
+    if (!clock) return this.renderOnce(scene, camera, world);
+    for (let i = 0; i < clock.repeat; i++) this.renderOnce(scene, camera, world);
+    clock.frame();
+  }
+
+  renderOnce(scene, camera, world) {
     const r = this.renderer;
     const u = this.material.uniforms;
+    const clock = this.clock;
     const fog = world && this.vision && FOG.on;
     u.worldOn.value = world ? 1 : 0;
     u.fogOn.value = fog ? this.vision.fade : 0;
@@ -277,6 +287,7 @@ export class Post {
       u.invViewProj.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     }
     if (fog) {
+      clock?.mark('sight mask');
       this.vision.renderMask(r);
       u.tVision.value = this.vision.texture;
       u.visionHalf.value = this.vision.half;
@@ -286,11 +297,22 @@ export class Post {
     }
     camera.layers.enableAll();
     camera.layers.disable(HIDDEN_LAYER); // creatures hidden by the fog of war
-    r.shadowMap.needsUpdate = true;
+    // The glade's sun draws its own shadow map first (src/shadows.js); any other
+    // scene lets three draw it inside the color pass.
+    const sunShadow = scene.userData.sunShadow;
+    const autoMatrix = scene.matrixWorldAutoUpdate;
+    if (sunShadow) {
+      clock?.mark('shadow map');
+      sunShadow.render(r, scene, camera, clock);
+      // That call brought every world matrix up to date: the passes below reuse them.
+      scene.matrixWorldAutoUpdate = false;
+    } else r.shadowMap.needsUpdate = true;
+    clock?.mark('color');
     r.setRenderTarget(this.colorRT);
     r.render(scene, camera);
 
     if (this.cfg.outline > 0) {
+      clock?.mark('outline pass');
       const bg = scene.background;
       const sceneFog = scene.fog;
       scene.background = null;
@@ -308,9 +330,13 @@ export class Post {
       camera.layers.disable(HIDDEN_LAYER);
     }
 
+    scene.matrixWorldAutoUpdate = autoMatrix;
+    clock?.mark('bloom');
     if (u.bloom.value > 0) this.renderBloom();
+    clock?.mark('composite');
     r.setRenderTarget(null);
     this.quad.render(r);
+    clock?.done();
   }
 
   renderBloom() {
