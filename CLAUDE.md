@@ -24,6 +24,8 @@ npm run settings # the settings plaque: each row applies and is remembered, with
 npm run sound    # renders every sound effect and music mood offline and measures it (levels, tuning, tells)
 npm run samelook # the render path in use against the experimental one (?fast=1), pixel by pixel (about 10 minutes, run by hand)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
+npm run ink      # the ink outline pass finds the parts of a model and puts a sane amount of ink on the picture
+npm run outlines # stills for eyes: staged views with the old lines and the new, as side-by-side close-ups (run by hand)
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -36,7 +38,7 @@ pass, 714 draw calls and 1,300,000 triangles after foliage, canopy cutaway and t
 ranger rig, and 377 draw calls once the static mushrooms, stumps and rocks were merged
 into one mesh per material (`bakeStatic` in `src/world.js`). The ranger is 78 meshes
 (about 230 draw calls), and each enemy adds about 15 draw calls. The scene is rendered three times
-per frame (4096 px shadow map, color pass, normal pass for the ink outlines), so every
+per frame (4096 px shadow map, color pass, id pass for the ink outlines), so every
 new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for anything
 repeated, and run `npm run perf` before and after adding world detail.
 
@@ -141,6 +143,24 @@ holds creatures, pick-ups per run, healing between waves) with the AI teammates 
 checks what it did. It checks the rule, not today's value. It runs on every pull request.
 For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 
+`npm run ink` checks the ink outlines (`src/ink.js`) where nobody can look: simple shapes
+split into the right parts (a ball is one, a box six, two merged balls two), a staged
+still carries some ink and not too much, turning every rule off removes the lines, and the
+old pass (`?ink=0`) still draws. It runs on every pull request. Whether the lines look
+good is for eyes: `npm run outlines` writes before and after close-ups of staged views
+(`BASE=http://localhost:5173/` adds the hero and creature viewers of the dev server;
+`A=ink=0 B=ink=width:3` compares any two settings).
+
+How a model gets its lines (nothing to tag): each mesh on layer 0 is split into parts by
+its own geometry. A separate shape, or an edge sharper than `INK.hard` (62 degrees) with
+split normals, starts a new part. A line is drawn where one part stands at least
+`INK.gap` (7 cm) in front of another, where two parts meet at more than `INK.crease`
+(28 degrees), and where a part folds over itself. So: a patch that should read as paint
+(moss, a stripe) sits less than 7 cm proud of its surface and gets no line; a detail that
+should be inked is its own shape or has a hard edge. Smooth shading keeps a round shape
+one part however few triangles it has. A custom vertex shader is not seen by this pass
+(it draws with its own material), as before.
+
 ## Landing work
 
 - Run `npm run smoke` before you push. A red check on `main` blocks the deploy.
@@ -191,7 +211,8 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `src/main.js` | Game loop, input, hunters (the player, and a second one in co-op), bow draw, waves, damage, camera, test hooks |
 | `src/coop.js`, `src/coop.css` | Local co-op: a second hunter on a second controller (its View button sends `join`, the same button leaves), player 2's look and draw ring, a ring under each hunter, the mark over a downed hunter, and the one shared camera (looks between the hunters, widens until both fit, then a leash). Values in `COOP` (panel: Two hunters). `?coop=1` starts with the second hunter in |
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
-| `src/post.js` | Ink outlines, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
+| `src/post.js` | The frame's passes and the final composite: lays the ink over the color, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
+| `src/ink.js` | Ink outlines. Layer 0 is drawn once more into an id buffer (which part of which mesh, and its normal); one screen pass inks a pixel where another part covers it, where two parts meet at an angle, or where a part folds over itself; the line sits on the far side of the edge at one width (a share of the picture's height), inner lines a little lighter, then the ink alone is smoothed (FXAA). Parts are found from each geometry on first sight (`inkParts`, attribute `inkPart`). Things on layer 1 that write depth (tree crowns, trunks) have no id and get lines from depth alone. Values in `INK` (panel: Ink outlines) |
 | `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
 | `src/shadows.js` | Holds the sun's soft-shadow filter shader (`SHADOW.taps` is the sample count), and four experiments that draw the same shadows for less work, all OFF by default because they did not pay on a real card: a cover map so fragments in plain sun or deep shade skip the 12 filter samples, drawing only the casters the view can see, cheaper sample math, and drawing the shadow map ahead of the scene. `FAST` switches each (`?fast=1` turns all on). With `once` on, every light in the glade scene must be on layer 30 (createSunShadow does this for the lights that exist when it is called) |
 | `src/gpuclock.js` | `?gpu=1`: milliseconds on the graphics card per render pass, shown in a corner and in `window.__gpu`. `?gpu=4` renders each frame four times for steadier numbers on a strong card |
@@ -242,6 +263,8 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
+| `tools/ink.mjs` | Ink check: parts of simple shapes, and the share of ink on a staged still |
+| `tools/outlines.mjs` | Outline stills (`npm run outlines`, run by hand): staged views with two ink settings, cut into side-by-side close-ups |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
@@ -256,7 +279,7 @@ in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model 
 black where the soft-shadow samples are still paid, `?gpu=1` shows milliseconds per render pass,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
 still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
-`?music=hearth`, `?music=still` or `?music=drums` picks the music style, `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
+`?music=hearth`, `?music=still` or `?music=drums` picks the music style, `?ink=0` draws the old outlines, `?ink=width:3,crease:40` overrides ink values, `?ink=show:1` paints each part in its own color and `?ink=show:2` shows the ink alone, `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 
