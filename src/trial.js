@@ -9,21 +9,22 @@ import { store } from './store.js';
 
 export const WAVE_COUNT = 10;
 
-// Waves 4, 6, 8 and 10 are guardian waves. The early waves are few, tougher creatures
-// instead of a crowd of small slimes: each of waves 1 to 3 brings one creature that
-// asks for its own answer (a spitter to step around, a boar to sidestep, a golem and a
-// beetle to shoot in the right place), so the run bites from the first seconds.
+// Waves 4, 6, 8 and 10 are guardian waves, and Razortusk ambushes wave 9. Every wave is
+// a duel: one to three tough creatures, each with its own opening to find (a boar
+// skids after a missed charge, a beetle is soft from behind, a golem opens after its
+// slam, a spitter while it spits), plus a single pack of three to five slimes that
+// harasses while you work. Tough creatures are listed first; slimes are the adds.
 export const WAVES = [
-  { pack: { small: 3, purple: 2, spitter: 1 }, line: 'The forest tests the exile' },
-  { pack: { small: 2, purple: 2, spitter: 1, boar: 1 }, line: 'Hooves in the brush' },
-  { pack: { purple: 3, golem: 1, beetle: 1, spitter: 1 }, line: 'Stone wakes beneath the moss' },
-  { pack: { gloop: 1, small: 4, purple: 2 }, line: 'Mother Gloop wakes', guardian: true },
-  { pack: { boar: 2, beetle: 1, spitter: 1, purple: 3 }, line: 'The brush closes in' },
-  { pack: { mossback: 1, small: 5, purple: 4, spitter: 1 }, line: 'Old Mossback rises', guardian: true },
-  { pack: { small: 7, purple: 4, spitter: 1, golem: 1, beetle: 2 }, line: 'Bark that bites back' },
-  { pack: { widow: 1, small: 6, purple: 4, golem: 1, beetle: 1 }, line: 'The Briar Widow descends', guardian: true },
-  { pack: { razortusk: 1, small: 7, purple: 5, spitter: 2, beetle: 1 }, line: 'The trees are watching' },
-  { pack: { ironbark: 1, small: 6, purple: 5, golem: 1, boar: 1, beetle: 1 }, line: 'Ironbark judges the exile', guardian: true },
+  { pack: { boar: 1, small: 3, purple: 1 }, line: 'The forest tests the exile' },
+  { pack: { beetle: 1, spitter: 1, small: 2, purple: 2 }, line: 'Thorns in the undergrowth' },
+  { pack: { golem: 1, boar: 1, purple: 3 }, line: 'Stone wakes beneath the moss' },
+  { pack: { gloop: 1, small: 3, purple: 2 }, line: 'Mother Gloop wakes', guardian: true },
+  { pack: { boar: 2, beetle: 1, small: 2, purple: 2 }, line: 'Hooves in the brush' },
+  { pack: { mossback: 1, spitter: 1, purple: 3 }, line: 'Old Mossback rises', guardian: true },
+  { pack: { golem: 1, boar: 1, beetle: 1, small: 2, purple: 3 }, line: 'Bark that bites back' },
+  { pack: { widow: 1, boar: 1, purple: 4 }, line: 'The Briar Widow descends', guardian: true },
+  { pack: { razortusk: 1, golem: 1, small: 2, purple: 3 }, line: 'The trees are watching' },
+  { pack: { ironbark: 1, golem: 1, boar: 1, spitter: 1, purple: 4 }, line: 'Ironbark judges the exile', guardian: true },
 ];
 
 // One new rule per tier. `apply` edits the run's modifiers in place.

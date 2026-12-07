@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { segFor } from './styles.js';
+import { HP_SEG } from './fx.js';
 import { createSlime } from './slime.js';
 import { createBeast, BOAR } from './beasts.js';
 import { creatureMaterial, mossbackLook, widowLook, ironbarkLook } from './creature-parts.js';
@@ -916,12 +917,14 @@ export class GuardianBar {
   constructor(parent) {
     this.el = document.createElement('div');
     this.el.className = 'guardian-bar hidden';
-    this.el.innerHTML = '<div class="gb-name"></div><div class="gb-title"></div><div class="gb-track"><div class="gb-lag"></div><div class="gb-fill"></div></div>';
+    this.el.innerHTML = '<div class="gb-name"></div><div class="gb-title"></div><div class="gb-track"><div class="gb-lag"></div><div class="gb-fill"></div><div class="hp-ticks"></div></div>';
     parent.appendChild(this.el);
     this.name = this.el.querySelector('.gb-name');
     this.title = this.el.querySelector('.gb-title');
     this.fill = this.el.querySelector('.gb-fill');
     this.lagEl = this.el.querySelector('.gb-lag');
+    this.ticks = this.el.querySelector('.hp-ticks');
+    this.seg = '';
     this.cur = null;
     this.lag = 1;
   }
@@ -938,6 +941,9 @@ export class GuardianBar {
     }
     if (!g) return;
     const k = Math.max(0, g.hp) / g.type.hp;
+    // Same cut as the bar over the guardian's head: one segment per HP_SEG.guardian.
+    const seg = `${(HP_SEG.guardian / g.type.hp) * 100}%`;
+    if (seg !== this.seg) this.ticks.style.setProperty('--seg', (this.seg = seg));
     this.lag = Math.max(k, this.lag - dt * 0.5);
     this.fill.style.width = `${k * 100}%`;
     this.lagEl.style.width = `${this.lag * 100}%`;

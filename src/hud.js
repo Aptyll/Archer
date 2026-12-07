@@ -4,6 +4,7 @@ import { WAVES } from './trial.js';
 import { TrialTrack } from './trialtrack.js';
 import { input } from './input.js';
 import { EdgeArrows } from './edge-arrows.js';
+import { HP_SEG } from './fx.js';
 
 // Desktop HUD, laid out for mouse and keyboard. Noah's rule (6 December): during play
 // the only thing at the top of the screen is a guardian's name and health, and there
@@ -22,6 +23,21 @@ import { EdgeArrows } from './edge-arrows.js';
 
 // Seconds the trial track stays on screen after a wave begins.
 const TRACK_STAY = 2.4;
+
+// Size of the damage numbers and other popups, as a multiple of the base size in
+// style.css (#floaters). Tuned in the panel together with the health bar segments.
+export const POPUP = { size: 1 };
+const applyPopup = () => document.documentElement.style.setProperty('--pop', POPUP.size);
+
+export function hudGui(gui) {
+  const f = gui.addFolder('Health bars and popups');
+  f.add(HP_SEG, 'hunter', 5, 50, 5).name('Hunter, party: health per segment');
+  f.add(HP_SEG, 'creature', 1, 5, 1).name('Creature: health per segment');
+  f.add(HP_SEG, 'guardian', 1, 20, 1).name('Guardian: health per segment');
+  f.add(HP_SEG, 'gap', 0.01, 0.06, 0.002).name('Gap width (m)');
+  f.add(POPUP, 'size', 0.6, 2, 0.05).name('Popup size').onChange(applyPopup);
+  return f;
+}
 
 export const fmtTime = (s) => {
   const m = Math.floor(s / 60);

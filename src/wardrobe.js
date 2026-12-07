@@ -534,7 +534,8 @@ export function createWardrobe({ renderer, post, S, onOpen = () => {}, onClose =
     shownKey = '';
     hover = null;
     setPose(view.pose);
-    selectCat(startCat || cat);
+    // ?wardrobe=1 (or any unknown name) opens on the last category instead of throwing.
+    selectCat(CATEGORIES.some((c) => c.id === startCat) ? startCat : cat);
   }
   function close() {
     if (!active) return;
