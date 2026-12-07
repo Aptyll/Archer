@@ -22,6 +22,7 @@ npm run coop     # two hunters on one device: join, own input, down and pick-up,
 npm run warmup   # the first-run warm-up can be finished: five steps, the guarded target, Enter skips
 npm run settings # the settings plaque: each row applies and is remembered, with mouse, controller and touch
 npm run samelook # old render path against the fast one, pixel by pixel (about 10 minutes, run by hand)
+npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -114,6 +115,12 @@ controller's highlight and a phone-sized touch screen can use it. It runs on eve
 request. A new setting is a row: `settings.add({...})` from the module that owns the
 option (see the top of `src/settings.js`), not a new screen.
 
+`npm run rules` turns each difficulty rule of the trial by hand (`RULES` in
+`src/trial.js`: creature damage, creature health, teammate healing, how well the tank
+holds creatures, pick-ups per run, healing between waves) with the AI teammates on and
+checks what it did. It checks the rule, not today's value. It runs on every pull request.
+For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
+
 ## Landing work
 
 - Run `npm run smoke` before you push. A red check on `main` blocks the deploy.
@@ -175,7 +182,7 @@ option (see the top of `src/settings.js`), not a new screen.
 | `src/hero-parts.js` | Looks only for the six party classes (Shieldbearer, Thornknight, Stonefist, Hedge Druid, Songweaver, Herbalist), Storybook style: each hero is baked into one painted mesh for the body, one for the weapon arm and one unlit mesh for what glows. `heroLook(S, classId)`. View them at `/tools/heroes.html` under `npm run dev` |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
 | `src/creature-parts.js` | Looks only for every creature (slimes, golem, spitter, boar, beetle, guardians): merged, vertex painted meshes and their materials, all in the simple round style Noah chose. View them at `/tools/creatures.html` under `npm run dev` |
-| `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
+| `src/trial.js` | Ten-wave trial (the wave table), how hard it is (`RULES`: creature damage and health, teammate healing, how well the tank holds creatures, pick-ups per run, healing between waves; panel: Trial rules), tiers that add one rule each, and per-tier bests. Trial I is meant to be a real challenge from the first wave (Noah, 7 December) |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
 | `src/combat.js` | Decided core combat rules: nock beat, guard and opening (chip values, open ring), creatures lead their aim, slime lunge, where creatures appear (`spawnSpot`: out of sight, 14 to 17 m from the archer), the order a wave arrives in (`arrivalPlan`: tough creatures first, then the slimes as one pack) and pack spawns, bodies fly |
 | `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
@@ -211,6 +218,7 @@ option (see the top of `src/settings.js`), not a new screen.
 | `tools/warmup.mjs` | Warm-up check: the five first-run steps through real input, and Enter as skip |
 | `tools/settings.mjs` | Settings check: every row applies and persists; mouse, controller and phone |
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): old render path against the fast one on seven staged views, pixel by pixel |
+| `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
@@ -224,7 +232,7 @@ in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model 
 off one by one (src/shadows.js), `?fast=show:1` paints black where the soft-shadow
 samples are still paid, `?gpu=1` shows milliseconds per render pass,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
-still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it). There is one art style (toon); the old `?style` switch is gone.
+still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it). `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 

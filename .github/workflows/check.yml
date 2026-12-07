@@ -57,3 +57,6 @@ jobs:
       - name: Settings check
         if: ${{ !cancelled() }}
         run: node tools/settings.mjs
+      - name: Trial rules check
+        if: ${{ !cancelled() }}
+        run: node tools/rules.mjs

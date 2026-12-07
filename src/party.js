@@ -97,6 +97,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   let regroupOn = null;
   let tier = 1;
   let chatOn = store.get('archer-botchat') !== '0';
+  const pickups = new Map(); // hunter -> times picked up this run
 
   // ---- DOM: party frames, chat, name tags, bubbles. ----
   const css = document.createElement('link');
@@ -233,6 +234,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   function reset(newTier = 1) {
     clear();
     tier = newTier;
+    pickups.clear();
     refresh();
     const n = botCount();
     if (!party.active || !n) return renderFrames();
@@ -346,7 +348,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   function damage(m, amount, from, by = '') {
     if (!m || !m.isAlly || m.down || m.invuln > 0) return;
     const C = CLASSES[m.cls];
-    let a = amount * (1 - (C.armor || 0));
+    let a = amount * party.rules.hurt * (1 - (C.armor || 0));
     if (m.shield > 0) {
       const s = Math.min(m.shield, a);
       m.shield -= s;
@@ -371,6 +373,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   }
   function heal(target, amount, healer) {
     if (!target) return 0;
+    if (healer) amount *= party.rules.allyHeal; // the tier's rule (src/trial.js)
     if (target.isPlayer) {
       if (target.downed) return 0;
       return party.healPlayer(amount, target);
@@ -391,6 +394,10 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   // another hunter or a bot. main.js sets `downed` when this says yes.
   function tryDownPlayer(h = hunters[0]) {
     if (!party.active || !h || !actors().some((a) => a !== h)) return false;
+    // The tier's rule (src/trial.js): each hunter has this many pick-ups in a run, then a
+    // fall is final.
+    if ((pickups.get(h) || 0) >= party.rules.pickups) return false;
+    pickups.set(h, (pickups.get(h) || 0) + 1);
     h.downT = PARTY.downTime;
     h.rez = 0;
     for (const e of party.enemies || []) if (e.threat) e.threat.delete(h);
@@ -473,7 +480,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       const t = onHealer || offTank;
       if (t && Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z) < 9) {
         taunt(t, m);
-        m.cd.taunt = 7;
+        m.cd.taunt = 7 / party.rules.hold;
         ping(t.pos);
         bubble(m, 'Taunt!', true);
         if (t.tgt && t.tgt.isPlayer && Math.random() < 0.5) say(m, 'pull');
@@ -583,14 +590,14 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
           launch('orb', m.pos, worst, () => {
             heal(worst, 14, m);
             if (worst.isAlly) {
-              worst.hot = 4;
+              worst.hot = 4 * party.rules.allyHeal;
               worst.hotT = 3;
-            } else party.hotPlayer(4, 3, worst);
+            } else party.hotPlayer(4 * party.rules.allyHeal, 3, worst);
           }, '#c9f5b0');
           m.cd.heal = 1.8;
         } else if (C.heal === 'shield') {
-          if (worst.isAlly) worst.shield = Math.max(worst.shield, 25);
-          else party.shieldPlayer(25, worst);
+          if (worst.isAlly) worst.shield = Math.max(worst.shield, 25 * party.rules.allyHeal);
+          else party.shieldPlayer(25 * party.rules.allyHeal, worst);
           heal(worst, 8, m);
           ping(worst.pos, '#d9d4ff');
           m.cd.heal = 3.2;
@@ -758,7 +765,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
           m.swing = 1;
           const dmg = C.dmg * (1 + 0.1 * (tier - 1));
           party.hitEnemy(e, dmg, m, C.knock ? tmp2.set(e.pos.x - m.pos.x, 0, e.pos.z - m.pos.z).normalize().multiplyScalar(C.knock) : null);
-          addThreat(e, m, dmg * 3);
+          addThreat(e, m, dmg * 3 * party.rules.hold);
           if (C.leech) heal(m, C.leech, null);
         }
       }
@@ -956,6 +963,9 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     reset, update, updateHud, targetFor, ctxFor, addThreat, damage, areaHit, segHit, contact, tryDownPlayer, order,
     onWaveClear, onGuardian, onGuardianKill, onPerfectKill, onEnd, setChat, setActive, setHunters, hpMul,
     get chatOn() { return chatOn; },
+    // The tier's rules that reach the party, set by main.js for each run.
+    rules: { hurt: 1, allyHeal: 1, pickups: Infinity, hold: 1 },
+    pickupsLeft: (h = hunters[0]) => Math.max(0, party.rules.pickups - (pickups.get(h) || 0)),
     get hunters() { return hunters; },
     // Filled in by main.js. Each takes the hunter it is for as its last argument:
     // healPlayer(amount, h), hotPlayer(perSec, secs, h), shieldPlayer(amount, h),

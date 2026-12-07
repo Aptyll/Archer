@@ -535,7 +535,9 @@ async function open(query) {
   await page.addInitScript(fakePads);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto(`${base}?${query}`, { waitUntil: 'load' });
+  // These scenarios make a hunter fall many times in one run, so the trial's limit on
+  // pick-ups per run is lifted here. That limit has its own check (tools/rules.mjs).
+  await page.goto(`${base}?${query}&rules=pickups:99`, { waitUntil: 'load' });
   await page.waitForFunction(() => typeof window.__sim === 'function', null, { timeout: 60000 });
   return page;
 }
