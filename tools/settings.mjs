@@ -92,7 +92,7 @@ const view = (page) =>
       savedChat: localStorage.getItem('archer-botchat'),
     };
   });
-// How far the camera moves between two steps while the screen is told to shake. The
+// How far the camera is carried from its resting place while the screen is told to shake. The
 // hunter stands still and the camera is given four seconds to come to rest first (it
 // eases toward the cursor), so what is left is the shake alone.
 const shakeMove = (page) =>
@@ -105,12 +105,19 @@ const shakeMove = (page) =>
       g.state.shake = 0;
       g.step(1 / 60);
     }
-    const at = () => {
+    // How far the shake carries the camera from where it rests. The shake is smooth
+    // noise (since 7 December), so two neighbouring frames are close together even at
+    // full strength: measure against the resting place over a fifth of a second instead.
+    g.state.shake = 0;
+    g.step(1 / 60);
+    const rest = g.camera.position.clone();
+    let far = 0;
+    for (let i = 0; i < 12; i++) {
       g.state.shake = 0.6;
       g.step(1 / 60);
-      return g.camera.position.clone();
-    };
-    return at().distanceTo(at());
+      far = Math.max(far, g.camera.position.distanceTo(rest));
+    }
+    return far;
   });
 
 try {
