@@ -114,7 +114,7 @@ function suite() {
   // unit direction u from the cover toward where the player should stand.
   const coverSpot = (dist) => {
     const cs = world.colliders;
-    for (const c of cs.filter((c) => c.h < 4).sort((a, b) => b.r - a.r)) {
+    for (const c of cs.filter((c) => c.h < 4 && c.nx === undefined).sort((a, b) => b.r - a.r)) {
       for (let k = 0; k < 16; k++) {
         const ang = (k / 16) * Math.PI * 2;
         const u = { x: Math.cos(ang), z: Math.sin(ang) };
@@ -359,6 +359,87 @@ function suite() {
       const k = shoot('full');
       fly(k);
       check('Bank shot hits an enemy on the mirror line', s.hp < s.type.hp, `slime 3 m along the bounce took ${s.type.hp - s.hp} damage`);
+    }
+  }
+
+  // ---- 6b. Fallen logs -----------------------------------------------------
+  // A log is a row of circles that share one flat side: arrows leave it as off a
+  // wall (the same angle anywhere along it), and walkers go around its nearer end.
+  {
+    const mid = world.colliders.filter((c) => c.nx !== undefined && c.cap === 0).sort((a, b) => Math.abs(a.t) - Math.abs(b.t))[0];
+    if (!mid) note('Fallen log checks skipped', 'this layout has no fallen log');
+    else {
+      const others = world.colliders.filter((c) => c.id !== mid.id);
+      // Stand on the side of the log that faces the center of the glade.
+      const s = mid.x * mid.nx + mid.z * mid.nz > 0 ? -1 : 1;
+      const n = { x: mid.nx * s, z: mid.nz * s };
+      const ax = { x: mid.ax, z: mid.az };
+      const along = Math.min(2.4, mid.half * 0.6);
+      const errs = [];
+      let banked = null;
+      // Two shots that strike the log at different spots, from the same angle.
+      const why = [];
+      for (const [shift, lean] of [[-along * 0.5, 3], [along * 0.5, 3], [-along * 0.5, -3], [along * 0.5, -3]]) {
+        if (errs.length === 2) break;
+        const tx = mid.x + ax.x * shift;
+        const tz = mid.z + ax.z * shift;
+        const px = tx + n.x * 6 + ax.x * lean;
+        const pz = tz + n.z * 6 + ax.z * lean;
+        // The shot's lane and the way out must be clear of other cover.
+        const lane = (qx, qz) => others.some((o) => {
+          const k = Math.max(0, Math.min(1, ((o.x - qx) * (tx - qx) + (o.z - qz) * (tz - qz)) / ((tx - qx) ** 2 + (tz - qz) ** 2)));
+          return Math.hypot(o.x - qx - (tx - qx) * k, o.z - qz - (tz - qz) * k) < o.r + 0.6;
+        });
+        if (lane(px, pz) || lane(tx + n.x * 6 - ax.x * lean, tz + n.z * 6 - ax.z * lean)) {
+          why.push('lane blocked');
+          continue;
+        }
+        const dl = Math.hypot(tx - px, tz - pz);
+        const d = { x: (tx - px) / dl, z: (tz - pz) / dl };
+        const dn = d.x * n.x + d.z * n.z;
+        const r = { x: d.x - 2 * dn * n.x, z: d.z - 2 * dn * n.z };
+        reset(px, pz);
+        aim = [tx, tz];
+        const a = shoot('full');
+        let out = null;
+        fly(a, () => {
+          if (!out && a.bounces === 0 && !a.stuck) out = { x: a.vel.x, z: a.vel.z };
+        });
+        if (!out) {
+          why.push(a ? 'the arrow never bounced' : 'no arrow');
+          continue;
+        }
+        errs.push((Math.acos(Math.max(-1, Math.min(1, (out.x * r.x + out.z * r.z) / Math.hypot(out.x, out.z)))) * 180) / Math.PI);
+        if (banked === null) {
+          // Bank shot: a slime waiting 3 m along the mirror line from where the arrow strikes.
+          const hx = tx + n.x * mid.r;
+          const hz = tz + n.z * mid.r;
+          reset(px, pz);
+          const e = place('purple', hx + r.x * 3, hz + r.z * 3, { stun: 30 });
+          aim = [tx, tz];
+          fly(shoot('full'));
+          banked = e.type.hp - e.hp;
+        }
+      }
+      check('Full shot leaves a fallen log at the mirror angle, wherever it strikes', errs.length === 2 && Math.max(...errs) < 3, (errs.length ? `${errs.map((e) => round(e, 1)).join(' and ')} degrees off a flat mirror along the log` : 'no arrow bounced off the log') + (why.length ? ` (${why.join(', ')})` : ''));
+      check('Bank shot off a fallen log hits the enemy on the mirror line', banked > 0, `slime 3 m along the bounce took ${banked === null ? 'no shot' : round(banked)} damage`);
+
+      // Walkers: a creature straight across the middle of the log reaches the archer.
+      const times = [];
+      for (const type of ['small', 'golem']) {
+        reset(mid.x + n.x * 4, mid.z + n.z * 4);
+        const e = place(type, mid.x - n.x * 3.5, mid.z - n.z * 3.5);
+        let reached = -1;
+        for (let i = 0; i < Math.round(25 / DT); i++) {
+          tick();
+          if (Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z) < 2.6) {
+            reached = i * DT;
+            break;
+          }
+        }
+        times.push([type, reached]);
+      }
+      check('Creatures walk around a fallen log to reach the archer', times.every(([, t]) => t >= 0), times.map(([type, t]) => `${type}: ${t < 0 ? 'stuck behind the log' : round(t, 1) + ' s'}`).join(', '));
     }
   }
 
