@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { store } from './store.js';
 import { WAVES } from './trial.js';
 import { TrialTrack } from './trialtrack.js';
+import { input } from './input.js';
 import { EdgeArrows } from './edge-arrows.js';
 
 // Desktop HUD, laid out for mouse and keyboard. Noah's rule (6 December): during play
@@ -110,11 +111,8 @@ export class Hud {
     this.v = new THREE.Vector3();
     this.fpsAcc = 0;
     this.fpsN = 0;
-    this.mouse = { x: innerWidth / 2, y: innerHeight / 2 };
-    addEventListener('pointermove', (e) => {
-      this.mouse.x = e.clientX;
-      this.mouse.y = e.clientY;
-    });
+    // The ring sits at the aim: the mouse, or the aim point of a stick or a thumb.
+    this.mouse = input.cursor;
   }
 
   banner(html, time = 1.9) {

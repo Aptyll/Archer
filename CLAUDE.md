@@ -15,6 +15,7 @@ npm run perf     # draw calls and triangles per frame (not frame rate)
 npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
 npm run trial    # the whole trial from wave one to the win card (structure, not difficulty)
 npm run launch   # a fresh visit with no test hook reaches wave 1 (title, warm-up, first wave)
+npm run gamepad  # a simulated controller plays through every controller rule
 npm run layout   # checks the hand-placed cover against its rules, scores it, draws it top-down
 ```
 
@@ -55,6 +56,15 @@ announces wave 1. It is the only check that sees what a first visit shows (a tit
 warm-up), so anything that is skipped under `?test` is covered here and nowhere else.
 If you change how a run begins, keep Enter working as "begin" and "skip", or update
 `tools/launch.mjs` in the same change. It runs on every pull request and gates the deploy.
+
+`npm run gamepad` puts a fake standard gamepad behind `navigator.getGamepads` and drives
+the real game with it: analog run, stick aim (screen direction, camera pitch taken
+out), triggers with hair release, roll and slide edges, aim assist (partial pull, never
+backward, nothing for hidden creatures or the mouse), hand-over to and from the mouse,
+rumble, zoom, pause, the button highlight in menus, unplugging, the end card, the title
+and the key hints. It runs on every pull request. It checks rules, not how a thumbstick
+feels: nobody in the cloud can hold a controller. When you change input, the pad
+layout or a menu's keys on purpose, update `tools/gamepad.mjs` in the same change.
 
 ## Landing work
 
@@ -107,6 +117,8 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
+| `src/gamepad.js` | Controllers (Gamepad API, standard mapping): one source of `src/input.js` per physical pad. Left stick moves, right stick aims, RT or RB draws, LB or A rolls, LT or B slides, Start pauses, d-pad up and down zoom, R3 and d-pad left and right give party orders. Light aim assist for the stick only (`assistPull`), rumble, and in menus a button sends the key that screen already listens for (`MENU`). Values in `PAD` (panel: Controller) |
+| `src/padui.js` | What a controller changes on screen: `<kbd>` key hints show the pad's buttons while a pad is in use (`RULES` maps a key to a button), and screens made of buttons get a highlight the d-pad moves and A presses |
 | `src/wind.js` | The one wind field (direction, gusts, travelling fronts) for grass, trees and clouds: `windAt` in GLSL and in JavaScript |
 | `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars |
 | `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map, no aim line and no bounce preview (Noah, 7 December: arrows still ricochet, the path is not drawn). Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
@@ -124,6 +136,7 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
 | `tools/layout.mjs` | Checks the layout rules, scores the cover for the plays it offers and draws it top-down (no browser needed for the numbers) |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
+| `tools/gamepad.mjs` | Controller check: a simulated pad through the real Gamepad API path |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |

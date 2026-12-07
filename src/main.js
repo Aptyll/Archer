@@ -21,6 +21,8 @@ import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spaw
 import { createOpening, OPENING } from './opening.js';
 import { store } from './store.js';
 import { createCamZoom } from './camzoom.js';
+import { input } from './input.js';
+import { createGamepads } from './gamepad.js';
 import { edgeGui } from './edge-arrows.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout } from './loadout.js';
@@ -503,11 +505,13 @@ addEventListener('blur', () => {
   keys.clear();
   mouseDown = false;
 });
+// Touches never drive the mouse path: src/touch.js turns them into sticks and buttons.
 addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
 });
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (e.button === 0) {
+  if (e.button === 0 && e.pointerType !== 'touch') {
     mouseDown = true;
     if (player.rollAge >= 0) player.drawBuffered = true;
   }
@@ -516,6 +520,54 @@ addEventListener('pointerup', (e) => {
   if (e.button === 0) mouseDown = false;
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Every other device (touch, gamepad) reports through src/input.js. Held state is
+// merged in readInput below; these are its edge presses. Slot 0 is this hunter.
+input.setCamera(camRight, camFwd, PITCH);
+input.on('roll', (slot) => slot === 0 && (dashBufferT = TUNE.rollBuffer));
+input.on('slide', (slot) => slot === 0 && (slideBufferT = TUNE.rollBuffer));
+input.on('pause', () => !state.over && !opening.active && setPaused(!state.paused));
+input.on('confirm', () => flow.skip());
+// Party orders and the tier picker, for devices without the 1 2 3 and Q E keys.
+for (const n of [1, 2, 3]) input.on(`order${n}`, () => !state.over && !state.paused && !gearUI.open && party.order(n, aimPoint, enemies, player));
+input.on('tierPrev', () => (state.over || state.paused) && stepTier(-1));
+input.on('tierNext', () => (state.over || state.paused) && stepTier(1));
+// A draw let go on purpose (thumb slid back to the middle): no arrow.
+input.on('cancelDraw', (slot) => {
+  if (slot !== 0 || !player.drawing) return;
+  player.drawing = false;
+  player.draw = 0;
+});
+// Everything the hunter is asked to do this frame, from every device, in one object:
+// move and aim as ground vectors, held draw and slide. Keyboard and mouse are folded
+// in here, so updatePlayer reads only this (a second hunter is another slot).
+function readInput(slot = 0) {
+  const inp = input.read(slot);
+  if (slot !== 0) return inp;
+  const f = state.over ? 0 : axis(['w', 'arrowup'], ['s', 'arrowdown']);
+  const r = state.over ? 0 : axis(['d', 'arrowright'], ['a', 'arrowleft']);
+  if (f || r) {
+    const l = Math.hypot(f, r);
+    inp.moveX = (camFwd.x * f + camRight.x * r) / l;
+    inp.moveZ = (camFwd.z * f + camRight.z * r) / l;
+  }
+  inp.draw ||= mouseDown;
+  inp.slideHeld ||= keys.has('shift');
+  return inp;
+}
+
+// Controllers (src/gamepad.js): each pad is a source of the input layer. In a menu a
+// button sends that screen's key, so `mode` says which screen is up. The end card
+// only counts once it is shown, so a late roll press cannot restart the run.
+const pads = createGamepads({
+  input,
+  hunter: () => player,
+  targets: () => enemies,
+  mode: () =>
+    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : gearUI.open ? 'gear' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
+  zoom: (n) => camZoom.nudge(n),
+  notify: (html) => hud.banner(html, 1.2),
+});
 
 document.getElementById('restart').addEventListener('click', () => restart());
 function setPaused(p) {
@@ -670,6 +722,7 @@ async function toggleGui() {
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
   camZoom.gui(gui);
+  pads.gui(gui);
   edgeGui(gui);
   vision.gui(gui);
   const wf = gui.addFolder('Wind');
@@ -1041,6 +1094,7 @@ function damagePlayer(amount, from, by = '') {
   state.waveHit = true;
   player.hp = Math.max(0, player.hp - amount);
   player.invuln = TUNE.invuln;
+  input.feedback('hurt');
   player.bar.set(player.hp / TUNE.maxHp);
   hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `-${amount}`, 'hurt');
   tmp.set(player.pos.x - from.x, 0, player.pos.z - from.z).normalize();
@@ -1194,6 +1248,7 @@ function fireArrow() {
   // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
   player.nockT = COMBAT.nockTime * (gearB.fx.has('quick') ? 0.6 : 1);
   sfx.release(player.draw, perfect);
+  input.feedback('release', perfect ? 1 : 0.35 + 0.4 * player.draw);
   state.shots++;
   flow.onShot();
   archer.release();
@@ -1227,25 +1282,34 @@ function endSlide() {
 const rollIframes = () => rolling() && player.rollAge >= TUNE.rollIframeStart && player.rollAge <= TUNE.rollIframeEnd;
 
 function updatePlayer(dt) {
+  pads.step(dt);
+  const inp = readInput();
   if (player.downed) {
-    // Down in a party: no input until a teammate picks you up.
+    // Down in a party: no input from any device until a teammate picks you up.
     dashBufferT = 0;
     slideBufferT = 0;
     mouseDown = false;
+    inp.draw = inp.slideHeld = false;
+    inp.moveX = inp.moveZ = 0;
   }
-  // Aim at the mouse projected onto the arrow-height plane.
-  raycaster.setFromCamera(mouse, camera);
-  if (raycaster.ray.intersectPlane(aimPlane, aimPoint)) {
-    tmp.set(aimPoint.x - player.pos.x, 0, aimPoint.z - player.pos.z);
-    if (tmp.lengthSq() > 0.01) aimDir.copy(tmp.normalize());
+  if (inp.aiming) {
+    // A stick or a thumb aims: a direction, and a point that far ahead of the hunter.
+    aimDir.set(inp.aimX, 0, inp.aimZ);
+    aimPoint.set(player.pos.x + aimDir.x * inp.aimDist, ARROW.height, player.pos.z + aimDir.z * inp.aimDist);
+  } else {
+    // Aim at the mouse projected onto the arrow-height plane.
+    raycaster.setFromCamera(mouse, camera);
+    if (raycaster.ray.intersectPlane(aimPlane, aimPoint)) {
+      tmp.set(aimPoint.x - player.pos.x, 0, aimPoint.z - player.pos.z);
+      if (tmp.lengthSq() > 0.01) aimDir.copy(tmp.normalize());
+    }
   }
 
+  // Direction is a unit vector; an analog stick pushed part way also runs slower.
   const move = new THREE.Vector3();
-  if (!state.over) {
-    move.addScaledVector(camFwd, axis(['w', 'arrowup'], ['s', 'arrowdown']));
-    move.addScaledVector(camRight, axis(['d', 'arrowright'], ['a', 'arrowleft']));
-  }
-  if (move.lengthSq() > 0) move.normalize();
+  if (!state.over) move.set(inp.moveX, 0, inp.moveZ);
+  const moveMag = Math.min(1, move.length());
+  if (moveMag > 0) move.normalize();
   const facing = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
 
   // ---- Dodge roll: one charge, buffered, eased, no steering. ----
@@ -1268,7 +1332,7 @@ function updatePlayer(dt) {
     player.slideT = -1;
     // No movement key held: roll toward the cursor.
     player.rollDir.copy(move.lengthSq() > 0 ? move : aimDir);
-    player.drawBuffered = mouseDown;
+    player.drawBuffered = inp.draw;
     player.yaw = Math.atan2(player.rollDir.x, player.rollDir.z);
     if (!TUNE.rollKeepsDraw && player.drawing) {
       player.drawing = false;
@@ -1276,6 +1340,7 @@ function updatePlayer(dt) {
     }
     fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 9, { speed: 2.6, up: 1.4, size: 0.13, life: 0.45 });
     sfx.roll();
+    input.feedback('roll');
     world.foliage.kick(player.pos.x, player.pos.z, player.rollDir.x, player.rollDir.z);
   }
 
@@ -1302,7 +1367,7 @@ function updatePlayer(dt) {
       player.stepT = 0.05;
       fx.burst(tmp.set(player.pos.x, 0.06, player.pos.z), P.dust, 2, { speed: 1.2, up: 0.7, size: 0.11, life: 0.45 });
     }
-    if (!keys.has('shift') || v < TUNE.slideEndSpeed || player.slideT >= TUNE.slideMaxTime || state.over) endSlide();
+    if (!inp.slideHeld || v < TUNE.slideEndSpeed || player.slideT >= TUNE.slideMaxTime || state.over) endSlide();
   } else if (rolling()) {
     const t0 = player.rollAge;
     player.rollAge = Math.min(TUNE.rollTime, player.rollAge + dt);
@@ -1319,7 +1384,7 @@ function updatePlayer(dt) {
     if (k >= 1) {
       player.rollAge = -1;
       player.endLag = TUNE.rollEndLag;
-      if ((slideBufferT > 0 || keys.has('shift')) && player.slideCd <= 0) {
+      if ((slideBufferT > 0 || inp.slideHeld) && player.slideCd <= 0) {
         // Roll into slide: carry the roll's speed instead of braking.
         slideBufferT = 0;
         player.endLag = 0;
@@ -1363,7 +1428,7 @@ function updatePlayer(dt) {
         cap += (vlen - cap) * Math.exp(-TUNE.overspeedDecay * dt);
       }
     }
-    const target = move.clone().multiplyScalar(cap);
+    const target = move.clone().multiplyScalar(cap * moveMag);
     let k = TUNE.accelK;
     if (move.lengthSq() === 0) k = TUNE.decelK;
     else if (vlen > 0.5 && move.dot(tmp.set(player.vel.x, 0, player.vel.z).divideScalar(vlen)) < Math.cos(THREE.MathUtils.degToRad(110))) k = TUNE.reverseK;
@@ -1408,7 +1473,7 @@ function updatePlayer(dt) {
   // A draw pressed in the last 0.1 s of a roll is buffered and starts as the roll ends.
   player.nockT = Math.max(0, (player.nockT || 0) - dt);
   const canDraw = !state.over && (!rolling() || TUNE.rollKeepsDraw) && !(player.nockT > 0);
-  if (mouseDown && canDraw) {
+  if (inp.draw && canDraw) {
     if (!player.drawing) {
       player.drawing = true;
       player.draw = 0;
@@ -1427,6 +1492,7 @@ function updatePlayer(dt) {
     if (player.draw >= 1) player.fullAge += dt;
     if (player.draw >= 1 && !player.fullFlash) {
       player.fullFlash = true;
+      input.feedback('perfect');
       player.fullAge = 0;
     }
     // Glint while the perfect window is open.
@@ -1704,6 +1770,10 @@ function updateCamera(dt) {
   camera.position.z += (Math.random() - 0.5) * sh * 1.5;
   camera.lookAt(camera.position.x - camOffset.x, camera.position.y - camOffset.y, camera.position.z - camOffset.z);
   opening.applyCamera(camTarget); // title shot and settle; does nothing in play
+  // Where the hunter is on screen, for devices that aim from the hunter (src/input.js).
+  camera.updateMatrixWorld();
+  tmp.set(player.pos.x, ARROW.height, player.pos.z).project(camera);
+  input.view((tmp.x * 0.5 + 0.5) * innerWidth, (0.5 - tmp.y * 0.5) * innerHeight, (innerHeight * camera.zoom) / (camera.top - camera.bottom));
 }
 
 // ---------------------------------------------------------------------------
@@ -1831,6 +1901,7 @@ function frame() {
   requestAnimationFrame(frame);
   timer.update();
   const realDt = timer.getDelta();
+  pads.frame(realDt); // before anything returns: pads work in every screen
   // The wardrobe takes over the renderer while it is open; the run waits.
   if (wardrobe.active) return wardrobe.frame(realDt);
   rewards.note(state.wave);
@@ -1976,6 +2047,7 @@ if (params.has('test')) {
       state.phaseT = 1e9;
     },
   };
+  Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
