@@ -274,6 +274,31 @@ function suite() {
     tick(3);
   }
 
+  // ---- A controller's View button joins and leaves; unplugging it leaves too ----
+  {
+    hold();
+    const pad = input.addSource('pad', { id: 7 });
+    input.press('join', pad);
+    tick(3);
+    const joined = hunters.length === 2 && pad.slot === 1 && coop.source === pad;
+    const h2 = hunters[1];
+    const at = h2 ? h2.pos.clone() : null;
+    const p1at = player.pos.clone();
+    pad.moveY = 1; // stick up
+    tick(30);
+    pad.moveY = 0;
+    const drives = joined && h2.pos.distanceTo(at) > 1.5 && player.pos.distanceTo(p1at) < 0.05;
+    input.press('join', pad);
+    tick(3);
+    const left = hunters.length === 1 && pad.slot === 0;
+    input.press('join', pad);
+    tick(3);
+    pad.remove();
+    tick(3);
+    check('View on a controller joins with it, and the same button leaves', joined && drives && left, `joined in slot 1: ${joined}, its stick drives player 2 only: ${drives}, left and back in slot 0: ${left}`);
+    check('Unplugging player 2\'s controller takes their hunter out', hunters.length === 1 && !coop.active, `${hunters.length} hunter(s) after the controller was removed`);
+  }
+
   // ---- The smoke hook still answers ----
   {
     const s = window.__sim(0.1);
@@ -310,6 +335,33 @@ function partySlot() {
   return { solo, duo, duoNewRun, role, soloAgain: g.party.members.length, mul: g.party.hpMul() };
 }
 
+// The whole trial with two hunters from the first wave (?coop=1): every wave starts,
+// spawns around the pair and can be cleared, and wave ten wins the run.
+function wholeRun() {
+  const g = window.__g;
+  if (!g || !g.hunters || typeof window.__killAll !== 'function') return null;
+  const { state, hunters, enemies, TUNE } = g;
+  const DT = 1 / 60;
+  if (g.flow && g.flow.holding) g.flow.skip();
+  let ticks = 0;
+  let maxWave = 0;
+  let spawned = 0;
+  const seen = new Set();
+  while (!state.over && ticks < 60 * 60 * 20) {
+    for (const h of hunters) {
+      h.invuln = 1;
+      h.hp = TUNE.maxHp;
+    }
+    state.time += DT;
+    g.step(DT);
+    ticks++;
+    maxWave = Math.max(maxWave, state.wave);
+    for (const e of enemies) if (!seen.has(e)) seen.add(e), spawned++;
+    if (state.phase === 'fight' && state.toSpawn === 0 && enemies.length) window.__killAll();
+  }
+  return { hunters: hunters.length, won: !!state.won, wave: maxWave, spawned, minutes: Math.round((ticks * DT) / 6) / 10 };
+}
+
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 async function open(query) {
@@ -322,9 +374,18 @@ async function open(query) {
 }
 let out;
 let slot = null;
+let run = null;
 try {
-  out = await (await open('test=1&seed=7')).evaluate(suite);
-  if (!out.skipped) slot = await (await open('test=1&seed=7&party=1')).evaluate(partySlot);
+  // One page at a time: the software renderer is slow, and idle pages still draw.
+  const on = async (query, fn) => {
+    const page = await open(query);
+    const res = await page.evaluate(fn);
+    await page.close();
+    return res;
+  };
+  out = await on('test=1&seed=7', suite);
+  if (!out.skipped) slot = await on('test=1&seed=7&party=1', partySlot);
+  if (!out.skipped) run = await on('test=1&seed=7&coop=1', wholeRun);
 } catch (e) {
   out = { crashed: e.message.split('\n')[0] };
 }
@@ -344,6 +405,13 @@ if (slot) {
     name: 'With AI teammates, a second hunter takes one bot\'s place and the party stays at three',
     pass: slot.solo === 2 && slot.duo === 1 && slot.duoNewRun === 1 && slot.soloAgain === 2 && Math.abs(slot.mul - 1.5) < 1e-6,
     detail: `bots alone: ${slot.solo}, after the join: ${slot.duo}, next run: ${slot.duoNewRun} (${slot.role}), alone again: ${slot.soloAgain}`,
+  });
+}
+if (run) {
+  out.results.push({
+    name: 'Two hunters can play the whole trial from wave one to the win',
+    pass: run.hunters === 2 && run.won && run.wave === 10 && run.spawned > 40,
+    detail: `${run.hunters} hunters from the start (?coop=1), reached wave ${run.wave}, ${run.spawned} creatures, won: ${run.won}, ${run.minutes} simulated minutes`,
   });
 }
 for (const r of out.results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.name}\n      ${r.detail}`);

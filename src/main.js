@@ -605,9 +605,11 @@ function setPaused(p) {
     mouseDown = false;
     keys.clear();
     // Pausing cancels a draw instead of firing it.
-    player.drawing = false;
-    player.draw = 0;
-    archer.setDraw(0, false);
+    for (const h of hunters) {
+      h.drawing = false;
+      h.draw = 0;
+      h.rig.setDraw(0, false);
+    }
     sfx.bowDraw(0, false, false);
   }
 }
@@ -1918,7 +1920,7 @@ window.__wardrobe = wardrobe;
 const opening = createOpening({
   params, camera, playPitch: PITCH, playYaw: YAW, dist: 60, cutWide: world.foliage.uniforms.uCutWide, fog: vision,
   onBegin: () => {
-    player.bar.group.visible = true;
+    for (const h of hunters) h.bar.group.visible = true;
     // Wave 1 waits for the camera to land.
     state.phaseT = Math.max(state.phaseT, OPENING.settle + 0.2);
     sfx.init();
@@ -1931,8 +1933,10 @@ function titleFrame(dt, openDt) {
   opening.update(openDt, 0);
   feedFoliage(dt);
   world.update(state.time);
-  archer.root.rotation.y = OPENING.facing * (Math.PI / 180);
-  archer.animate(dt, { speed: 0, drawing: false, roll: -1, hurt: 0, dead: -1, t: state.time });
+  for (const h of hunters) {
+    h.rig.root.rotation.y = OPENING.facing * (Math.PI / 180);
+    h.rig.animate(dt, { speed: 0, drawing: false, roll: -1, hurt: 0, dead: -1, t: state.time });
+  }
   fx.update(dt);
   opening.applyCamera(camTarget);
   post.render(scene, camera);

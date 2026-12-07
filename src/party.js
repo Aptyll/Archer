@@ -284,6 +284,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   function setHunters(list) {
     hunters = list;
     for (const h of hunters) h.isPlayer = true;
+    for (const e of party.enemies || []) e.tgtT = 0; // nobody keeps hunting a hunter who left
     const extra = members.length - botCount();
     for (let i = 0; i < extra; i++) {
       const m = members.splice(Math.floor(Math.random() * members.length), 1)[0];

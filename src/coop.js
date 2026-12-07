@@ -109,18 +109,20 @@ export function createCoop(g) {
     }
     const first = hunters[0];
     scene.add(second.rig.root);
-    second.bar.group.visible = true;
+    second.bar.group.visible = first.bar.group.visible; // hidden on the title shot
     g.resetHunter(second, first.pos.x + 1.2, first.pos.z + 0.5);
     g.collide(second.pos, g.tune.playerR);
     second.yaw = first.yaw;
     second.aimDir.set(Math.sin(first.yaw), 0, Math.cos(first.yaw));
     second.invuln = 1.5;
-    second.px = second.pos.x;
-    second.pz = second.pos.z;
     hunters.push(second);
+    for (const h of hunters) {
+      h.px = h.pos.x;
+      h.pz = h.pos.z;
+    }
     party.setHunters(hunters);
     g.fx.burst(v.set(second.pos.x, 0.4, second.pos.z), TINT[1], 16, { speed: 3, up: 3, size: 0.1, life: 0.6 });
-    if (!state.over) g.hud.banner('A second hunter joins<small>Stand next to a fallen friend to pick them up</small>', 2.2);
+    if (!state.over && g.canJoin()) g.hud.banner('A second hunter joins<small>Stand next to a fallen friend to pick them up</small>', 2.2);
     document.body.classList.add('coop');
     return second;
   }
