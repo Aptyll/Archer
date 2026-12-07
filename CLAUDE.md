@@ -138,7 +138,8 @@ no controller. It runs on every pull request and gates the deploy.
 | `src/vision.js` | Fog of war: what the hunter can see (a radius, minus sight shadows behind cover with `sight: true` or `h > 0.9`), which creatures, bars and shots are drawn, and the sight mask that post.js dims hidden ground with. Values in `FOG` (panel: Fog of war). `vision.fade = 0` lifts it for a title shot or cutscene |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
 | `src/layout.js` | The arena's size (`GLADE_R`, `PLAY_R`; never hard-code them) and the hand-placed cover table: where each tree, stump, boulder and fallen log stands and what it is for. Data only. Run `npm run layout` after editing it |
-| `src/archer.js` | Ranger model and animation |
+| `src/archer.js` | Ranger model and animation, in the Storybook proportions Noah picked (7 December): a big head, a broad short body, short sturdy legs. Parts come from `src/ranger-parts.js`, the look from a loadout (`src/loadout.js`) |
+| `src/hero-parts.js` | Looks only for the six party classes (Shieldbearer, Thornknight, Stonefist, Hedge Druid, Songweaver, Herbalist), Storybook style: each hero is baked into one painted mesh for the body, one for the weapon arm and one unlit mesh for what glows. `heroLook(S, classId)`. View them at `/tools/heroes.html` under `npm run dev` |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
 | `src/creature-parts.js` | Looks only for every creature (slimes, golem, spitter, boar, beetle, guardians): merged, vertex painted meshes and their materials, all in the simple round style Noah chose. View them at `/tools/creatures.html` under `npm run dev` |
 | `src/trial.js` | Ten-wave trial, tiers and per-tier bests |

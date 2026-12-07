@@ -14,7 +14,7 @@ const _v = new THREE.Vector3();
 const _a = new THREE.Vector3();
 
 // Body half-width by height (body space): legs, tunic skirt, torso and arms, shoulders.
-const RADII = [[0, 0.2], [0.28, 0.25], [0.42, 0.315], [0.6, 0.275], [0.9, 0.275], [1.0, 0.25], [1.25, 0.2]];
+const RADII = [[0, 0.22], [0.28, 0.28], [0.42, 0.36], [0.6, 0.31], [0.9, 0.33], [1.0, 0.29], [1.25, 0.22]];
 function bodyRadius(y) {
   if (y <= RADII[0][0]) return RADII[0][1];
   for (let i = 1; i < RADII.length; i++) {
@@ -42,7 +42,7 @@ export function createCape(S, mat, look) {
     for (let r = 0; r < rows; r++) {
       const v = r / (rows - 1);
       // Draped around the back like a cloak: an arc that opens toward the hem.
-      const rad = 0.235 + 0.17 * Math.pow(v, 0.8);
+      const rad = 0.25 + 0.2 * Math.pow(v, 0.8);
       const w = topW + (botW - topW) * Math.pow(v, 0.8);
       const ang = ((u - 0.5) * w) / rad;
       const i = idx(c, r) * 3;

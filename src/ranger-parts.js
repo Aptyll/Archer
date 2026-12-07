@@ -271,6 +271,12 @@ export function buildHead(S, mat, look) {
     const gl = new THREE.Mesh(glintGeo, glint);
     gl.position.set(sx * 0.092 + 0.012, 0.0, 0.236);
     g.add(eye, gl);
+    // A touch of blush under each eye (the Storybook look).
+    const cheek = new THREE.Mesh(glintGeo, mat('#ffab9f', { rim: 0 }));
+    cheek.position.set(sx * 0.146, -0.082, 0.183);
+    cheek.scale.set(1.9, 1.15, 0.5);
+    cheek.userData.noShadow = true;
+    g.add(cheek);
   }
 
   const style = look.hood;

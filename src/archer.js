@@ -4,7 +4,7 @@ import { resolveLoadout } from './loadout.js';
 import { createCape } from './cape.js';
 import {
   rangerMaterials, bakeRig, buildHead, buildBow, buildArrow, buildQuiver, rod, placeRod,
-  darken, lighten, LEATHER, LEATHER_DARK, LEATHER_LIGHT,
+  darken, lighten, LEATHER, LEATHER_DARK,
 } from './ranger-parts.js';
 
 // The hooded ranger. Local +Z is forward (the aim direction).
@@ -33,12 +33,16 @@ const easeInOut = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2)
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const lerp = (a, b, k) => a + (b - a) * k;
 const UP = new THREE.Vector3(0, 1, 0);
-const SLEEVE = '#eadfc6'; // linen shirt under the tunic
 
 const ARM1 = 0.27;
 const ARM2 = 0.27;
-const THIGH = 0.2;
-const SHIN = 0.2;
+// Storybook proportions (Noah, 7 December): a big head, a broad short body and
+// short sturdy legs. The body keeps its own coordinates; the legs are shorter and
+// DROP lowers everything above the ground by what they lost.
+const THIGH = 0.15;
+const SHIN = 0.15;
+const DROP = 0.1;
+const HEAD = 1.34; // head and hood size against the body
 const HIP_Y = 0.5;
 const PIVOT_Y = 0.6;
 const AIM_TWIST = -1.2; // body turns side-on, bow arm toward the target
@@ -81,7 +85,7 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
   rig.position.y = PIVOT_Y;
   root.add(rig);
   const inner = new THREE.Group();
-  inner.position.y = -PIVOT_Y;
+  inner.position.y = -PIVOT_Y - DROP;
   rig.add(inner);
 
   let R = null; // the current build: meshes, joints and helpers for one loadout
@@ -113,71 +117,62 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
       new THREE.LatheGeometry(new THREE.SplineCurve(torsoPts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(28), seg(18)),
       tunic
     );
-    torso.scale.z = 0.86;
+    torso.scale.set(1.16, 1, 0.98);
     // Tunic skirt below the belt.
     const skirtPts = [[0.2, 0.64], [0.225, 0.56], [0.262, 0.44], [0.292, 0.35]];
     const skirt = new THREE.Mesh(
       new THREE.LatheGeometry(new THREE.SplineCurve(skirtPts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(10), seg(18)),
       mat(look.tunic, { side: THREE.DoubleSide })
     );
-    skirt.scale.z = 0.88;
+    skirt.scale.set(1.16, 1, 1);
     const hem = new THREE.Mesh(new THREE.TorusGeometry(0.292, 0.012, seg(6), seg(22)), mat(lighten(look.tunic, 0.3)));
     hem.rotation.x = Math.PI / 2;
     hem.position.y = 0.352;
-    hem.scale.y = 0.88; // torus Y is depth after the rotation
+    hem.scale.set(1.16, 1, 1.6); // torus Y is depth after the rotation, Z is its thickness
     const belt = new THREE.Mesh(new THREE.TorusGeometry(0.212, 0.04, seg(8), seg(20)), leather);
     belt.rotation.x = Math.PI / 2;
     belt.position.y = 0.62;
-    belt.scale.set(1, 0.88, 1.15);
+    belt.scale.set(1.16, 1, 1.15);
     const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.085, 0.035), trim);
-    buckle.position.set(0, 0.62, 0.218);
-    const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.07), mat(LEATHER_LIGHT));
-    pouch.position.set(-0.19, 0.57, 0.11);
-    pouch.rotation.y = -0.9;
-    // Quiver strap across the chest.
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.262, 0.022, seg(6), seg(22)), mat(LEATHER_DARK));
-    strap.rotation.set(Math.PI / 2, 0.82, 0);
-    strap.position.y = 0.84;
-    strap.scale.set(1, 0.82, 1.5);
-
+    buckle.position.set(0, 0.62, 0.248);
     // Shoulder mantle: the top of the cloak, with a trim edge and a clasp.
-    const mantlePts = [[0.12, 1.21], [0.16, 1.17], [0.235, 1.09], [0.285, 0.99], [0.315, 0.9]];
+    const mantlePts = [[0.12, 1.21], [0.17, 1.17], [0.25, 1.09], [0.305, 0.99], [0.325, 0.88], [0.335, 0.8]];
     const mantle = new THREE.Mesh(
       new THREE.LatheGeometry(new THREE.SplineCurve(mantlePts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(14), seg(22)),
       mat(look.cloak, { side: THREE.DoubleSide })
     );
-    mantle.scale.z = 0.94;
-    const mantleTrim = new THREE.Mesh(new THREE.TorusGeometry(0.315, 0.016, seg(6), seg(26)), trim);
+    mantle.scale.set(1.22, 1, 1.12);
+    const mantleTrim = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.016, seg(6), seg(26)), trim);
     mantleTrim.rotation.x = Math.PI / 2;
-    mantleTrim.position.y = 0.9;
-    mantleTrim.scale.y = 0.94;
-    const clasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), trim);
-    clasp.position.set(0, 1.1, 0.215);
-    clasp.scale.set(1, 1.25, 0.6);
+    mantleTrim.position.y = 0.8;
+    mantleTrim.scale.set(1.22, 1.12, 1.35);
+    const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.052, seg(10), seg(8)), trim);
+    clasp.position.set(0, 0.93, 0.362);
+    clasp.scale.set(1, 1, 0.6);
 
     const head = new THREE.Group();
-    head.position.y = 1.3;
+    head.position.y = 1.33;
     const headModel = buildHead(S, mat, look);
+    headModel.scale.setScalar(HEAD);
     head.add(headModel);
     const eyes = headModel.children.filter((o) => o.isMesh && o.scale.z === 0.6);
 
     const quiver = buildQuiver(S, mat, look);
-    quiver.position.set(-0.215, 0.85, -0.3);
+    quiver.position.set(-0.2, 0.84, -0.37);
     quiver.rotation.set(-0.24, 0, 0.26);
-    quiver.scale.setScalar(0.72);
+    quiver.scale.setScalar(0.8);
 
-    body.add(torso, skirt, hem, belt, buckle, pouch, strap, mantle, mantleTrim, clasp, head, quiver);
+    body.add(torso, skirt, hem, belt, buckle, mantle, mantleTrim, clasp, head, quiver);
 
     // ---- Legs: hip and knee joints --------------------------------------------
     const hips = new THREE.Group();
     const legs = [];
-    const thighGeo = new THREE.CapsuleGeometry(0.1, THIGH - 0.06, seg(4), seg(10));
+    const thighGeo = new THREE.CapsuleGeometry(0.118, THIGH - 0.06, seg(4), seg(10));
     thighGeo.translate(0, -THIGH / 2, 0);
-    const bootPts = [[0.085, -SHIN - 0.04], [0.1, -SHIN + 0.02], [0.098, -0.08], [0.112, -0.02], [0.128, 0.03]];
+    const bootPts = [[0.1, -SHIN - 0.04], [0.118, -SHIN + 0.02], [0.116, -0.08], [0.124, -0.02], [0.132, 0.03]];
     const bootGeo = new THREE.LatheGeometry(new THREE.SplineCurve(bootPts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(12), seg(12));
-    const cuffGeo = new THREE.TorusGeometry(0.122, 0.026, seg(6), seg(14));
     const footGeo = new THREE.SphereGeometry(1, seg(12), seg(8));
-    const kneeGeo = new THREE.SphereGeometry(0.1, seg(10), seg(8));
+    const kneeGeo = new THREE.SphereGeometry(0.116, seg(10), seg(8));
     for (const s of [1, -1]) {
       const hip = new THREE.Group();
       hip.position.set(s * 0.115, HIP_Y, 0);
@@ -186,13 +181,10 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
       knee.position.y = -THIGH;
       knee.add(new THREE.Mesh(kneeGeo, pants));
       const shin = new THREE.Mesh(bootGeo, mat(LEATHER_DARK, { side: THREE.DoubleSide }));
-      const cuff = new THREE.Mesh(cuffGeo, mat(LEATHER_LIGHT));
-      cuff.rotation.x = Math.PI / 2;
-      cuff.position.y = 0.02;
       const foot = new THREE.Mesh(footGeo, boot);
-      foot.scale.set(0.105, 0.075, 0.17);
-      foot.position.set(0, -SHIN - 0.03, 0.055);
-      knee.add(shin, cuff, foot);
+      foot.scale.set(0.13, 0.09, 0.2);
+      foot.position.set(0, -SHIN - 0.015, 0.06);
+      knee.add(shin, foot);
       hip.add(knee);
       hips.add(hip);
       legs.push({ hip, knee, s });
@@ -212,41 +204,33 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
 
     // ---- Arms: shoulder -> elbow -> hand -----------------------------------------
     const arms = new THREE.Group();
-    const sleeve = mat(SLEEVE);
-    const upperGeo = new THREE.CylinderGeometry(0.054, 0.064, ARM1, seg(8));
+    const sleeve = tunic;
+    const upperGeo = new THREE.CylinderGeometry(0.07, 0.082, ARM1, seg(8));
     upperGeo.translate(0, ARM1 / 2, 0);
-    const foreGeo = new THREE.CylinderGeometry(0.048, 0.054, ARM2, seg(8));
+    const foreGeo = new THREE.CylinderGeometry(0.066, 0.07, ARM2, seg(8));
     foreGeo.translate(0, ARM2 / 2, 0);
-    const bracerGeo = new THREE.CylinderGeometry(0.058, 0.066, ARM2 * 0.5, seg(8));
+    const bracerGeo = new THREE.CylinderGeometry(0.074, 0.08, ARM2 * 0.5, seg(8));
     bracerGeo.translate(0, ARM2 * 0.62, 0);
-    const bandGeo = new THREE.TorusGeometry(0.064, 0.011, seg(5), seg(12));
-    const jointGeo = new THREE.SphereGeometry(0.056, seg(10), seg(8));
-    const handGeo = new THREE.SphereGeometry(0.068, seg(10), seg(8));
+    const jointGeo = new THREE.SphereGeometry(0.072, seg(10), seg(8));
+    const handGeo = new THREE.SphereGeometry(0.09, seg(10), seg(8));
+    const skin = mat(look.skin);
     const makeArm = (s) => {
       const upper = new THREE.Group();
       upper.add(new THREE.Mesh(upperGeo, sleeve));
       const fore = new THREE.Group();
       fore.add(new THREE.Mesh(foreGeo, sleeve), new THREE.Mesh(bracerGeo, leather));
-      for (const y of [ARM2 * 0.4, ARM2 * 0.84]) {
-        const band = new THREE.Mesh(bandGeo, trim);
-        band.rotation.x = Math.PI / 2;
-        band.position.y = y;
-        band.scale.setScalar(y > ARM2 * 0.6 ? 0.92 : 1.02);
-        fore.add(band);
-      }
       // Joint balls and the hand ride on the two bones: the upper arm starts at the
       // shoulder, the forearm starts at the elbow and always ends at the hand.
       const elbow = new THREE.Mesh(jointGeo, sleeve);
-      const hand = new THREE.Mesh(handGeo, mat(LEATHER_DARK));
+      const hand = new THREE.Mesh(handGeo, skin);
       hand.position.y = ARM2;
       fore.add(elbow, hand);
       const shoulderBall = new THREE.Mesh(jointGeo, sleeve);
-      shoulderBall.scale.setScalar(1.2);
       upper.add(shoulderBall);
       arms.add(upper, fore);
       return {
         upper, fore,
-        local: new THREE.Vector3(s * 0.25, 1.0, 0), // shoulder in body space
+        local: new THREE.Vector3(s * 0.275, 0.94, 0), // shoulder in body space, under the mantle
         shoulder: new THREE.Vector3(),
         target: new THREE.Vector3(),
         elbowAt: new THREE.Vector3(),

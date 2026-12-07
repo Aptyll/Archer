@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Archer hero concept viewer (dev only)</title>
+    <title>Archer hero viewer (dev only)</title>
     <style>
       html, body { margin: 0; height: 100%; background: #101c18; overflow: hidden; }
       canvas { display: block; }
@@ -10,18 +10,18 @@
   </head>
   <body>
     <!--
-      Dev-only lineup of hero concept models under the game's light and ink outline pass.
-      ?items=A_ranger@20,A_tank@20,A_healer@-20   concept ids with a yaw each
+      Dev-only lineup of the player characters under the game's light and ink outline pass.
+      Served by `npm run dev` at /tools/heroes.html; it is not part of the production build.
+      ?items=hero_shieldbearer@20,hero_druid@-20   a party class and a yaw each:
              hero_shieldbearer, hero_thornknight, hero_stonefist, hero_druid,
-             hero_songweaver, hero_herbalist are the party looks the game uses
-             (src/hero-parts.js); today_ranger is the ranger at rest
+             hero_songweaver, hero_herbalist (src/hero-parts.js)
+             today_ranger is the ranger at rest (unposed: use the wardrobe for a posed one)
       ?half=1.3 ?pitch=25 ?y=0.8 ?gap=1.7 ?bg=hex
     -->
     <script type="module">
       import * as THREE from 'three';
       import { STYLES, matCache } from '../src/styles.js';
       import { Post } from '../src/post.js';
-      import { make } from './hero-concepts.js';
 
       const q = new URLSearchParams(location.search);
       const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
@@ -47,7 +47,7 @@
       sun.position.set(...S.sunDir).normalize().multiplyScalar(30);
       sun.castShadow = true;
       sun.shadow.mapSize.set(4096, 4096);
-      const items = (q.get('items') || 'A_ranger@20,A_tank@20,A_healer@-20').split(',').map((t) => t.split('@'));
+      const items = (q.get('items') || 'hero_shieldbearer@20,hero_thornknight@20,hero_stonefist@20,hero_druid@-20,hero_songweaver@-20,hero_herbalist@-20').split(',').map((t) => t.split('@'));
       const sc = sun.shadow.camera;
       const span = items.length * gap * 0.5 + 3;
       sc.left = sc.bottom = -span;
@@ -79,7 +79,7 @@
         holder.position.set((c - (items.length - 1) / 2) * gap, 0, 0);
         holder.rotation.y = (Number(yaw) * Math.PI) / 180;
         try {
-          holder.add(id.startsWith('hero_') || id === 'today_ranger' ? await real(id) : make(S, id));
+          holder.add(await real(id));
         } catch (err) { console.error(id + ': ' + err.message); }
         scene.add(holder);
       }

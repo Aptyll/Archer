@@ -67,7 +67,7 @@ export const CATALOG = {
     { id: 'stag', name: 'Stag Crown', lore: 'Shed antlers, given by the forest and not taken.', unlock: { wave: 5 } },
   ],
   tunic: [
-    { id: 'bark', name: 'Hunter Brown', color: '#8a5a36' },
+    { id: 'bark', name: 'Hunter Brown', color: '#b07c48' },
     { id: 'linen', name: 'Linen', color: '#d9c9a6' },
     { id: 'moss', name: 'Moss', color: '#6c8a45' },
     { id: 'slate', name: 'Slate', color: '#55607a' },
