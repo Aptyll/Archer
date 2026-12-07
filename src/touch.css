@@ -102,14 +102,42 @@ body.mobile .gear-modal { zoom: var(--mz); max-height: calc((100vh - 24px) / var
 /* The warm-up card sits at the top, between the corner buttons, not between the thumbs. */
 body.touch #warmup { top: calc(env(safe-area-inset-top, 0px) + 10px); bottom: auto; min-width: 0; width: min(420px, calc(100vw - 350px)); }
 body.touch #warmup .step { font-size: 17px; }
-/* The party frames sit under the pause button instead of where the left thumb rests. */
-body.touch .party-frames { left: calc(env(safe-area-inset-left, 0px) + 14px); top: calc(env(safe-area-inset-top, 0px) + 62px); bottom: auto; width: 150px; gap: 4px; }
-body.touch .party-frames .pf { padding: 4px 6px 5px; }
-body.touch .party-frames .pf-top { font-size: 11px; }
-body.touch .party-frames .pf-top i { display: none; }
+/* Teammates (Noah, 7 December: the frames were in the way on a phone). No frames:
+   name and health ride over each teammate's head, and one who is out of view or down
+   gets a round badge (src/matemarks.js): role mark, health as a ring, an arrow toward
+   them on the screen edge, the seconds left to reach them when they are down. */
+body.touch .party-frames { display: none; }
+.t-mates { position: absolute; inset: 0; padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); pointer-events: none; --mate: #7fe0d2; }
+.t-mate {
+  position: absolute; left: 0; top: 0; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%;
+  display: grid; place-items: center; --hp: 1;
+  background: rgba(14, 18, 14, 0.82); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+.t-mate-ring {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(var(--mate) calc(var(--hp) * 1turn), rgba(241, 234, 217, 0.16) 0);
+  -webkit-mask: radial-gradient(circle, transparent 13px, #000 13.5px); mask: radial-gradient(circle, transparent 13px, #000 13.5px);
+}
+.t-mate .pt-role { width: 11px; height: 11px; }
+.t-mate b { position: absolute; font: 700 15px var(--display); color: var(--text); text-shadow: 0 1px 2px #000; }
+.t-mate-arrow { position: absolute; left: 50%; top: 50%; width: 0; height: 0; display: none; }
+.t-mate-arrow::after { content: ''; position: absolute; left: 0; top: -6px; border: 6px solid transparent; border-left: 9px solid var(--text); border-right: 0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.7)); }
+.t-mate.off .t-mate-arrow { display: block; }
+.t-mate.low .t-mate-ring { animation: tMateLow 0.7s ease-in-out infinite; }
+/* Down: cool white, never the danger color. The ring runs down with the time left,
+   and fills in the teammate color while they are picked up. */
+.t-mate.down { --mate: #f1ead9; animation: tMateDown 1s ease-in-out infinite; }
+.t-mate.down.rez { --mate: #7fe0d2; }
+.t-mate.down .pt-role { display: none; }
+.t-mate.down.out { animation: none; opacity: 0.55; }
+.t-mate.down.out .pt-role { display: block; opacity: 0.5; }
+@keyframes tMateLow { 50% { opacity: 0.35; } }
+@keyframes tMateDown { 50% { box-shadow: 0 0 0 4px rgba(241, 234, 217, 0.28), 0 1px 4px rgba(0, 0, 0, 0.6); } }
 /* Menus, cards and the title have the screen to themselves. */
-body.touch.t-idle .party-frames, body.touch.t-idle .party-chat, body.touch.t-idle .party-tags { display: none; }
-body.touch .party-chat { left: 50%; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 58px); transform: translateX(-50%); width: 280px; font-size: 12px; text-align: center; }
+body.touch.t-idle .party-tags { display: none; }
+/* What a teammate says shows in the bubble over its head; the chat log would sit on
+   the wave banner and the guardian's bar. */
+body.touch .party-chat { display: none; }
 
 /* ---- Wardrobe on touch: no key hints, lists scroll under a finger, and on a phone
    held sideways the two panels shrink so the ranger keeps the middle ---- */

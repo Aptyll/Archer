@@ -17,6 +17,7 @@
     "coop": "vite build && node tools/coop.mjs",
     "layout": "node tools/layout.mjs",
     "opening": "vite build && node tools/opening.mjs",
+    "share": "vite build && node tools/share.mjs",
     "warmup": "vite build && node tools/warmup.mjs",
     "settings": "vite build && node tools/settings.mjs",
     "sound": "vite build && node tools/sound.mjs",

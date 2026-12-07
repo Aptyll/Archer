@@ -82,8 +82,11 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 `tools/launch.mjs` in the same change. Run it before every merge.
 
 `npm run touch` plays the touch controls on an emulated phone with real multi-touch
-events: the move stick, hold and drag to draw and fire, the cancel, Roll, Slide, pinch
-zoom, and that a desktop visit gets no touch controls or phone settings. Run it before merging a change in its area. It cannot judge feel or frame rate on a real phone.
+events: the move stick, hold and drag to draw and fire, an arrow let go on the run flying
+where the thumb aimed, the cancel, the aim help (a hold with no drag aims at the nearest
+creature in sight, a dragged aim is pulled part of the way, nothing for hidden creatures),
+Roll, Slide, pinch zoom, the teammate badges that replace the frames on touch, and that a
+desktop visit gets no touch controls or phone settings and keeps its frames. Run it before merging a change in its area. It cannot judge feel or frame rate on a real phone.
 `QUERY=quality=mobile node tools/perf.mjs` reports render cost under the phone preset.
 
 `npm run gamepad` puts a fake standard gamepad behind `navigator.getGamepads` and drives
@@ -222,7 +225,8 @@ the loading screen).
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/camzoom.js` | Mouse wheel zoom (and pinch zoom through `zoomBy`): scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
 | `src/input.js` | The one device layer: sources with player slots, a merged read per frame (move and aim as ground vectors, held draw and slide), edge presses (`roll`, `slide`, `pause`, `confirm`, `cancelDraw`, `order1` to `order3`, `tierPrev`, `tierNext`), `input.cursor` for the draw ring, a feedback bus for rumble. Keyboard and mouse stay in main.js and are folded in by `readInput` |
-| `src/touch.js`, `src/touch.css` | Touch controls (twin stick): left side moves, hold and drag on the right draws and aims, lift fires, thumb back to the start cancels; Roll, Slide, orders, pause and full screen buttons; two fingers on one side pinch to zoom; the phone layout of menus, cards, the party frames and the wardrobe. Values in `TOUCH` (panel: Touch controls). `MOBILE` is true on phones and tablets |
+| `src/touch.js`, `src/touch.css` | Touch controls (twin stick): left side moves, hold on the right draws, lift fires, thumb back to the start cancels; a hold with no drag aims at the nearest creature in sight and a dragged aim gets a light pull toward a creature near its line (Noah, 7 December: shooting was a little hard on a phone); Roll, Slide, orders, pause and full screen buttons; two fingers on one side pinch to zoom; the phone layout of menus, cards and the wardrobe. The aim is written in `touch.step` (once per simulation step), never in a frame tick: an arrow leaves on the step after the thumb lifts. Values in `TOUCH` (panel: Touch controls). `MOBILE` is true on phones and tablets |
+| `src/matemarks.js` | Teammates on touch (Noah, 7 December: the frames were in the way): no frames and no chat log; name and health ride over each teammate, and one out of view or down gets a round badge (role mark, health as a ring, an arrow on the screen edge, the seconds left when down). Desktop keeps the frames. Values in `MATES` |
 | `src/quality.js` | Render quality presets: `high` (desktop, unchanged) and `mobile` (lower resolution with a pixel budget, resolution that follows the frame rate, 2048 shadow map with 6 taps, no bloom, low foliage on a first visit) |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
 | `src/gamepad.js` | Controllers (Gamepad API, standard mapping): one source of `src/input.js` per physical pad. Left stick moves, right stick aims, RT or RB draws, LB or A rolls, LT or B slides, Start pauses, d-pad up and down zoom, R3 and d-pad left and right give party orders. Light aim assist for the stick only (`assistPull`), rumble, and in menus a button sends the key that screen already listens for (`MENU`). Values in `PAD` (panel: Controller) |
@@ -242,6 +246,8 @@ the loading screen).
 | `src/settings.js`, `src/settings.css` | Settings: one plaque inside the pause screen. Rows are registered (`settings.add`: a range, a switch or an action; kept in `archer-settings`), so each module brings its own options. Built in: volume, screen shake (`OPTIONS.shake`), full screen, teammate chat, play the warm-up again. Every control is a plain button, so the mouse, touch, Tab and the controller's highlight all work with no code per device |
 | `src/flow.js`, `src/store.js` | First-run warm-up (five steps: move, shoot, full draw, roll, then a straw target that guards its front and opens from behind) and one-time hints, safe localStorage wrapper. A creature with an `opens(side)` function is guarded by its own rule (`isOpen` in main.js asks it first) |
 | `src/opening.js`, `src/opening.css` | Title shot, fade from black, camera settle into the play view, HUD arriving in stages. Presentation only; skipped under `?test` and the other tool hooks |
+| `src/prewarm.js` | Smooth first frames: one frame drawn behind the opening's black veil with everything shown (hidden bars, the party, one of each creature, a thorn, both practice targets, nothing culled), so every shader and model is built before the player sees anything. A new kind of creature is covered through `ENEMY_TYPES`; anything else that first appears mid-play (a new effect mesh with its own material) should be added to `guests`. Runs with the title; `?warm=1` forces it, `?warm=0` turns it off |
+| `src/heropop.js` | The hunter's light: within a few metres of each hunter the cloud shadow and the forest's painted shade are lifted and the ground is a touch brighter (two uniforms and four lines in the composite shader of `src/post.js`), and hunters take no cast shade, as creatures do. It keeps the figure the player steers from being the darkest thing on screen. Values in `HERO` (panel: Hunter's light) |
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
@@ -257,7 +263,8 @@ the loading screen).
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
 | `tools/mood.mjs` | Mood check: the hour, the hush and the calm follow the run through the whole trial |
-| `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
+| `share/`, `tools/share.mjs` | What a shared link and a phone's home screen show: `share/og.jpg` (the title shot at 1200 x 630, named in the `og:` tags of `index.html` by the live site's full address) and `share/icon-180.png`. `vite.config.js` copies the folder into the build unchanged, so the address also works when the raw source is served. `npm run share` renders the picture again; do it when the title or the hunter's look changes |
+| `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart, and that no shader is built between the title and the first creature |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
@@ -273,7 +280,7 @@ hush before a guardian, `?hush=2` the dark while it lives and `?calm=1` the calm
 `?fast=cover:1,once:1` single ones (off by default), `?fast=cover:1,once:1,show:1` paints
 black where the soft-shadow samples are still paid, `?gpu=1` shows milliseconds per render pass,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
-still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
+still, `?warm=1` forces the shader warm-up frame (src/prewarm.js) and `?warm=0` turns it off, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
 `?music=hearth`, `?music=still` or `?music=drums` picks the music style, `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
