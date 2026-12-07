@@ -36,6 +36,12 @@ export function createCamZoom({ isBlocked }) {
     get value() {
       return cur;
     },
+    // One wheel notch from another device (a controller's d-pad). Negative zooms in.
+    nudge(notches) {
+      if (isBlocked()) return;
+      goal = clamp(goal * Math.exp(notches * Math.log1p(ZOOM_TUNE.step)));
+      saveT = 0.5;
+    },
     // Returns true when the view changed and the projection needs rebuilding.
     update(dt) {
       goal = clamp(goal);

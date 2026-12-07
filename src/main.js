@@ -21,6 +21,7 @@ import { createOpening, OPENING } from './opening.js';
 import { store } from './store.js';
 import { createCamZoom } from './camzoom.js';
 import { input } from './input.js';
+import { createGamepads } from './gamepad.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
 
@@ -389,6 +390,19 @@ function readInput(slot = 0) {
   return inp;
 }
 
+// Controllers (src/gamepad.js): each pad is a source of the input layer. In a menu a
+// button sends that screen's key, so `mode` says which screen is up. The end card
+// only counts once it is shown, so a late roll press cannot restart the run.
+const pads = createGamepads({
+  input,
+  hunter: () => player,
+  targets: () => enemies,
+  mode: () =>
+    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
+  zoom: (n) => camZoom.nudge(n),
+  notify: (html) => hud.banner(html, 1.2),
+});
+
 document.getElementById('restart').addEventListener('click', () => restart());
 function setPaused(p) {
   state.paused = p;
@@ -536,6 +550,7 @@ async function toggleGui() {
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
   camZoom.gui(gui);
+  pads.gui(gui);
   vision.gui(gui);
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
@@ -873,6 +888,7 @@ function damagePlayer(amount, from, by = '') {
   state.waveHit = true;
   player.hp = Math.max(0, player.hp - amount);
   player.invuln = TUNE.invuln;
+  input.feedback('hurt');
   player.bar.set(player.hp / TUNE.maxHp);
   hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `-${amount}`, 'hurt');
   tmp.set(player.pos.x - from.x, 0, player.pos.z - from.z).normalize();
@@ -1016,6 +1032,7 @@ function fireArrow() {
   // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
   player.nockT = COMBAT.nockTime;
   sfx.release(player.draw, perfect);
+  input.feedback('release', perfect ? 1 : 0.35 + 0.4 * player.draw);
   state.shots++;
   flow.onShot();
   archer.release();
@@ -1049,6 +1066,7 @@ function endSlide() {
 const rollIframes = () => rolling() && player.rollAge >= TUNE.rollIframeStart && player.rollAge <= TUNE.rollIframeEnd;
 
 function updatePlayer(dt) {
+  pads.step(dt);
   const inp = readInput();
   if (inp.aiming) {
     // A stick or a thumb aims: a direction, and a point that far ahead of the hunter.
@@ -1098,6 +1116,7 @@ function updatePlayer(dt) {
     }
     fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 9, { speed: 2.6, up: 1.4, size: 0.13, life: 0.45 });
     sfx.roll();
+    input.feedback('roll');
     world.foliage.kick(player.pos.x, player.pos.z, player.rollDir.x, player.rollDir.z);
   }
 
@@ -1249,6 +1268,7 @@ function updatePlayer(dt) {
     if (player.draw >= 1) player.fullAge += dt;
     if (player.draw >= 1 && !player.fullFlash) {
       player.fullFlash = true;
+      input.feedback('perfect');
       player.fullAge = 0;
     }
     // Glint while the perfect window is open.
@@ -1654,6 +1674,7 @@ function frame() {
   requestAnimationFrame(frame);
   timer.update();
   const realDt = timer.getDelta();
+  pads.frame(realDt); // before anything returns: pads work in every screen
   // The wardrobe takes over the renderer while it is open; the run waits.
   if (wardrobe.active) return wardrobe.frame(realDt);
   noteWave(state.wave);
@@ -1788,6 +1809,7 @@ if (params.has('test')) {
       state.phaseT = 1e9;
     },
   };
+  Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
