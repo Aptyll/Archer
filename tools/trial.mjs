@@ -1,7 +1,7 @@
 // Full-run check: the whole trial can be played from the first wave to the win card.
-// Many threads change the game at once, so the complete run must never break silently: every wave starts and spawns, a guardian arrives on
-// waves 4, 6, 8 and 10, the tenth wave ends the run as a win, the win card shows, and the
-// clear is saved to the records.
+// Many threads change the game at once, so the complete run must never break silently:
+// every wave starts and spawns, a guardian arrives on waves 4, 6, 8 and 10, the tenth
+// wave ends the run as a win, the win card shows, and the clear is saved to the records.
 //
 //   npm run build && node tools/trial.mjs [baseUrl]
 //
