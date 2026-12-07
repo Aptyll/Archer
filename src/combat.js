@@ -7,7 +7,6 @@ import * as THREE from 'three';
 //   - Pack spawns: creatures arrive together from one side, then a breath.
 //   - Bodies fly: a slime killed by a full or perfect arrow is launched along the
 //     shot, bumps each thing it touches once, and splats against cover.
-//   - Bounce preview: near full draw the aim line shows the ricochet off cover.
 //   - Guard and opening: boar, beetle, golem and spitter only take chip damage until
 //     their opening (the rule itself is isOpen and hitEnemy in main.js; the ring is here).
 //   - Creatures lead their aim: boar charges and thorns aim where the archer is heading
@@ -203,69 +202,6 @@ export function flyStep(e, dt, enemies, collide, onBump) {
   }
   if (collide(e.pos, e.r * 0.8) && speed > 4) return 'splat';
   return f.t >= COMBAT.bodyLife || speed < 2 ? 'pop' : null;
-}
-
-// ---------------------------------------------------------------------------
-// Bounce preview: where a full or perfect arrow will go after its ricochet.
-// ---------------------------------------------------------------------------
-export class BankPreview {
-  constructor(scene, color) {
-    const g = new THREE.PlaneGeometry(1, 1);
-    g.rotateX(-Math.PI / 2);
-    g.translate(0, 0, 0.5);
-    this.mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, fog: false });
-    this.line = new THREE.Mesh(g, this.mat);
-    this.line.layers.set(1);
-    this.line.renderOrder = 10;
-    this.dot = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.26, 24), this.mat);
-    this.dot.rotation.x = -Math.PI / 2;
-    this.dot.layers.set(1);
-    this.dot.renderOrder = 10;
-    scene.add(this.line, this.dot);
-    this.vis = 0;
-  }
-
-  // origin and dir are the arrow's start and heading; reach is how far its tip travels.
-  update(dt, on, origin, dir, reach, colliders) {
-    let hit = null;
-    if (on) {
-      let best = 1e9;
-      for (const c of colliders) {
-        const fx = origin.x - c.x;
-        const fz = origin.z - c.z;
-        const b = fx * dir.x + fz * dir.z;
-        const cc = fx * fx + fz * fz - c.r * c.r;
-        const disc = b * b - cc;
-        if (cc <= 0 || disc < 0) continue;
-        const t = -b - Math.sqrt(disc);
-        if (t > 0 && t < reach && t < best) {
-          best = t;
-          hit = { c, t };
-        }
-      }
-    }
-    this.vis += ((hit ? 1 : 0) - this.vis) * Math.min(1, dt * 18);
-    this.line.visible = this.dot.visible = this.vis > 0.02;
-    if (!hit) return -1;
-    const px = origin.x + dir.x * hit.t;
-    const pz = origin.z + dir.z * hit.t;
-    let nx = px - hit.c.x;
-    let nz = pz - hit.c.z;
-    const nl = Math.hypot(nx, nz) || 1;
-    nx /= nl;
-    nz /= nl;
-    const dot = dir.x * nx + dir.z * nz;
-    const rx = dir.x - 2 * dot * nx;
-    const rz = dir.z - 2 * dot * nz;
-    // A bank shot gets some reach back: it flies at least 60% of its range after the bounce.
-    const after = reach - Math.min(hit.t, reach * 0.4);
-    this.line.position.set(px, 0.17, pz);
-    this.line.rotation.y = Math.atan2(rx, rz);
-    this.line.scale.set(0.14, 1, Math.min(after, 12));
-    this.dot.position.set(px, 0.18, pz);
-    this.mat.opacity = 0.75 * this.vis;
-    return hit.t;
-  }
 }
 
 // Guard and opening: a cool ring under a tough creature while it is open to the
