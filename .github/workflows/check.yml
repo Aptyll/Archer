@@ -51,3 +51,6 @@ jobs:
       - name: Two-hunter check
         if: ${{ !cancelled() }}
         run: node tools/coop.mjs
+      - name: Warm-up check
+        if: ${{ !cancelled() }}
+        run: node tools/warmup.mjs

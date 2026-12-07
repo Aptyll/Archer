@@ -13,6 +13,8 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, coverSense }) {
   const g = window.__g;
   const cover = g.world.colliders;
+  const playR = g.playR || 24.1; // how far the archer can walk from the center
+  const reach = (g.ARROW.range ? g.ARROW.range(1) : 26) - 2; // a full draw lands this far, with a margin
   // A draft wave table for this run only: WAVES='[{"boar":1,"small":3}, ...]' replaces the first packs.
   if (waves && g.WAVES) waves.forEach((pack, i) => (g.WAVES[i].pack = pack));
   // LEAD=0 compares against creatures that aim at the archer instead of ahead.
@@ -41,17 +43,49 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
     if (r > 0.38) keys.add('d');
     if (r < -0.38) keys.add('a');
   };
-  // COVER=1: is the straight shot from the archer to (x, z) free of cover?
-  const clearShot = (x, z) => {
-    const dx = x - player.pos.x;
-    const dz = z - player.pos.z;
+  // Is the straight line from (ax, az) to (bx, bz) free of cover, with `pad` to spare?
+  const segFree = (ax, az, bx, bz, pad) => {
+    const dx = bx - ax;
+    const dz = bz - az;
     const len = Math.hypot(dx, dz) || 1;
     for (const c of cover) {
-      const t = ((c.x - player.pos.x) * dx + (c.z - player.pos.z) * dz) / len;
+      const t = ((c.x - ax) * dx + (c.z - az) * dz) / len;
       if (t <= 0 || t >= len) continue;
-      if (Math.hypot(player.pos.x + (dx / len) * t - c.x, player.pos.z + (dz / len) * t - c.z) < c.r + 0.15) return false;
+      if (Math.hypot(ax + (dx / len) * t - c.x, az + (dz / len) * t - c.z) < c.r + pad) return false;
     }
     return true;
+  };
+  // COVER=1: is the straight shot from the archer to (x, z) free of cover?
+  const clearShot = (x, z) => segFree(player.pos.x, player.pos.z, x, z, 0.15);
+  // Where to stand to shoot a target the bot has to walk to: the nearest spot 6 to 10 m
+  // from it with a clear shot, and one the bot can walk to in a straight line if there is
+  // one. Picked afresh twice a second. Walking straight at a target behind a fallen log
+  // pinned the bot against the log; a spot to one side takes it round the end.
+  let spot = null;
+  let spotAt = -1;
+  let spotFor = null;
+  const standSpot = (e) => {
+    if (spot && spotFor === e && state.time - spotAt < 0.5) return spot;
+    let best = null;
+    let bs = 1e9;
+    for (const rad of [6, 10]) {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const x = e.pos.x + Math.sin(a) * rad;
+        const z = e.pos.z + Math.cos(a) * rad;
+        if (Math.hypot(x, z) > playR - 1) continue;
+        if (cover.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + 0.8)) continue;
+        if (!segFree(x, z, e.pos.x, e.pos.z, 0.15)) continue;
+        // Keep to the spot already chosen unless another is clearly better.
+        const keep = spot && spotFor === e && Math.hypot(x - spot[0], z - spot[1]) < 0.01 ? -2 : 0;
+        const sc = Math.hypot(x - player.pos.x, z - player.pos.z) + (segFree(player.pos.x, player.pos.z, x, z, 0.7) ? 0 : 15) + keep;
+        if (sc < bs) { bs = sc; best = [x, z]; }
+      }
+    }
+    spot = best || [e.pos.x, e.pos.z];
+    spotAt = state.time;
+    spotFor = e;
+    return spot;
   };
   const nearest = () => {
     let best = null;
@@ -99,11 +133,20 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
         fz += sz * 1.5;
       }
     }
+    // What the bot walks at: a target behind cover, one beyond the bow's reach, or one
+    // more than 10 m off that no arrow has hit for 4 s (in the larger glade a spitter can
+    // sit 30 m away in the clear, where neither side can touch the other).
+    let seek = hidden;
+    if (coverSense && !seek) {
+      const [e, d] = nearest();
+      if (e && (d > reach || (d > 10 && state.time - lastHitAt > 4))) seek = e;
+    }
     if (coverSense) {
-      // Nothing in the clear: walk at the hidden target. Cover in the way is passed on its left.
-      if (hidden) {
-        const dx = hidden.pos.x - player.pos.x;
-        const dz = hidden.pos.z - player.pos.z;
+      // Walk to a spot with a shot at the target. Cover in the way is passed on its left.
+      if (seek) {
+        const [sx, sz] = standSpot(seek);
+        const dx = sx - player.pos.x;
+        const dz = sz - player.pos.z;
         const d = Math.hypot(dx, dz) || 1;
         fx += dx / d;
         fz += dz / d;
@@ -114,9 +157,9 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
         const dz = player.pos.z - c.z;
         const d = Math.max(0.1, Math.hypot(dx, dz) - c.r);
         if (d >= 2) continue;
-        const k = ((2 - d) / (d + c.r)) * (hidden ? 1.2 : 0.5);
-        fx += dx * k - (hidden ? dz * k : 0);
-        fz += dz * k + (hidden ? dx * k : 0);
+        const k = ((2 - d) / (d + c.r)) * (seek ? 1.2 : 0.5);
+        fx += dx * k - (seek ? dz * k : 0);
+        fz += dz * k + (seek ? dx * k : 0);
       }
     }
     const r = Math.hypot(player.pos.x, player.pos.z);
@@ -128,14 +171,22 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
       fx += tx * 0.5 * threat;
       fz += tz * 0.5 * threat;
     }
-    const rim = Math.pow(Math.max(0, r - 7) / 5, 2);
+    // The pull back from the rim starts 8.6 m inside the walkable edge, whatever the glade's
+    // size. A bot walking at a target is not pulled back: that pull once pinned the
+    // bots 9 m from the center while the last spitter sat behind cover near the rim.
+    const rim = seek ? 0 : Math.pow(Math.max(0, r - (playR - 8.6)) / 5, 2);
     fx -= (player.pos.x / (r + 0.01)) * rim * (threat + 0.2) * 3;
     fz -= (player.pos.z / (r + 0.01)) * rim * (threat + 0.2) * 3;
     if (Math.hypot(fx, fz) < 0.03) {
-      // Nothing to flee and no hit landed for 4 s: the target is behind cover, so walk round it.
+      // Nothing to flee and no hit landed for 4 s: the target is behind cover or out of
+      // reach, so walk round it, closing in while it is far.
       const [e, d] = nearest();
-      if (e && state.time - lastHitAt > 4) moveDir(-(e.pos.z - player.pos.z) / d, (e.pos.x - player.pos.x) / d);
-      else keys.clear();
+      if (e && state.time - lastHitAt > 4) {
+        const ux = (e.pos.x - player.pos.x) / d;
+        const uz = (e.pos.z - player.pos.z) / d;
+        const close = d > 6 ? 1 : 0;
+        moveDir(-uz + ux * close, ux + uz * close);
+      } else keys.clear();
     } else moveDir(fx, fz);
   };
 
@@ -180,14 +231,18 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
   let watching = false;
   let hitsAt = 0;
   const carry = { had: 0, kept: 0 };
+  const trail = []; // the archer's last 16 s, one point per 2 s: [x, z, 1 if the target was behind cover]
   while (t < maxS && !state.over && !state.won) {
     camera.updateMatrixWorld();
     if (state.hits !== hitsSeen) { hitsSeen = state.hits; lastHitAt = state.time; }
+    // The 4 s without a hit count from when there is something to hit.
+    if (!enemies.some((e) => !(e.dying >= 0) && !e.dead)) lastHitAt = state.time;
     policy();
     state.time += 1 / 60;
     g.step(1 / 60);
     t += 1 / 60;
     if (firstHit < 0 && state.damageTaken > 0) firstHit = t;
+    if (Math.floor(t / 2) !== Math.floor((t - 1 / 60) / 2)) { trail.push([+player.pos.x.toFixed(1), +player.pos.z.toFixed(1), hidden ? 1 : 0]); if (trail.length > 8) trail.shift(); }
     // Focus streak carry-over: does a streak alive at wave clear survive to the next wave's first hit?
     if (state.phase === 'intermission' && prevPhase === 'fight' && state.focus > 0) { carry.had++; watching = true; hitsAt = state.hits; }
     if (watching && state.phase === 'fight' && state.hits > hitsAt) { watching = false; if (state.focus > 1) carry.kept++; }
@@ -203,7 +258,7 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
     bot, t: +t.toFixed(1), over: state.over, won: !!state.won, hp: Math.round(player.hp), wave: state.wave, kills: state.kills, shots: state.shots, hits: state.hits,
     acc: state.shots ? +(state.hits / state.shots).toFixed(2) : 0, perfects: state.perfects || 0, bestSkewer: state.bestSkewer || 0, skewers: state.skewers || 0, tally: state.tally || {}, carry, dmg: Math.round(state.damageTaken), score: state.score, firstHit: +firstHit.toFixed(1), waves: wavesLog,
     // A run that hit the time limit: what was still standing, and where.
-    left: state.over || state.won ? null : { archer: [+player.pos.x.toFixed(1), +player.pos.z.toFixed(1)], enemies: enemies.map((e) => [e.typeId, +e.pos.x.toFixed(1), +e.pos.z.toFixed(1)]) },
+    left: state.over || state.won ? null : { archer: [+player.pos.x.toFixed(1), +player.pos.z.toFixed(1)], enemies: enemies.map((e) => [e.typeId, +e.pos.x.toFixed(1), +e.pos.z.toFixed(1)]), trail },
   };
 }
 

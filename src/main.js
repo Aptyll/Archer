@@ -15,7 +15,7 @@ import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
 import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
-import { COMBAT, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
+import { COMBAT, arrivalPlan, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { createOpening, OPENING } from './opening.js';
@@ -773,7 +773,7 @@ async function toggleGui() {
   }
   {
     const c = gui.addFolder('Combat rules');
-    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 0.1], ['guardShare', 0, 1, 0.01], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05], ['spawnNear', 11, 24, 0.5], ['spawnFar', 11, 26, 0.5]]) c.add(COMBAT, k, min, max, step);
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 0.1], ['guardShare', 0, 1, 0.01], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05], ['spawnNear', 11, 24, 0.5], ['spawnFar', 11, 26, 0.5], ['packDelay', 0, 8, 0.1], ['packMax', 3, 8, 1]]) c.add(COMBAT, k, min, max, step);
   }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
@@ -804,7 +804,7 @@ const banner = (html, t) => hud.banner(html, t);
 const flow = new Flow(
   {
     S, params, state, player, camera, colliders: world.colliders, banner,
-    makeTarget: () => makeTarget(S),
+    makeTarget: (guard) => makeTarget(S, { guard }),
     spawn: (e, x, z) => spawnEnemy(e, x, z),
     remove: (e) => {
       fx.burst(tmp.set(e.pos.x, 1, e.pos.z), P.stumpTop, 14, { speed: 3, up: 3, size: 0.12, life: 0.6 });
@@ -812,7 +812,7 @@ const flow = new Flow(
     },
     onDone: (skipped) => {
       // The warm-up never counts toward the run.
-      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, phase: 'intermission', phaseT: skipped ? 1.2 : START_REST + 0.4 });
+      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, tally: {}, phase: 'intermission', phaseT: skipped ? 1.2 : START_REST + 0.4 });
       if (!skipped) banner('The trial begins<small>Survive, and earn your way home</small>', 2.2);
     },
   },
@@ -952,6 +952,7 @@ function hitSide(e, arrow) {
 // Anything stunned is open, so a wall slam makes an opening too.
 const GUARDED = new Set(['boar', 'beetle', 'golem', 'spitter']);
 function isOpen(e, side) {
+  if (e.opens) return e.opens(side); // the warm-up's guarded straw target (src/flow.js)
   if (e.stun > 0) return true;
   if (e.typeId === 'boar') return e.state === 'skid' || !!e.weakNow?.();
   if (e.typeId === 'golem') return e.recover > 0 || side > 0.45;
@@ -963,7 +964,7 @@ function isOpen(e, side) {
 function updateOpenCue(dt) {
   const list = [];
   for (const e of enemies) {
-    if (!GUARDED.has(e.typeId) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
+    if (!(GUARDED.has(e.typeId) || e.opens) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
     const dx = e.pos.x - player.pos.x;
     const dz = e.pos.z - player.pos.z;
     const d = Math.hypot(dx, dz) || 1;
@@ -975,7 +976,7 @@ function updateOpenCue(dt) {
 
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
-  const tough = GUARDED.has(e.typeId);
+  const tough = GUARDED.has(e.typeId) || !!e.opens;
   const guarded = tough && !isOpen(e, side) && !gearB.fx.has('ironbark');
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
   // Spitter hood: a perfect shot into it breaks it, and the spitter stays open after.
@@ -1042,7 +1043,7 @@ function hitEnemy(e, arrow) {
   hud.floater(at, tag === 'weak' ? `${shown}!` : shown, tag);
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
-  flow.onHit(e, arrow);
+  flow.onHit(e, arrow, guarded);
   if (e.hp <= 0) killEnemy(e, arrow);
   return 'hit';
 }
@@ -1790,6 +1791,7 @@ function updateWaves(dt) {
       state.wave++;
       state.phase = 'fight';
       trial.queue = spawnList(state.wave, trial.mods);
+      trial.groups = arrivalPlan(trial.queue, (t) => SLIMES.has(t), spawnGap(state.wave), Object.keys(WAVES[state.wave - 1].pack));
       state.toSpawn = trial.queue.length;
       state.waveTotal = state.toSpawn;
       state.waveHit = false;
@@ -1801,18 +1803,19 @@ function updateWaves(dt) {
   } else {
     state.waveT += dt;
     state.spawnT -= dt;
+    // Nothing left alive and more to come: no dead air, the next group arrives now.
+    if (state.toSpawn > 0 && enemies.length === 0) state.spawnT = Math.min(state.spawnT, 0.5);
     if (state.toSpawn > 0 && state.spawnT <= 0) {
-      // A pack of 3 to 5 arrives together, slimes side by side out of unseen ground
-      // near the archer. Then a breath, then the next pack from another side.
-      const n = Math.min(state.toSpawn, 3 + Math.floor(Math.random() * 3));
-      const spots = packPlan(n, PLAY_R, spawnAround(), world.colliders);
-      for (let i = 0; i < n; i++) {
-        const type = trial.queue[trial.queue.length - state.toSpawn + i];
-        const [x, z] = SLIMES.has(type) ? spots[i] : spawnPoint(type);
+      // The duel first, then its adds (arrivalPlan): tough creatures one by one out of
+      // unseen ground, then the slimes side by side as one pack from one side.
+      const g = trial.groups.shift();
+      const spots = g.pack ? packPlan(g.types.length, PLAY_R, spawnAround(), world.colliders) : null;
+      g.types.forEach((type, i) => {
+        const [x, z] = spots ? spots[i] : spawnPoint(type);
         spawnEnemy(type, x, z);
-      }
-      state.toSpawn -= n;
-      state.spawnT = n * spawnGap(state.wave) * 0.85;
+      });
+      state.toSpawn -= g.types.length;
+      state.spawnT = trial.groups.length ? trial.groups[0].wait : 0;
     }
     if (state.toSpawn === 0 && enemies.length === 0 && state.wave >= WAVE_COUNT) {
       winRun();
@@ -2120,7 +2123,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision, playR: PLAY_R,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (player.rollBuf = TUNE.rollBuffer),
     slide: () => (player.slideBuf = TUNE.rollBuffer),

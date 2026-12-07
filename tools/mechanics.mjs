@@ -1024,6 +1024,65 @@ function suite() {
     check('Creatures appear out of sight, near the archer', dists.length >= 4 && lo > sight && hi < 19 && outside === 0, dists.length ? `${dists.length} creatures appeared ${round(lo, 1)} to ${round(hi, 1)} m from the archer (sight is ${sight} m), with the archer in the center and near the rim` : 'no creature appeared within 6 s of a wave starting');
   }
 
+  // ---- A wave is a duel with adds: tough creatures first, then one slime pack ----
+  // Also lets the wave director run, so it stays at the end.
+  if (COMBAT.packDelay !== undefined) {
+    reset(0, 0);
+    const next = g.WAVES[Math.min(state.wave, g.WAVES.length - 1)];
+    const kept = next.pack;
+    next.pack = { small: 3, boar: 1, purple: 2, beetle: 1 };
+    state.phaseT = 0;
+    const seen = new Map(); // creature -> { t, slime, x, z }
+    const SL = new Set(['small', 'purple', 'big']);
+    let t = 0;
+    for (let i = 0; i < Math.round((COMBAT.packDelay + 6) / DT); i++) {
+      tick();
+      t += DT;
+      for (const e of enemies) {
+        if (!seen.has(e)) seen.set(e, { t, slime: SL.has(e.typeId), x: e.pos.x, z: e.pos.z });
+        e.stun = 30; // hold them where they appeared
+      }
+    }
+    next.pack = kept;
+    const all = [...seen.values()];
+    const tough = all.filter((a) => !a.slime);
+    const slimes = all.filter((a) => a.slime);
+    const lastTough = Math.max(...tough.map((a) => a.t));
+    const firstSlime = Math.min(...slimes.map((a) => a.t));
+    const lastSlime = Math.max(...slimes.map((a) => a.t));
+    const angs = slimes.map((a) => Math.atan2(a.x - player.pos.x, a.z - player.pos.z));
+    let spread = 0;
+    for (const a of angs) for (const b of angs) spread = Math.max(spread, Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))));
+    const gapS = firstSlime - lastTough;
+    check(
+      'A wave is a duel with adds: the tough creatures arrive first, then the slimes as one pack from one side',
+      tough.length === 2 && slimes.length === 5 && Math.abs(gapS - COMBAT.packDelay) < 0.1 && lastSlime - firstSlime < 0.05 && spread < 1.1,
+      `${tough.length} tough creatures by ${round(lastTough, 1)} s, then ${slimes.length} slimes together ${round(gapS, 1)} s later (packDelay ${COMBAT.packDelay} s), spread over ${Math.round((spread * 180) / Math.PI)} degrees as seen from the archer`,
+    );
+
+    // Kill the duel early: the pack does not leave the glade empty for long.
+    reset(0, 0);
+    const nx = g.WAVES[Math.min(state.wave, g.WAVES.length - 1)];
+    const kp = nx.pack;
+    nx.pack = { small: 3, boar: 1 };
+    state.phaseT = 0;
+    let killedAt = -1;
+    let packAt = -1;
+    t = 0;
+    for (let i = 0; i < Math.round((COMBAT.packDelay + 3) / DT) && packAt < 0; i++) {
+      tick();
+      t += DT;
+      const boar = enemies.find((e) => e.typeId === 'boar');
+      if (boar && killedAt < 0) {
+        boar.dead = true;
+        killedAt = t;
+      }
+      if (enemies.some((e) => SL.has(e.typeId))) packAt = t;
+    }
+    nx.pack = kp;
+    check('If the duel ends early, the slime pack arrives within a second', killedAt >= 0 && packAt >= 0 && packAt - killedAt < 1 && state.phase === 'fight', `boar removed at ${round(killedAt, 1)} s, pack arrived at ${round(packAt, 1)} s`);
+  }
+
   reset();
   return { results };
 }

@@ -16,7 +16,8 @@
     "gamepad": "vite build && node tools/gamepad.mjs",
     "coop": "vite build && node tools/coop.mjs",
     "layout": "node tools/layout.mjs",
-    "opening": "vite build && node tools/opening.mjs"
+    "opening": "vite build && node tools/opening.mjs",
+    "warmup": "vite build && node tools/warmup.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",
