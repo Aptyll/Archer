@@ -2,7 +2,7 @@
 // Both pause the run while open. Uses the theme tokens from style.css.
 import { SLOTS, RARITY, itemHtml, slotName, tierCap, STATS } from './gear.js';
 
-export function createGearUI({ kit, hudEl, getTier, getUnlocked, onChange, party }) {
+export function createGearUI({ kit, hudEl, getTier, getUnlocked, onChange, onLoot, party }) {
   const el = document.createElement('div');
   el.className = 'gear-ui hidden';
   document.body.appendChild(el);
@@ -53,6 +53,7 @@ export function createGearUI({ kit, hudEl, getTier, getUnlocked, onChange, party
     const it = chest.items[i];
     const eq = kit.add(it);
     onChange();
+    onLoot?.(it);
     note(`<b style="color:${RARITY[it.rarity].color}">${it.name}</b> ${eq ? 'equipped' : 'added to your bag'}`);
     if (chest.taken.size >= chest.picks) {
       const done = chest.onDone;

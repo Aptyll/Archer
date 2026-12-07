@@ -8,7 +8,10 @@ import { createEnemy, makeThornMesh, ENEMY_TYPES } from './enemies.js';
 import { GuardianBar } from './guardians.js';
 import { hudGui, Hud, fmtTime } from './hud.js';
 import { Sound } from './audio.js';
+import { Music } from './music.js';
+import { createSoundscape } from './soundscape.js';
 const sfx = new Sound();
+const music = new Music(sfx, { style: new URLSearchParams(location.search).get('music') });
 import { Particles, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
@@ -260,6 +263,7 @@ const gearUI = createGearUI({
   getTier: () => trial.tier,
   getUnlocked: () => records.unlocked,
   onChange: () => applyGear(true),
+  onLoot: (it) => sfx.loot([0, 1, 1, 2, 3][it.rarity] ?? 0),
 });
 // Stats from gear: multipliers on the tuned values, undone and redone on every change so
 // the tuning panel's numbers stay the base.
@@ -287,7 +291,10 @@ function healPlayer(amount, player = hunters[0]) {
   player.hp = Math.min(TUNE.maxHp, player.hp + amount);
   player.bar.set(player.hp / TUNE.maxHp);
   const got = player.hp - before;
-  if (got >= 3) hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${Math.round(got)}`, 'heal');
+  if (got >= 3) {
+    hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${Math.round(got)}`, 'heal');
+    sfx.heal();
+  }
   return got;
 }
 // Bramble Cloak (and the Thornknight's armor): the creature that hit takes damage back.
@@ -361,6 +368,7 @@ function downPlayer(player = hunters[0]) {
   player.rollAge = -1;
   player.slideT = -1;
   player.bar.set(0);
+  sfx.down();
   if (hunters.length === 1) hud.banner('You are down<small>A teammate can pick you up</small>', 1.6);
   else coop.onDown(player);
 }
@@ -378,6 +386,7 @@ party.revivePlayer = (frac, h = player) => {
   h.hp = TUNE.maxHp * frac;
   h.invuln = 1.5;
   h.bar.set(h.hp / TUNE.maxHp);
+  sfx.revive();
   if (hunters.length === 1) hud.banner('Back on your feet', 1.2);
   else coop.onRevive(h);
 };
@@ -784,6 +793,7 @@ async function toggleGui() {
   coop.gui(gui);
   touch.gui(gui);
   pads.gui(gui);
+  soundscape.gui(gui);
   edgeGui(gui);
   hudGui(gui);
   vision.gui(gui);
@@ -938,7 +948,7 @@ function killEnemy(e, arrow, launch) {
 
 function popEnemy(e) {
   e.dead = true;
-  sfx.pop();
+  sfx.pop(e.r, e.pos);
   const c = P[e.type.color];
   const p = tmp.set(e.pos.x, e.body.position.y + e.r * 0.8, e.pos.z);
   fx.burst(p, c, 14 + Math.round(e.r * 14), { speed: 4 + e.r * 2, up: 4, size: 0.12 + e.r * 0.12, life: 0.75 });
@@ -1000,7 +1010,7 @@ function hitEnemy(e, arrow) {
   // A shell on a creature outside the guard rule (a guardian) still turns arrows away.
   if (!tough && e.shelled && side < -0.3 && !arrow.perfect && !gearB.fx.has('ironbark')) {
     e.blockT = 1;
-    sfx.hit('block');
+    sfx.hit('deflect', { pos: e.pos });
     hud.floater(at, 'Blocked', 'block');
     fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
     return 'deflect';
@@ -1052,7 +1062,7 @@ function hitEnemy(e, arrow) {
   if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
   const shown = String(Math.round(dmg * 10) / 10);
   hud.floater(at, tag === 'weak' ? `${shown}!` : shown, tag);
-  sfx.hit(tag);
+  sfx.hit(tag, { open: tough && !guarded, pos: e.pos });
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow, guarded);
   if (e.hp <= 0) killEnemy(e, arrow);
@@ -1064,7 +1074,7 @@ function spawnThorn(from, dir) {
   scene.add(mesh);
   mesh.position.copy(from);
   mesh.lookAt(from.clone().add(dir));
-  sfx.spit();
+  sfx.spit(from);
   thorns.push({ mesh, pos: mesh.position, vel: dir.clone().multiplyScalar(8.5), age: 0 });
   fx.burst(from, P.spitter, 5, { speed: 1.5, up: 1, size: 0.07, life: 0.3 });
 }
@@ -1095,7 +1105,7 @@ function updateThorns(dt) {
 
 // Ground slam at p: shockwave ring, dust, and damage to the archer inside the radius.
 function slamAt(p, radius, damage, by) {
-  sfx.slam();
+  sfx.slam(p, radius / 2.6);
   fx.burst(p, P.dust, 26, { speed: 7, up: 2.5, size: 0.2, life: 0.6 });
   shockwave(p, radius);
   world.foliage.impulse(p.x, p.z, radius * 1.3);
@@ -1105,7 +1115,7 @@ function slamAt(p, radius, damage, by) {
 }
 
 function golemSlam(e, radius) {
-  sfx.slam();
+  sfx.slam(e.pos);
   const p = new THREE.Vector3(e.pos.x + Math.sin(e.yaw) * 0.9, 0.1, e.pos.z + Math.cos(e.yaw) * 0.9);
   fx.burst(p, P.dust, 22, { speed: 7, up: 2.5, size: 0.18, life: 0.6 });
   fx.burst(p, P.rock, 10, { speed: 5, up: 5, size: 0.14, life: 0.7 });
@@ -1333,7 +1343,7 @@ function fireArrow(player = hunters[0]) {
   // Nock beat: a short re-nock after every arrow. A short draw is short and soft by the
   // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
   player.nockT = COMBAT.nockTime * (gearB.fx.has('quick') ? 0.6 : 1);
-  sfx.release(player.draw, perfect);
+  sfx.release(player.draw, perfect, player.pos);
   input.feedback('release', perfect ? 1 : 0.35 + 0.4 * player.draw, player.slot);
   state.shots++;
   flow.onShot();
@@ -1656,7 +1666,7 @@ function bodyBump(b, f, speed) {
   b.kb.x += ((f.vx / l) * 7) / b.r / (b.type.kbResist || 1);
   b.kb.z += ((f.vz / l) * 7) / b.r / (b.type.kbResist || 1);
   hud.floater(new THREE.Vector3(b.pos.x, b.barHeight(), b.pos.z), '1', '');
-  sfx.hit('');
+  sfx.hit('', { pos: b.pos });
   if (b.hp <= 0) killEnemy(b, f.arrow, { x: f.vx, z: f.vz, speed: speed * COMBAT.bodyChain });
 }
 
@@ -1667,11 +1677,11 @@ const enemyCtx = {
   slamAt,
   hurtPlayer: (amount, from, by, h) => damagePlayer(amount, from, by, h),
   banner: (html, t) => hud.banner(html, t),
-  onSweep: () => sfx.slam(),
+  onSweep: () => sfx.slam(null, 1.4),
   spawnAdd: (typeId, x, z) => spawnEnemy(typeId, x, z),
-  onBoarCharge: () => sfx.roll(),
+  onBoarCharge: (e) => sfx.tell('charge', e?.pos),
   onBoarRam: (e) => {
-    sfx.slam();
+    sfx.slam(e.pos, 0.8);
     state.shake = Math.max(state.shake, 0.25);
     hud.floater(new THREE.Vector3(e.pos.x, e.barHeight(), e.pos.z), 'Stunned', 'weak');
     fx.burst(tmp.set(e.pos.x, 0.6, e.pos.z), P.dust, 14, { speed: 4, up: 2.5, size: 0.15, life: 0.55 });
@@ -1994,6 +2004,14 @@ const opening = createOpening({
   },
 });
 if (opening.active) player.bar.group.visible = false;
+// Music moods, creature tells and where sounds sit on screen (src/soundscape.js).
+const soundscape = createSoundscape({
+  sfx, music, state, enemies, hunters, camera,
+  isTitle: () => opening.active,
+  isMenu: () => state.paused || gearUI.open || wardrobe.active,
+  chestOpen: () => gearUI.mode === 'chest',
+  settings,
+});
 // The glade is alive behind the title: wind, fireflies, the ranger standing idle.
 function titleFrame(dt, openDt) {
   opening.update(openDt, 0);
@@ -2025,6 +2043,7 @@ function frame() {
   timer.update();
   const realDt = timer.getDelta();
   pads.frame(realDt); // before anything returns: pads work in every screen
+  soundscape.frame(realDt);
   // The wardrobe takes over the renderer while it is open; the run waits.
   if (wardrobe.active) return wardrobe.frame(realDt);
   if (QUALITY.watch(realDt)) resize(); // phones: resolution follows the frame rate
@@ -2099,6 +2118,7 @@ function step(dt) {
     gearUI.openChest(chestRoll(trial.tier, name), 1, `${name} dropped a chest`);
   }
   updateEnemies(dt);
+  soundscape.step();
   updateOpenCue(dt);
   updateWaves(dt);
   flow.update(dt);
@@ -2111,7 +2131,7 @@ function step(dt) {
   updateThorns(dt);
   applySight();
   updateShockwaves(dt);
-  arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P, onBounce: () => tally('bounce') });
+  arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P, onBounce: (a) => (tally('bounce'), sfx.ricochet(a?.pos)) });
   fx.update(dt);
   updateCamera(dt);
   hud.update(dt, hudCtx);
@@ -2130,6 +2150,8 @@ if (params.has('test') || params.has('perf')) {
 if (params.has('test')) {
   window.__spawn = (typeId, x = 0, z = 6) => spawnEnemy(typeId, x, z).typeId;
   window.__killAll = () => enemies.forEach((e) => !(e.dying >= 0) && !e.dead && killEnemy(e));
+  // Sound check (tools/sound.mjs): the live mix and band, and the classes to render offline.
+  window.__audio = { sfx, music, soundscape, Sound, Music };
   // Bot harness (tools/bots.mjs): direct access to inputs and state, optional fixed seed.
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
