@@ -140,8 +140,20 @@ try {
   await page.keyboard.press('Enter');
   check(await until(() => !document.body.classList.contains('title'), null, 5000), 'Enter begins from the second title');
   check(await until(() => window.__g.camera.zoom === 1 && !document.body.classList.contains('hud-wait-vitals')), 'the second run lands on the play view with its health bar');
+
+  // 8. Back to the title from the pause menu: its last line, mid-run, with nobody down.
+  await page.keyboard.press('Escape');
+  check(await until(() => !!window.__g.state.paused && document.getElementById('open-title')?.offsetParent != null, null, 5000), 'the pause menu holds a Back to title line');
+  await page.evaluate(() => document.getElementById('open-title').click());
+  check(await until(() => document.body.classList.contains('title') && document.body.classList.contains('title-in') && !!document.getElementById('title')?.isConnected), 'the pause menu goes back to the title');
+  const third = await page.evaluate(() => ({ over: window.__g.state.over, paused: !!window.__g.state.paused, wave: window.__g.state.wave, menu: !document.getElementById('pause').classList.contains('hidden'), ending: document.body.classList.contains('ending') }));
+  check(!third.over && !third.paused && third.wave === 0 && !third.menu && !third.ending, `the pause menu is gone and a fresh run waits behind the third title (${JSON.stringify(third)})`);
+  check(await until(() => !document.getElementById('veil') || +getComputedStyle(document.getElementById('veil')).opacity < 0.05), 'the cut to black lifts a third time');
+  await page.keyboard.press('Enter');
+  check(await until(() => !document.body.classList.contains('title'), null, 5000), 'Enter begins from the third title');
+  check(await until(() => window.__g.camera.zoom === 1 && !document.body.classList.contains('hud-wait-vitals')), 'the third run lands on the play view with its health bar');
   const late = await page.evaluate(() => window.__renderer.info.programs.length);
-  check(late === warm.programs, `the ending and the second title build no new shader (${late - warm.programs} new)`);
+  check(late === warm.programs, `the ending, the pause menu and the later titles build no new shader (${late - warm.programs} new)`);
 } catch (e) {
   fails.push(`check crashed: ${e.message}`);
 }
