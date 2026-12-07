@@ -19,6 +19,7 @@ import { Particles, Arrows, ARROW, HpBar, barOverlay, setBarView, segCircle } fr
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
+import { createMood } from './mood.js';
 import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, arrivalPlan, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
@@ -44,6 +45,8 @@ import { createGearUI } from './gearui.js';
 import { Perks, createPerkUI, PERKS } from './perks.js';
 import { createCoop } from './coop.js';
 import { settings, gameSettings, OPTIONS } from './settings.js';
+import { createAbilities, ABIL } from './abilities.js';
+import { createSkillBook } from './skillbook.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -199,6 +202,7 @@ const fx = new Particles(scene, S);
 let shakeClock = 0; // own clock for the shake noise: advances wherever the camera does
 // Mud slows, short moss speeds up (src/ground.js).
 const ground = createGround(scene, S);
+const GROUND_NONE = { kind: 'grass', speed: 1, slide: 1 };
 const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
 
@@ -422,8 +426,8 @@ function downPlayer(player = hunters[0]) {
   player.slideT = -1;
   player.bar.set(0);
   sfx.down();
-  if (hunters.length === 1) hud.banner(`You are down<small>A teammate can pick you up${party.pickupsLeft(player) ? '' : '. The next fall ends the run'}</small>`, party.pickupsLeft(player) ? 1.6 : 2.4);
-  else coop.onDown(player);
+  // Alone, the words come from updateDownUi (one message, not a banner on top of it).
+  if (hunters.length > 1) coop.onDown(player);
 }
 party.hitEnemy = (e, dmg, by, kb) => allyHit(e, dmg, by, kb);
 party.healPlayer = (amount, h) => healPlayer(amount, h);
@@ -456,7 +460,7 @@ function updateDownUi(dt) {
   // their own mark over their head instead (src/coop.js).
   const solo = hunters.length === 1 && player.downed;
   downEl.style.display = solo ? '' : 'none';
-  if (solo) downEl.innerHTML = `Down<small>${player.rez > 0 ? `Being revived ${Math.round((player.rez / PARTY.reviveTime) * 100)}%` : `${Math.ceil(player.downT)} s for a teammate to reach you`}</small>`;
+  if (solo) downEl.innerHTML = `You are down<small>${player.rez > 0 ? `Being revived ${Math.round((player.rez / PARTY.reviveTime) * 100)}%` : `${Math.ceil(player.downT)} s for a teammate to reach you`}${party.pickupsLeft(player) ? '' : '<br>The next fall ends the run'}</small>`;
   for (const h of hunters) {
     if (h.hotT > 0) {
       h.hotT -= dt;
@@ -605,9 +609,14 @@ addEventListener('keydown', (e) => {
   if (k === 'l') toggleLabPanel();
   if (k === 'h') debug.hitboxes = !debug.hitboxes;
   if (k === 'm') hud.banner(sfx.toggleMute() ? 'Sound off<small>M to turn it back on</small>' : 'Sound on', 1);
-  if (k === 'r' && (state.over || state.paused)) restart();
+  // Q, E and R are the ability keys during play (src/abilities.js). In a menu they keep
+  // their old jobs; on the end card only once it has been up for a moment, so a key
+  // mashed while dying does not restart the run or change the trial unseen.
+  const menuKey = state.paused || (state.over && (!e.isTrusted || performance.now() - state.cardAt > 400));
+  if (!state.over && !state.paused && !e.repeat) abilities.key(k, player);
+  if (k === 'r' && menuKey && !e.repeat) restart();
   if (k === 'enter' && !journey.skip()) flow.skip();
-  if ((k === 'q' || k === 'e') && (state.over || state.paused)) stepTier(k === 'e' ? 1 : -1);
+  if ((k === 'q' || k === 'e') && menuKey) stepTier(k === 'e' ? 1 : -1);
   if (k === ']') devSkipWave();
   if ((k === '1' || k === '2' || k === '3') && !state.over && !state.paused && !menuUp()) party.order(+k, aimPoint, enemies, player);
   if (k === 'i') openGear();
@@ -657,6 +666,7 @@ const touch = createTouch({
   orders: () => party.active,
   hunter: () => hunterOf(0),
   targets: () => enemies,
+  abilities: () => (flow.holding ? null : abilities),
 });
 // The gear screen (I, or the bag button on touch).
 function openGear() {
@@ -708,7 +718,7 @@ const pads = createGamepads({
   hunter: hunterOf, // the hunter a pad's slot drives: the second one after it joins
   targets: () => enemies,
   mode: () =>
-    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : perkUI.open ? 'perks' : gearUI.open ? 'gear' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
+    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : perkUI.open ? 'perks' : skillBook.open ? 'book' : gearUI.open ? 'gear' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
   zoom: (n) => camZoom.nudge(n),
   notify: (html) => hud.banner(html, 1.2),
 });
@@ -772,6 +782,7 @@ function restart() {
   perkUI.close();
   perks.reset();
   applyGear();
+  abilities.reset();
 
   hunters.forEach((h, i) => resetHunter(h, ...startSpot(i)));
   mouseDown = false;
@@ -891,8 +902,10 @@ async function toggleGui() {
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
+  mood.gui(gui);
   camZoom.gui(gui);
   coop.gui(gui);
+  abilities.gui(gui);
   touch.gui(gui);
   pads.gui(gui);
   soundscape.gui(gui);
@@ -1085,7 +1098,7 @@ function hitSide(e, arrow) {
 const GUARDED = new Set(['boar', 'beetle', 'golem', 'spitter']);
 function isOpen(e, side) {
   if (e.opens) return e.opens(side); // the warm-up's guarded straw target (src/flow.js)
-  if (e.stun > 0) return true;
+  if (e.stun > 0 || e.markT > 0) return true; // stunned, pinned or marked (src/abilities.js)
   if (e.typeId === 'boar') return e.state === 'skid' || !!e.weakNow?.();
   if (e.typeId === 'golem') return e.recover > 0 || side > 0.45;
   if (e.typeId === 'beetle') return side >= -0.3;
@@ -1109,7 +1122,7 @@ function updateOpenCue(dt) {
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
   const tough = GUARDED.has(e.typeId) || !!e.opens;
-  const guarded = tough && !isOpen(e, side) && !gearB.fx.has('ironbark');
+  const guarded = tough && !isOpen(e, side) && !gearB.fx.has('ironbark') && !arrow.noGuard;
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
   // Spitter hood: a perfect shot into it breaks it, and the spitter stays open after.
   if (e.hooded && guarded && arrow.perfect) {
@@ -1143,7 +1156,7 @@ function hitEnemy(e, arrow) {
     tag = 'weak';
     tally('weakHit');
   }
-  dmg *= gearB.dmgMul * perkB.dmgMul;
+  dmg *= gearB.dmgMul * perkB.dmgMul * (e.markT > 0 ? ABIL.mark.bonus : 1);
   if (tag === 'weak' && gearB.fx.has('hawkeye')) dmg *= 1.5;
   if (arrow.perfect && gearB.fx.has('widow')) dmg *= 1.5;
   if (gearB.crit && Math.random() < gearB.crit) {
@@ -1164,6 +1177,7 @@ function hitEnemy(e, arrow) {
       state.focusT = 4;
       if (gearB.fx.has('focus')) healPlayer(2, arrow.by);
       if (gearB.fx.has('gloop')) (arrow.by || player).gloopT = 3;
+      abilities.onPerfect(arrow.by || player); // a perfect hit shortens the cooldowns
     }
   }
   e.bar.set(Math.max(0, e.hp) / e.type.hp);
@@ -1177,7 +1191,8 @@ function hitEnemy(e, arrow) {
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow, guarded);
   if (!e.practice) perks.onHit(e);
-  if (e.hp <= 0) killEnemy(e, arrow);
+  arrow.onHit?.(e); // an ability's arrow: pin, leap on, burst (src/abilities.js)
+  if (e.hp <= 0 && !(e.dying >= 0)) killEnemy(e, arrow); // an ability's blast may have killed it already
   return 'hit';
 }
 
@@ -1501,8 +1516,11 @@ function showEnd() {
   $('restart').firstChild.textContent = won ? 'Enter the trial again ' : 'Try again ';
   renderTierPick();
   const run = state.runId;
+  state.cardAt = Infinity;
   setTimeout(() => {
-    if (run === state.runId && state.over) $('gameover').classList.remove('hidden');
+    if (run !== state.runId || !state.over) return;
+    $('gameover').classList.remove('hidden');
+    state.cardAt = performance.now();
   }, 450);
 }
 
@@ -1526,7 +1544,7 @@ const axis = (pos, neg) => {
 const FOCUS_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
 // How far an arrow released at this draw will reach (the bow curve in fx.js).
 // These take the hunter they are about; without one they mean the first hunter.
-const isPerfect = (player = hunters[0]) => player.draw >= 1 && player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow;
+const isPerfect = (player = hunters[0]) => player.draw >= 1 && (player.eagleT > 0 || (player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow)); // eagleT: Eagle Eye
 const UP = new THREE.Vector3(0, 1, 0);
 
 function fireArrow(player = hunters[0]) {
@@ -1707,7 +1725,10 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
   }
 
   // What is underfoot, eased so crossing an edge does not snap the speed.
-  const under = ground.at(player.pos.x, player.pos.z);
+  // Mud and moss are placed on the glade; another world (world.def, endless runs) has none.
+  const inGlade = !world.def || world.def.id === 'glade';
+  ground.group.visible = inGlade;
+  const under = inGlade ? ground.at(player.pos.x, player.pos.z) : GROUND_NONE;
   player.groundMul = (player.groundMul ?? 1) + (under.speed - (player.groundMul ?? 1)) * expK(GROUND.blendK, dt);
   const slideDrag = under.slide;
 
@@ -1844,8 +1865,8 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
   if (rolling()) {
     wantDir = player.rollDir;
     turnK = 60;
-  } else if (player.drawing) {
-    wantDir = aimDir;
+  } else if (player.drawing || player.castT > 0) {
+    wantDir = aimDir; // castT: an ability was just cast along the aim
     turnK = TUNE.turnAimK;
   } else if (sliding()) {
     wantDir = tmp2.set(player.vel.x, 0, player.vel.z);
@@ -1879,7 +1900,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     }
     player.releaseQueued = false;
     player.drawAge += dt;
-    player.draw = Math.min(1, player.draw + dt / TUNE.drawTime);
+    player.draw = Math.min(1, player.draw + (dt / TUNE.drawTime) * (player.drawRate || 1)); // drawRate: Quickdraw, Eagle Eye
     if (!player.cued && player.draw >= 1 - 0.15 / TUNE.drawTime) {
       player.cued = true;
       sfx.perfectCue();
@@ -2320,6 +2341,7 @@ function applySight() {
 // ---------------------------------------------------------------------------
 function feedFoliage(dt, t = state.time) {
   const fol = world.foliage;
+  mood.update(dt); // the hour, the hush, the calm: before the wind and light it moves
   updateWind(dt, t);
   atmo.update(dt);
   fol.beginFrame();
@@ -2350,6 +2372,26 @@ const coop = createCoop({
   drawFill: (d) => hudCtx.drawFill(d),
   canJoin: () => !opening.active && !wardrobe.active && !menuUp(),
 });
+// Abilities on Q, E and R (src/abilities.js) and the book they are chosen in (K).
+const abilities = createAbilities({
+  scene, hunters, enemies, thorns, state, arrows, fx, hud, sfx, input, playR: PLAY_R, tune: TUNE, hunterOf,
+  // The foliage of the world being played: it changes when the bird sets the party down.
+  foliage: { impulse: (...a) => world.foliage.impulse?.(...a), kick: (...a) => world.foliage.kick?.(...a) },
+  kill: (e) => !(e.dying >= 0) && killEnemy(e),
+  threat: (e, h, dmg) => party.addThreat(e, h, dmg),
+  dmgMul: () => gearB.dmgMul * perkB.dmgMul,
+  rolling,
+  locked: () => state.over || flow.holding || state.phase === 'travel', // travel: between worlds (no fighting there)
+  busy: () => state.paused || menuUp() || wardrobe.active || opening.active,
+  onCast: () => flow.onAbility?.(),
+});
+const skillBook = createSkillBook({
+  abilities, input, sfx,
+  canOpen: () => !opening.active && !wardrobe.active && !menuUp() && !flow.holding,
+  isPaused: () => state.paused,
+  isOver: () => state.over,
+  setPaused,
+});
 onLoadoutChange(() => archer.setLoadout(resolveLoadout()));
 if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
 window.__wardrobe = wardrobe;
@@ -2367,6 +2409,8 @@ const opening = createOpening({
   },
 });
 if (opening.active) player.bar.group.visible = false;
+// The forest answers the trial: a day passes over the waves, a hush for guardians, a calm after a wave (src/mood.js).
+const mood = createMood({ atmo, state, enemies, hunters, waves: WAVES, stageOf, waveAt, isTitle: () => opening.active, still: !!SHOT, worldKey: () => world.def });
 // Music moods, creature tells and where sounds sit on screen (src/soundscape.js).
 const soundscape = createSoundscape({
   sfx, music, state, enemies, hunters, camera,
@@ -2517,6 +2561,7 @@ function step(dt) {
     }
   }
   coop.update(dt);
+  abilities.update(dt);
   party.update(dt, { hunters, player, enemies, collide: collideCircle, playR: PLAY_R });
   // Where the objective is the chop, creatures outlast a level, so a chest opens in the rest.
   if (state.chests && state.chests.length && (!enemies.length || (goal() && state.phase !== 'fight')) && !state.toSpawn && !gearUI.open && !state.over) {
@@ -2598,7 +2643,7 @@ if (params.has('test')) {
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (player.rollBuf = TUNE.rollBuffer),
     slide: () => (player.slideBuf = TUNE.rollBuffer),
-    hunters, coop, party, input, journey, JOURNEY, CHOP,
+    hunters, coop, party, input, abilities, skillBook, ABIL, journey, JOURNEY, CHOP,
     // The world the run is in and its objective (tools/worlds.mjs).
     get stage() { return world; },
     get elder() { return goal(); },
@@ -2643,6 +2688,7 @@ if (params.has('test')) {
   };
   Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
   window.__g.HERO = HERO; // the hunter's light, for stills
+  window.__g.mood = mood; // the hour, the hush and the calm, for tools/mood.mjs
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;

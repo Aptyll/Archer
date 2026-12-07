@@ -25,6 +25,9 @@ npm run sound    # renders every sound effect and music mood offline and measure
 npm run samelook # the render path in use against the experimental one (?fast=1), pixel by pixel (about 10 minutes, run by hand)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
 npm run perks    # pick 1 of 3 perks after each wave: the pick opens, pauses, and every perk does what it says
+npm run firstlook  # pictures of what a new player sees, title to win card, on one sheet (a few minutes, run by hand, then look)
+npm run mood     # the light follows the run: morning to dusk over the waves, a hush for guardians, a calm after a wave
+npm run abilities # one scripted check per ability, the shared rules, choosing, the real keys and the skill book
 npm run worlds   # past level ten: the bird's flight, the world swap, the chop objective, levels 11 to 21
 ```
 
@@ -82,6 +85,17 @@ warm-up), so anything that is skipped under `?test` is covered here and nowhere 
 If you change how a run begins, keep Enter working as "begin" and "skip", or update
 `tools/launch.mjs` in the same change. Run it before every merge.
 
+`npm run firstlook` is how a first impression is looked at where nobody can play. It
+writes numbered pictures and one sheet (`firstlook/sheet.png`) of what a new player
+sees: the title, the first seconds, the warm-up, wave 1 and the bow being drawn on a
+fresh visit with no test hook, then a fight, the pause menu, the first guardian, the
+death card, the final chest and the win card with the party and gear on. It judges
+nothing and fails nothing: open the pictures. Three things it showed on 7 December that
+no check had: a teammate and its name tag standing on the hunter, the party panels on
+the title shot, and a draw ring that was missing from the picture of the bow being
+drawn (it blinked off every other frame). Run it after a change to anything a first
+visit shows, and look at the pictures before and after.
+
 `npm run touch` plays the touch controls on an emulated phone with real multi-touch
 events: the move stick, hold and drag to draw and fire, an arrow let go on the run flying
 where the thumb aimed, the cancel, the aim help (a hold with no drag aims at the nearest
@@ -135,11 +149,31 @@ It prints peak and loudness for everything, which is what levels are set from. R
 clip per music style, a sheet of the sound effects). It cannot say whether anything sounds
 good: that is for Noah's ears. A new sound effect gets a line in `CUES` in
 `tools/sound.mjs`; a new creature gets its tell in `tellOf` in `src/soundscape.js`.
+`npm run abilities` casts every ability in the pool (`src/abilities.js`) in its own staged
+scene and compares what happened with the numbers in `ABIL` as they are in the build, so
+tuning a number never breaks it. Then the shared rules (cooldown, press buffer, no cast
+mid-roll, a cast does not break a draw, the perfect-hit refund), the rules of choosing
+(which slot takes what, a swap, a change mid-fight starts on cooldown, the choice is
+saved), the second hunter, and in real time the keys Q, E, R and K, the skill book with
+mouse and keys, a reload, and R on the end card. A new ability gets a scene there. If you
+change how an arrow hits, stuns, knockback, the roll or the end card's keys, run it.
+
 `npm run rules` turns each difficulty rule of the trial by hand (`RULES` in
 `src/trial.js`: creature damage, creature health, teammate healing, how well the tank
 holds creatures, pick-ups per run, healing between waves) with the AI teammates on and
 checks what it did. It checks the rule, not today's value. Run it before merging a change in its area.
 For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
+
+`npm run mood` plays the whole trial and reads what the light and wind were told
+(`src/mood.js`): the run begins in the morning and the last wave is fought at dusk, the
+sun moves on with every wave and crosses the sky, the wind dies and a cloud covers the
+sun before a guardian, the sky stays dark and the wind blows hard while it lives, and
+the glade brightens when a wave is cleared or a guardian falls. It checks that the
+mood follows the run, not how it looks. If you change how
+waves, rests or guardians are counted (a new wave table, a new world), run it. The day
+is one per world: a level past the table is a stage of the next world's day, and a newly
+loaded world begins in the morning at once (`worldKey`, or call `mood.newDay()` under
+the loading screen).
 
 `npm run worlds` follows the run past level ten in simulated time, in three scripted
 runs. The flight: the clear is saved, the bird flies every phase in order (`call, land,
@@ -159,7 +193,7 @@ not how the flight looks or how chopping feels. A new world gets its own run her
 - There is no CI (Noah, 7 December: he does not want it). GitHub only builds and deploys
   `main` to Pages (`.github/workflows/pages.yml`); it runs none of the checks. The checks
   in `tools/` are run by hand: the merging thread runs smoke, trial, mechanics, launch,
-  coop, gamepad, touch, warmup, settings, rules and worlds before every push to `main`. Do not add
+  coop, gamepad, touch, warmup, settings, rules, abilities and worlds before every push to `main`. Do not add
   a workflow that runs tests.
 - Run `npm run smoke` before you push. Nothing on GitHub checks it: a broken `main` deploys broken.
 - Keep changes small and rebase on the latest `main` right before you push. Several
@@ -218,6 +252,7 @@ not how the flight looks or how chopping feels. A new world gets its own run her
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
 | `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
+| `src/mood.js` | The forest answers the trial, with values that already exist and no added render cost: a day passes over the waves (`DAY`: morning, midday, afternoon, dusk; the sun moves on during the rest between waves, so shadows swing round and the light changes color; the afternoon key is `ATMO` itself), a hush before a guardian (the wind dies, a cloud covers the sun, then wind and dark while it lives), a calm when a wave is cleared or a guardian falls (clouds part, the glade brightens). It lays its values over `ATMO` and hands them to `atmo.apply`, scales the wind through `WIND_MOOD` and the fireflies through `FIREFLIES.glow`. Values in `MOOD` and `DAY` (panel: Day and mood, with buttons to try the hush and the calm) |
 | `src/shadows.js` | Holds the sun's soft-shadow filter shader (`SHADOW.taps` is the sample count), and four experiments that draw the same shadows for less work, all OFF by default because they did not pay on a real card: a cover map so fragments in plain sun or deep shade skip the 12 filter samples, drawing only the casters the view can see, cheaper sample math, and drawing the shadow map ahead of the scene. `FAST` switches each (`?fast=1` turns all on). With `once` on, every light in the glade scene must be on layer 30 (createSunShadow does this for the lights that exist when it is called) |
 | `src/gpuclock.js` | `?gpu=1`: milliseconds on the graphics card per render pass, shown in a corner and in `window.__gpu`. `?gpu=4` renders each frame four times for steadier numbers on a strong card |
 | `src/vision.js` | Fog of war: what the hunter can see (a radius, minus sight shadows behind cover with `sight: true` or `h > 0.9`), which creatures, bars and shots are drawn, and the sight mask that post.js dims hidden ground with. Values in `FOG` (panel: Fog of war). `vision.fade = 0` lifts it for a title shot or cutscene |
@@ -238,15 +273,15 @@ not how the flight looks or how chopping feels. A new world gets its own run her
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/camzoom.js` | Mouse wheel zoom (and pinch zoom through `zoomBy`): scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
 | `src/input.js` | The one device layer: sources with player slots, a merged read per frame (move and aim as ground vectors, held draw and slide), edge presses (`roll`, `slide`, `pause`, `confirm`, `cancelDraw`, `order1` to `order3`, `tierPrev`, `tierNext`), `input.cursor` for the draw ring, a feedback bus for rumble. Keyboard and mouse stay in main.js and are folded in by `readInput` |
-| `src/touch.js`, `src/touch.css` | Touch controls (twin stick): left side moves, hold on the right draws, lift fires, thumb back to the start cancels; a hold with no drag aims at the nearest creature in sight and a dragged aim gets a light pull toward a creature near its line (Noah, 7 December: shooting was a little hard on a phone); Roll, Slide, orders, pause and full screen buttons; two fingers on one side pinch to zoom; the phone layout of menus, cards and the wardrobe. The aim is written in `touch.step` (once per simulation step), never in a frame tick: an arrow leaves on the step after the thumb lifts. Values in `TOUCH` (panel: Touch controls). `MOBILE` is true on phones and tablets |
+| `src/touch.js`, `src/touch.css` | Touch controls (twin stick): left side moves, hold on the right draws, lift fires, thumb back to the start cancels; a hold with no drag aims at the nearest creature in sight and a dragged aim gets a light pull toward a creature near its line (Noah, 7 December: shooting was a little hard on a phone); Roll, Slide, orders, pause and full screen buttons; three ability buttons above Roll (a tap casts at the nearest creature in sight, a drag aims and the lift casts) and a skill book button; two fingers on one side pinch to zoom; the phone layout of menus, cards and the wardrobe. The aim is written in `touch.step` (once per simulation step), never in a frame tick: an arrow leaves on the step after the thumb lifts. Values in `TOUCH` (panel: Touch controls). `MOBILE` is true on phones and tablets |
 | `src/matemarks.js` | Teammates on touch (Noah, 7 December: the frames were in the way): no frames and no chat log; name and health ride over each teammate, and one out of view or down gets a round badge (role mark, health as a ring, an arrow on the screen edge, the seconds left when down). Desktop keeps the frames. Values in `MATES` |
 | `src/quality.js` | Render quality presets: `high` (desktop, unchanged) and `mobile` (lower resolution with a pixel budget, resolution that follows the frame rate, 2048 shadow map with 6 taps, no bloom, low foliage on a first visit) |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
-| `src/gamepad.js` | Controllers (Gamepad API, standard mapping): one source of `src/input.js` per physical pad. Left stick moves, right stick aims, RT or RB draws, LB or A rolls, LT or B slides, Start pauses, d-pad up and down zoom, R3 and d-pad left and right give party orders. Light aim assist for the stick only (`assistPull`), rumble, and in menus a button sends the key that screen already listens for (`MENU`). Values in `PAD` (panel: Controller) |
+| `src/gamepad.js` | Controllers (Gamepad API, standard mapping): one source of `src/input.js` per physical pad. Left stick moves, right stick aims, RT draws, LB or A rolls, LT or B slides, X, RB and Y cast the abilities on Q, E and R, Start pauses, d-pad up and down zoom, R3 and d-pad left and right give party orders; from the pause menu X opens gear and R3 the skill book. Light aim assist for the stick only (`assistPull`), rumble, and in menus a button sends the key that screen already listens for (`MENU`). Values in `PAD` (panel: Controller) |
 | `src/padui.js` | What a controller changes on screen: `<kbd>` key hints show the pad's buttons while a pad is in use (`RULES` maps a key to a button), and screens made of buttons get a highlight the d-pad moves and A presses |
 | `src/wind.js` | The one wind field (direction, gusts, travelling fronts) for grass, trees and clouds: `windAt` in GLSL and in JavaScript |
 | `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars. Every health bar is cut into segments of a fixed amount of health (Noah, 7 December): `HP_SEG` holds the health per segment (hunter and party 20, creatures 1, guardians 5) and the guardian bar and party frames read it too. Pass `max` and `seg` to `HpBar` for a new bar. Bars are drawn last, over the finished picture (`barOverlay`, a small scene `post.js` draws after the composite), so no model, ink outline or effect covers them; `bar.fit(model)` then `bar.floatY` puts a bar over the top of a hunter or hero whatever its build |
-| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map, no aim line and no bounce preview (Noah, 7 December: arrows still ricochet, the path is not drawn). Damage numbers and other popups are sized in em from one base on `#floaters` (`POPUP.size` in the panel). Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
+| `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, three small ability icons at the bottom center (`src/abilities.js`), no other bar at the bottom, no map, no aim line and no bounce preview (Noah, 7 December: arrows still ricochet, the path is not drawn). Damage numbers and other popups are sized in em from one base on `#floaters` (`POPUP.size` in the panel). Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
 | `src/trialtrack.js` | The trial track: a bead per wave, diamonds for guardians, the current wave as a ring with one segment per creature, a sweep for the rest between waves. It shows under the wave banner between waves and as a wave begins, then leaves |
 | `src/edge-arrows.js` | Arrows on the screen edge that point at creatures in sight but out of view. They respect the fog of war; `EDGE` holds the switches (tuning panel, Edge arrows) |
 | `src/guardians.js` | Named guardians and the guardian bar |
@@ -256,6 +291,8 @@ not how the flight looks or how chopping feels. A new world gets its own run her
 | `src/audio.js` | Synthesized sound effects and the mix (WebAudio, no sample files). Buses: `master` (the Volume setting, M mutes), `sfxBus` and `musicBus` (Effects and Music, `sfx.setBus`, kept in `archer-mix`), a limiter, one shared echo. Loud moments duck the music (`sfx.duck`), a pause muffles it. A cue takes a `pos` to be panned and softened by distance. Cues: the bow by draw level (`release`), hits by kind (`hit`: clean, full draw, perfect, weak point, guard chip, opening, deflect), `pop`, `slam`, creature tells (`tell`), `down`, `revive`, `chest`, `loot`, menu sounds (`ui`). Values in `SOUND` (panel: Sound, with a button per cue). An envelope's gain must start at 0 (`g.gain.value = 0`) or its first sample leaks at full level |
 | `src/music.js` | The soundtrack: notes in code, played by a small synthesized band (plucked string, pad, whistle, horn, bass, bell, drums) on a look-ahead clock. The game sets a mood (`calm`, `combat`, `guardian`, `win`, `lose`) and an intensity; calm and combat share a chord loop so a fight is layers coming in, a guardian and the end of a run move to their own loop on the next bar, and `sting` marks the joins. Three styles while Noah chooses: `hearth` (folk, the default), `still` (ambient), `drums` (driving); `MUSIC.style` in the panel or `?music=` |
 | `src/soundscape.js` | Reads the game and drives the sound: the music's mood, intensity and stingers, creature tells (it watches each creature for a wind-up beginning, `tellOf`, so creature code has no sound calls), where a sound is on screen (`sfx.locate`), birds between fights, button clicks, the Music and Effects rows in Settings. Called once per frame (`frame`) and once per step (`step`) |
+| `src/abilities.js`, `src/abilities.css` | Abilities (Noah, 7 December: a wide variety, Diablo style, the player chooses): the pool (`POOL`: ten skills for Q or E, four ultimates for R), every number (`ABIL`, panel: Abilities), the casts (`CAST`), cooldowns per hunter (`h.abil`), the three pips over a hunter's health bar and the three icons at the bottom of the screen (`ABIL.pips`, `ABIL.bar`). One kit for the device, kept in `archer-abilities`. Rules: a cast is instant and does not break a draw, no cast mid-roll (a press is buffered), a perfect arrow that lands shortens running cooldowns, area effects ignore guard, an ability changed mid-fight starts on cooldown, locked in the warm-up. Devices send `ability1` to `ability3`. A new ability is an entry in `POOL`, its numbers in `ABIL`, its cast in `CAST`, a scene in `tools/abilities.mjs` and a line for any new sound in `tools/sound.mjs`. Creatures expose `interrupt()` (their wind-up is called off by a pin or a gust); a new creature with a wind-up should have one |
+| `src/skillbook.js` | The skill book (K, or R3 from the pause menu on a controller, or its touch button): three slots and a card per ability; click a card to put it on the chosen slot, or press Q, E or R over a card. Pauses the run. All plain buttons, so every device works. While it is open no key reaches the game |
 | `src/settings.js`, `src/settings.css` | Settings: one plaque inside the pause screen. Rows are registered (`settings.add`: a range, a switch or an action; kept in `archer-settings`), so each module brings its own options. Built in: volume, screen shake (`OPTIONS.shake`), full screen, teammate chat, play the warm-up again. Every control is a plain button, so the mouse, touch, Tab and the controller's highlight all work with no code per device |
 | `src/flow.js`, `src/store.js` | First-run warm-up (five steps: move, shoot, full draw, roll, then a straw target that guards its front and opens from behind) and one-time hints, safe localStorage wrapper. A creature with an `opens(side)` function is guarded by its own rule (`isOpen` in main.js asks it first) |
 | `src/opening.js`, `src/opening.css` | Title shot, fade from black, camera settle into the play view, HUD arriving in stages. Presentation only; skipped under `?test` and the other tool hooks |
@@ -268,6 +305,7 @@ not how the flight looks or how chopping feels. A new world gets its own run her
 | `tools/worlds.mjs` | Worlds check: the flight, the world swap, the chop objective, levels 11 to 21, restart and the end card out there |
 | `tools/layout.mjs` | Checks the layout rules, scores the cover for the plays it offers and draws it top-down (no browser needed for the numbers) |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches level 1 |
+| `tools/firstlook.mjs` | First look (`npm run firstlook`, run by hand): a storyboard of what a new player sees, as pictures and one sheet |
 | `tools/touch.mjs` | Touch check: real multi-touch on an emulated phone; `--shot file.png` saves a picture |
 | `tools/gamepad.mjs` | Controller check: a simulated pad through the real Gamepad API path |
 | `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, the whole trial with two hunters, and both riding the bird to level 11 |
@@ -276,14 +314,19 @@ not how the flight looks or how chopping feels. A new world gets its own run her
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
+| `tools/mood.mjs` | Mood check: the hour, the hush and the calm follow the run through the whole trial |
 | `share/`, `tools/share.mjs` | What a shared link and a phone's home screen show: `share/og.jpg` (the title shot at 1200 x 630, named in the `og:` tags of `index.html` by the live site's full address) and `share/icon-180.png`. `vite.config.js` copies the folder into the build unchanged, so the address also works when the raw source is served. `npm run share` renders the picture again; do it when the title or the hunter's look changes |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart, and that no shader is built between the title and the first creature |
+| `tools/abilities.mjs` | Ability check: a staged scene per ability, the shared and choosing rules, the real keys, the skill book, the end card |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
 `?hud=0` hides the HUD, `?fog=0` turns the fog of war off and `?sight=N` sets its radius
 in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills),
+`?hour=0` to `?hour=1` holds a time of day (0 morning, 0.36 midday, 0.68 afternoon, 1 dusk; a still shows
+the morning unless told otherwise), `?mood=0` turns the day, hush and calm off, and on a still `?hush=1` stages the
+hush before a guardian, `?hush=2` the dark while it lives and `?calm=1` the calm after a wave,
 `?touch=1` forces the touch controls and phone settings on and `?touch=0` off,
 `?quality=mobile` or `?quality=high` forces a render preset,
 `?fast=1` turns on the shadow experiments in src/shadows.js and `?fast=fold:1` or

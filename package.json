@@ -24,6 +24,9 @@
     "samelook": "vite build && node tools/samelook.mjs",
     "rules": "vite build && node tools/rules.mjs",
     "perks": "vite build && node tools/perks.mjs",
+    "firstlook": "vite build && node tools/firstlook.mjs firstlook",
+    "mood": "vite build && node tools/mood.mjs",
+    "abilities": "vite build && node tools/abilities.mjs",
     "worlds": "vite build && node tools/worlds.mjs"
   },
   "dependencies": {

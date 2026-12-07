@@ -24,9 +24,11 @@ const COMMON = { ls: 'L stick', rs: 'R stick', dv: 'D-pad ↑↓', dh: 'D-pad �
 const RULES = [
   ['.gm-foot', { 1: 'a', 2: null, 3: null, 4: null }],
   ['.chest-pick', { 1: null, 2: null, 3: null, 4: null }],
-  ['.party-orders', { 1: 'r3', 2: 'left', 3: 'right', I: 'x' }],
+  ['.party-orders', { 1: 'r3', 2: 'left', 3: 'right', I: '{start} {x}' }],
+  ['.sb-close', { K: 'b' }],
+  ['.abil-keys', { Q: 'x', E: 'rb', R: 'y', K: '{start} {r3}' }],
   ['#wardrobe', { R: 'y', Esc: 'b', C: 'b', W: 'dv', S: null, A: 'dh', D: null }],
-  [null, { W: 'ls', Mouse: 'rs', LMB: 'rt', 'Hold LMB': 'Hold {rt}', Space: 'lb', Shift: 'lt', Wheel: 'dv', Esc: 'b', Enter: 'y', R: 'view', C: 'y', I: 'x', Q: 'lb', E: 'rb' }],
+  [null, { W: 'ls', Mouse: 'rs', LMB: 'rt', 'Hold LMB': 'Hold {rt}', Space: 'lb', Shift: 'lt', Wheel: 'dv', Esc: 'b', Enter: 'y', R: 'view', C: 'y', I: 'x', Q: 'lb', E: 'rb', K: 'r3' }],
 ];
 // A, S, D are only hidden as the rest of a W A S D group (their neighbour is the W).
 const WASD_REST = new Set(['A', 'S', 'D']);

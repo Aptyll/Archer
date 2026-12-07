@@ -251,6 +251,16 @@ kbd {
   #gameover .summary td { padding: 3px 0; }
   #gameover .rewards, #gameover .tier { margin-bottom: 8px; padding-top: 7px; padding-bottom: 6px; }
 }
+/* Short and wide windows (a laptop at 1366 x 768 leaves about 650 px): the tightened
+   card is still taller than the window after a win, so it goes two columns and nothing
+   scrolls: the run on the left, what comes next on the right. Phones keep their own
+   layout (src/touch.css). */
+@media (max-height: 760px) and (min-width: 900px) {
+  body:not(.mobile) #gameover .card { width: 760px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; align-items: start; }
+  body:not(.mobile) #gameover .card > * { grid-column: 2; }
+  body:not(.mobile) #gameover .card > .eyebrow, body:not(.mobile) #gameover .card > h1, body:not(.mobile) #gameover .card > .by, body:not(.mobile) #gameover .card > .wavepips { grid-column: 1 / -1; }
+  body:not(.mobile) #gameover .card > .summary { grid-column: 1; grid-row: span 6; }
+}
 
 /* ---- Trial tier picker (end card and pause menu) ---- */
 .tier { margin: 0 0 12px; padding: 10px 12px 9px; border: 1px solid var(--edge); border-radius: 6px; background: rgba(241, 234, 217, 0.04); }
