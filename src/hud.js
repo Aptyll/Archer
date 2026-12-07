@@ -230,10 +230,12 @@ export class Hud {
     const fill = dr > 0 ? Math.max(0, Math.min(1, g.drawFill ? g.drawFill(dr) : dr)) : 0;
     el.reticle.style.transform = `translate(${this.mouse.x}px, ${this.mouse.y}px)`;
     el.retDraw.style.strokeDashoffset = `${this.ringLen * (1 - fill)}`;
-    el.reticle.classList.toggle('drawing', player.drawing);
+    el.reticle.classList.toggle('drawing', !!player.drawing);
     el.reticle.classList.toggle('full', dr >= 1);
     el.reticle.classList.toggle('perfect', player.drawing && g.perfect());
-    el.reticle.classList.toggle('hidden', state.over || state.paused);
+    // Force a boolean: classList.toggle(name, undefined) flips the class each call, so an
+    // unset flag would show the ring on one frame and hide it on the next.
+    el.reticle.classList.toggle('hidden', !!(state.over || state.paused));
 
     // Banner and hints.
     if (this.bannerT > 0) {

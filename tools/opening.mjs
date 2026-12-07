@@ -53,7 +53,7 @@ const until = async (fn, arg, ms = 30000) => {
 };
 
 try {
-  await page.goto(`${base}?test=1&title=1&warmup=1`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${base}?test=1&title=1&warmup=1&party=1`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction(() => !!window.__g, null, { timeout: 60000 });
 
   // 1. The title is up, the veil lifts, the interface waits.
@@ -61,6 +61,7 @@ try {
   check(await until(() => !document.getElementById('veil') || +getComputedStyle(document.getElementById('veil')).opacity < 0.05), 'the veil lifts from black');
   check((await hidden('.hud-bc')) && (await hidden('.hud-tl')) && (await hidden('.hud-tr')) && (await hidden('#reticle')), 'no HUD on the title');
   check((await hidden('#warmup')) && (await hidden('#hint')), 'the warm-up panel and hint chip wait behind the title');
+  check(await page.evaluate(() => !!document.querySelector('.party-ui') && getComputedStyle(document.querySelector('.party-ui')).visibility === 'hidden'), 'the party frames wait behind the title');
   const before = await page.evaluate(() => ({ wave: window.__g.state.wave, phaseT: window.__g.state.phaseT, zoom: window.__g.camera.zoom }));
   await page.waitForTimeout(700);
   const after = await page.evaluate(() => ({ wave: window.__g.state.wave, phaseT: window.__g.state.phaseT, zoom: window.__g.camera.zoom, time: window.__g.state.time }));

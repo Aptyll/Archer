@@ -92,6 +92,8 @@ const TUNE = {
   slideMaxTime: 1.4,
   slideSteerK: 4, // how fast the slide direction bends toward held keys
   slideCooldown: 0.35,
+  readyFlash: 1, // roll-ready sparkle and cape toss, 0 turns it off
+  skidMin: 0.7, // share of top speed a hard stop or reversal needs to kick up dust
   camFollowK: 8,
   camLook: 0.15,
   camLookFull: 0.25,
@@ -442,6 +444,7 @@ const state = {
   toSpawn: 0,
   spawnT: 0,
   over: false,
+  paused: false, // never undefined: a classList.toggle(name, undefined) flips every frame
   time: 0,
   hitStop: 0,
   shake: 0,
@@ -787,6 +790,7 @@ async function toggleGui() {
   f('Bow', [['drawTime', 0.2, 2, 0.05], ['drawSlow', 0.1, 1, 0.01], ['drawSlowFull', 0.1, 1, 0.01], ['drawSlowIn', 0, 0.5, 0.01], ['releaseRecover', 0, 0.6, 0.01], ['releaseNudge', 0, 2, 0.05]]);
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01], ['rollExitSpeed', 0, 14, 0.1], ['rollCarry', 0, 1, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
+  f('Movement effects', [['readyFlash', 0, 2, 0.05], ['skidMin', 0, 1.5, 0.05]]);
   {
     const b = gui.addFolder('Bow curve');
     for (const [k, min, max, step] of [['rangeMin', 0.5, 10, 0.1], ['rangeMax', 10, 34, 0.5], ['rangeCurve', 0.5, 3, 0.05], ['damageMax', 1, 6, 0.1], ['damageCurve', 0.5, 3, 0.05], ['knockMax', 0, 24, 0.5], ['perfectDamage', 3, 12, 0.5], ['perfectWindow', 0.04, 0.3, 0.01]]) b.add(ARROW, k, min, max, step);
@@ -1442,7 +1446,14 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
   // ---- Dodge roll: one charge, buffered, eased, no steering. ----
   const cdWas = player.dashCd;
   player.dashCd = Math.max(0, player.dashCd - dt);
-  if (cdWas > 0 && player.dashCd <= 0 && !state.over) sfx.rollReady();
+  if (cdWas > 0 && player.dashCd <= 0 && !state.over) {
+    sfx.rollReady();
+    // Seen as well as heard: a cool sparkle at the chest and a toss of the cape.
+    if (TUNE.readyFlash > 0) {
+      fx.burst(tmp.set(player.pos.x, 1.1, player.pos.z), P.playerFx, Math.round(10 * TUNE.readyFlash), { speed: 1.6, up: 0.6, size: 0.07, life: 0.28, gravity: 0, spread: 1, drag: 6 });
+      archer.flick?.(TUNE.readyFlash);
+    }
+  }
   player.rollBuf = Math.max(0, player.rollBuf - dt);
   player.endLag = Math.max(0, player.endLag - dt);
   if (player.rollBuf > 0 && player.dashCd <= 0 && !rolling() && !state.over) {
@@ -1559,6 +1570,17 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     let k = TUNE.accelK;
     if (move.lengthSq() === 0) k = TUNE.decelK;
     else if (vlen > 0.5 && move.dot(tmp.set(player.vel.x, 0, player.vel.z).divideScalar(vlen)) < Math.cos(THREE.MathUtils.degToRad(110))) k = TUNE.reverseK;
+    // Skid: a hard stop or reversal from speed kicks up dust and leaves behind the feet.
+    player.skidCd = Math.max(0, (player.skidCd || 0) - dt);
+    if (k !== TUNE.accelK && vlen >= TUNE.topSpeed * TUNE.skidMin && player.skidCd <= 0 && player.endLag <= 0) {
+      player.skidCd = 0.3;
+      const ux = player.vel.x / vlen;
+      const uz = player.vel.z / vlen;
+      const fp = tmp.set(player.pos.x + ux * 0.25, 0.08, player.pos.z + uz * 0.25);
+      fx.burst(fp, P.dust, 6, { speed: 2.2, up: 1, size: 0.13, life: 0.45 });
+      fx.burst(fp, P.leaf, 4, { speed: 2.6, up: 2, size: 0.09, life: 0.6 });
+      world.foliage.kick(player.pos.x, player.pos.z, ux, uz);
+    }
     const a = expK(k, dt);
     if (over) {
       const d = tmp.set(player.vel.x, 0, player.vel.z).divideScalar(vlen).lerp(move, a).normalize();
@@ -1908,8 +1930,10 @@ function updateCamera(dt) {
   state.shake = Math.max(0, state.shake - dt * 1.6);
   const sh = state.shake * state.shake * OPTIONS.shake; // the player's own setting
   camera.position.copy(camTarget).add(camOffset);
-  camera.position.x += (Math.random() - 0.5) * sh * 1.5;
-  camera.position.z += (Math.random() - 0.5) * sh * 1.5;
+  // Smooth noise (layered sines) instead of per-frame jitter: reads as a jolt, not a buzz.
+  const nt = state.time * 23;
+  camera.position.x += (Math.sin(nt * 1.0) * 0.6 + Math.sin(nt * 2.3 + 1.7) * 0.4) * sh * 0.75;
+  camera.position.z += (Math.sin(nt * 1.3 + 4.1) * 0.6 + Math.sin(nt * 2.9 + 0.6) * 0.4) * sh * 0.75;
   camera.lookAt(camera.position.x - camOffset.x, camera.position.y - camOffset.y, camera.position.z - camOffset.z);
   opening.applyCamera(camTarget); // title shot and settle; does nothing in play
   // Where each hunter is on screen, for devices that aim from the hunter (src/input.js).
@@ -2023,6 +2047,7 @@ const opening = createOpening({
   params, camera, playPitch: PITCH, playYaw: YAW, dist: 60, cutWide: world.foliage.uniforms.uCutWide, fog: vision,
   onBegin: () => {
     for (const h of hunters) h.bar.group.visible = true;
+    for (const m of party.members) m.hero.g.visible = m.bar.group.visible = true;
     // Wave 1 waits for the camera to land.
     state.phaseT = Math.max(state.phaseT, OPENING.settle + 0.2);
     sfx.init();
@@ -2047,6 +2072,8 @@ function titleFrame(dt, openDt) {
     h.rig.root.rotation.y = OPENING.facing * (Math.PI / 180);
     h.rig.animate(dt, { speed: 0, drawing: false, roll: -1, hurt: 0, dead: -1, t: state.time });
   }
+  // The exile stands alone on the title; the party walks in when the run begins.
+  for (const m of party.members) m.hero.g.visible = m.bar.group.visible = false;
   fx.update(dt);
   opening.applyCamera(camTarget);
   post.render(scene, camera);
