@@ -10,7 +10,8 @@ import { EdgeArrows } from './edge-arrows.js';
 // is no bar at the bottom. Everything else lives where the eyes already are:
 //   on the hunter : health and roll recovery (the bar over the model, drawn in fx.js)
 //   at the cursor : the draw ring (a plain ring and dot; an arc fills with the draw
-//                   and flashes for the perfect release). There is no aim line.
+//                   and flashes for the perfect release). There is no aim line
+//                   and no bounce preview: nothing is drawn on the ground.
 //   top center    : a guardian's name and health, only while one lives
 //   with a banner : the trial track (a bead per wave) shows under the wave banner
 //                   between waves and for the first moments of a wave, then leaves
