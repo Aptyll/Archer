@@ -33,6 +33,7 @@ import { createParty, PARTY } from './party.js';
 import { Kit, chestRoll } from './gear.js';
 import { createGearUI } from './gearui.js';
 import { createCoop } from './coop.js';
+import { settings, gameSettings, OPTIONS } from './settings.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -544,7 +545,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     setDev(!document.body.classList.contains('dev'));
   }
-  if (k === 'escape' && !state.over) setPaused(!state.paused);
+  if (k === 'escape' && !state.over && !settings.back()) setPaused(!state.paused);
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => {
@@ -820,6 +821,16 @@ const flow = new Flow(
 );
 document.getElementById('restart2').addEventListener('click', () => restart());
 document.getElementById('resume').addEventListener('click', () => setPaused(false));
+// Settings (src/settings.js): a plaque in the pause screen; any module adds its own rows.
+settings.mount(document.getElementById('pause'));
+gameSettings({
+  sfx, party,
+  replayWarmup: () => {
+    flow.replay();
+    restart();
+    setPaused(false);
+  },
+});
 
 // ---------------------------------------------------------------------------
 // Gameplay helpers
@@ -1859,7 +1870,7 @@ function updateCamera(dt) {
   } else if (zoomed) resize();
 
   state.shake = Math.max(0, state.shake - dt * 1.6);
-  const sh = state.shake * state.shake;
+  const sh = state.shake * state.shake * OPTIONS.shake; // the player's own setting
   camera.position.copy(camTarget).add(camOffset);
   camera.position.x += (Math.random() - 0.5) * sh * 1.5;
   camera.position.z += (Math.random() - 0.5) * sh * 1.5;
@@ -2123,7 +2134,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision, playR: PLAY_R,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision, settings, sfx, playR: PLAY_R,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (player.rollBuf = TUNE.rollBuffer),
     slide: () => (player.slideBuf = TUNE.rollBuffer),

@@ -54,3 +54,6 @@ jobs:
       - name: Warm-up check
         if: ${{ !cancelled() }}
         run: node tools/warmup.mjs
+      - name: Settings check
+        if: ${{ !cancelled() }}
+        run: node tools/settings.mjs

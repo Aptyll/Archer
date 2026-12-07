@@ -265,7 +265,8 @@ kbd {
 .tier .lock { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--rule); }
 
 /* ---- Records page beside the pause menu ---- */
-#pause { grid-auto-flow: column; justify-content: center; align-items: start; align-content: center; gap: 14px; }
+/* A window shorter than the menu scrolls it from its top instead of cutting off both ends. */
+#pause { grid-auto-flow: column; justify-content: center; align-items: start; align-content: safe center; gap: 14px; overflow-y: auto; padding: 12px 0; }
 .menu.records { width: 400px; }
 .reclist { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .reclist th { text-align: right; font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 0 0 6px; }

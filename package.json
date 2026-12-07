@@ -17,7 +17,8 @@
     "coop": "vite build && node tools/coop.mjs",
     "layout": "node tools/layout.mjs",
     "opening": "vite build && node tools/opening.mjs",
-    "warmup": "vite build && node tools/warmup.mjs"
+    "warmup": "vite build && node tools/warmup.mjs",
+    "settings": "vite build && node tools/settings.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",

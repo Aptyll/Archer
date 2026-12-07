@@ -82,6 +82,7 @@ export class Hud {
           <h2>Paused</h2>
           <button id="resume" class="primary">Resume <kbd>Esc</kbd></button>
           <button id="restart2">Restart run <kbd>R</kbd></button>
+          <button id="open-settings">Settings</button>
           <div class="tier" id="pause-tier"></div>
           <table class="binds">
             <caption>Controls</caption>

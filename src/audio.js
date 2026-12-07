@@ -40,6 +40,16 @@ export class Sound {
     return this.muted;
   }
 
+  // Master volume, 0 to 1 (Settings). A change made by the player also ends a mute.
+  setVolume(v, byPlayer = false) {
+    this.volume = Math.min(1, Math.max(0, v));
+    if (byPlayer && this.muted && this.volume > 0) {
+      this.muted = false;
+      localStorage.setItem('archer-muted', '0');
+    }
+    if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
+  }
+
   // Claim a voice for a cue; returns false if the pool is full.
   voice(name, max, dur) {
     const n = this.voices.get(name) || 0;

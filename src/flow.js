@@ -281,6 +281,18 @@ export class Flow {
     if (this.active) this.finish(true);
   }
 
+  // Arm the warm-up again from its first step (Settings: play it again). A lesson in
+  // progress is put away first, with its target. The caller restarts the run after.
+  replay() {
+    if (this.active) this.finish(true);
+    this.active = true;
+    this.step = 0;
+    this.moved = 0;
+    this.last = null;
+    this.did = { shot: false, full: false, roll: false };
+    this.show();
+  }
+
   finish(skipped) {
     this.active = false;
     store.set(TAUGHT_KEY, '1');
