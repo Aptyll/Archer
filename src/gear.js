@@ -50,7 +50,7 @@ export const LEGENDARY = {
   'Mother Gloop': { slot: 'boots', name: 'Gloopstride Boots', effect: 'gloop', desc: 'Rolling has no cooldown for 3 s after a perfect hit.' },
   'Old Mossback': { slot: 'cloak', name: 'Mossback Mantle', effect: 'mossback', desc: 'The first two hits each wave are ignored.' },
   'Briar Widow': { slot: 'quiver', name: 'Widow\'s Quiver', effect: 'widow', desc: 'Perfect shots deal 50% more.' },
-  Ironbark: { slot: 'hood', name: 'Ironbark Visor', effect: 'ironbark', desc: 'Shells and hoods never block your arrows.' },
+  Ironbark: { slot: 'hood', name: 'Ironbark Visor', effect: 'ironbark', desc: 'Shells, hoods and guards never stop your arrows.' },
   Razortusk: { slot: 'bow', name: 'Razortusk Bow', effect: 'razortusk', desc: 'Full draw shots count as perfect for knockback and pierce.' },
 };
 

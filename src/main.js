@@ -17,6 +17,7 @@ import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js'
 import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
+import { createOpening, OPENING } from './opening.js';
 import { store } from './store.js';
 import { createCamZoom } from './camzoom.js';
 import { createWardrobe } from './wardrobe.js';
@@ -143,7 +144,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
-camZoom = createCamZoom({ isBlocked: () => state.paused || state.over });
+camZoom = createCamZoom({ isBlocked: () => state.paused || state.over || opening.active });
 resize();
 
 // ---------------------------------------------------------------------------
@@ -495,7 +496,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => {
-  if (!state.over && !SHOT) setPaused(true);
+  if (!state.over && !SHOT && !opening.active) setPaused(true);
   keys.clear();
   mouseDown = false;
 });
@@ -658,7 +659,7 @@ async function toggleGui() {
   }
   {
     const c = gui.addFolder('Combat rules');
-    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 0.1], ['guardShare', 0, 1, 0.01], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
   }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
@@ -669,6 +670,10 @@ async function toggleGui() {
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
+  {
+    const c = gui.addFolder('Title shot');
+    for (const [k, min, max, step] of [['pitch', 8, 55, 0.5], ['yaw', -45, 45, 0.5], ['zoom', 1, 5, 0.05], ['ahead', 0, 12, 0.1], ['side', -6, 6, 0.1], ['facing', -180, 180, 1], ['clear', 1, 16, 0.5], ['driftYaw', 0, 12, 0.1], ['driftPitch', 0, 5, 0.1], ['driftZoom', 0, 0.2, 0.005], ['driftPan', 0, 3, 0.05], ['driftPeriod', 10, 120, 1], ['settle', 0.3, 4, 0.05], ['vitalsAt', 0, 4, 0.05]]) c.add(OPENING, k, min, max, step);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -820,55 +825,48 @@ function hitSide(e, arrow) {
   return d.dot(f);
 }
 
-// Lab (guard and opening): a tough creature that is not open only takes chip damage.
-// Its opening is the moment its tell or its weak side gives you: a boar stunned on
-// cover or skidding, a golem after its slam or from behind, a beetle from behind,
-// a spitter mid-spit or with its hood broken.
+// Guard and opening: a tough creature that is not open only takes chip damage (a third
+// of the arrow, at most COMBAT.guardChip). Its opening is the moment its tell or its weak
+// side gives you: a boar stunned on cover or skidding, a golem after its slam or from
+// behind, a beetle from behind, a spitter mid-spit, from behind, or with its hood broken.
+// Anything stunned is open, so a wall slam makes an opening too.
 const GUARDED = new Set(['boar', 'beetle', 'golem', 'spitter']);
 function isOpen(e, side) {
   if (e.stun > 0) return true;
   if (e.typeId === 'boar') return e.state === 'skid' || !!e.weakNow?.();
   if (e.typeId === 'golem') return e.recover > 0 || side > 0.45;
   if (e.typeId === 'beetle') return side >= -0.3;
-  if (e.typeId === 'spitter') return !e.hooded || e.hoodOpen();
+  if (e.typeId === 'spitter') return !e.hooded || e.hoodOpen() || side >= -0.3;
   return true;
 }
 // The ring shows what an arrow from where the archer stands would meet.
 function updateOpenCue(dt) {
   const list = [];
-  if (LAB.guard) {
-    for (const e of enemies) {
-      if (!GUARDED.has(e.typeId) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
-      const dx = e.pos.x - player.pos.x;
-      const dz = e.pos.z - player.pos.z;
-      const d = Math.hypot(dx, dz) || 1;
-      list.push({ e, open: isOpen(e, (dx * Math.sin(e.yaw || 0) + dz * Math.cos(e.yaw || 0)) / d) });
-    }
+  for (const e of enemies) {
+    if (!GUARDED.has(e.typeId) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
+    const dx = e.pos.x - player.pos.x;
+    const dz = e.pos.z - player.pos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    // A creature hidden by the fog of war shows no ring: the ring would give it away.
+    list.push({ e, open: e.seen !== false && isOpen(e, (dx * Math.sin(e.yaw || 0) + dz * Math.cos(e.yaw || 0)) / d) });
   }
   openCue.update(dt, list);
 }
 
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
-  const guarded = LAB.guard && GUARDED.has(e.typeId) && !isOpen(e, side);
+  const tough = GUARDED.has(e.typeId);
+  const guarded = tough && !isOpen(e, side) && !gearB.fx.has('ironbark');
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
-  // Spitter hood: front hits glance off unless it is winding up. A perfect shot breaks it.
-  if (e.hooded && side < -0.3 && !e.hoodOpen() && !gearB.fx.has('ironbark')) {
-    if (arrow.perfect) {
-      e.breakHood();
-      tally('hoodBreak');
-      hud.floater(at, 'Hood broken', 'crit');
-      fx.burst(arrow.pos, P.leaf, 12, { speed: 3.5, up: 3, size: 0.1, life: 0.6 });
-    } else {
-      e.blockT = 1;
-      hud.floater(at, 'Blocked', 'block');
-      fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
-      sfx.hit('block');
-      tally('hoodBlock');
-      return 'deflect';
-    }
+  // Spitter hood: a perfect shot into it breaks it, and the spitter stays open after.
+  if (e.hooded && guarded && arrow.perfect) {
+    e.breakHood();
+    tally('hoodBreak');
+    hud.floater(at, 'Hood broken', 'crit');
+    fx.burst(arrow.pos, P.leaf, 12, { speed: 3.5, up: 3, size: 0.1, life: 0.6 });
   }
-  if (e.shelled && side < -0.3 && !arrow.perfect && !gearB.fx.has('ironbark')) {
+  // A shell on a creature outside the guard rule (a guardian) still turns arrows away.
+  if (!tough && e.shelled && side < -0.3 && !arrow.perfect && !gearB.fx.has('ironbark')) {
     e.blockT = 1;
     sfx.hit('block');
     hud.floater(at, 'Blocked', 'block');
@@ -878,10 +876,11 @@ function hitEnemy(e, arrow) {
   let dmg = arrow.dmg;
   let tag = arrow.perfect ? 'perfect' : dmg >= 3 ? 'crit' : '';
   if (guarded) {
-    dmg = arrow.perfect ? COMBAT.guardChipPerfect : COMBAT.guardChip;
+    dmg = Math.round(Math.min(COMBAT.guardChip, arrow.dmg * COMBAT.guardShare) * 100) / 100;
     tag = 'block';
+    e.blockT = 1;
     tally('guardHit');
-  } else if (LAB.guard && GUARDED.has(e.typeId)) tally('openHit');
+  } else if (tough) tally('openHit');
   if (e.weakNow?.() && !guarded) {
     dmg *= 2;
     tag = 'weak';
@@ -982,7 +981,7 @@ function golemSlam(e, radius) {
   state.shake = Math.max(state.shake, 0.3);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
   party.areaHit(p, radius, 35, 'a mossy golem');
-  if (LAB.guard) e.recover = COMBAT.golemOpen;
+  e.recover = COMBAT.golemOpen; // how long the golem stays open after its slam
 }
 
 const waves = [];
@@ -1704,6 +1703,7 @@ function updateCamera(dt) {
   camera.position.x += (Math.random() - 0.5) * sh * 1.5;
   camera.position.z += (Math.random() - 0.5) * sh * 1.5;
   camera.lookAt(camera.position.x - camOffset.x, camera.position.y - camOffset.y, camera.position.z - camOffset.z);
+  opening.applyCamera(camTarget); // title shot and settle; does nothing in play
 }
 
 // ---------------------------------------------------------------------------
@@ -1759,6 +1759,7 @@ function applySight() {
     const seen = vision.seen(e, e.pos.x, e.pos.z, e.r) || e.practice || state.time < e.shownUntil;
     vision.setHidden(e.group, !seen);
     e.bar.group.visible = seen;
+    e.seen = seen; // for anything else that marks a creature, such as the open ring
   }
   for (const th of thorns) th.mesh.visible = vision.seen(th, th.pos.x, th.pos.z, 0.3);
 }
@@ -1791,6 +1792,30 @@ const wardrobe = createWardrobe({ renderer, post, S, onOpen: () => !state.over &
 onLoadoutChange(() => archer.setLoadout(resolveLoadout()));
 if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
 window.__wardrobe = wardrobe;
+
+// Title shot, opening reveal and staged HUD (src/opening.js). Presentation only.
+const opening = createOpening({
+  params, camera, playPitch: PITCH, playYaw: YAW, dist: 60, cutWide: world.foliage.uniforms.uCutWide, fog: vision,
+  onBegin: () => {
+    player.bar.group.visible = true;
+    // Wave 1 waits for the camera to land.
+    state.phaseT = Math.max(state.phaseT, OPENING.settle + 0.2);
+    sfx.init();
+    sfx.swell();
+  },
+});
+if (opening.active) player.bar.group.visible = false;
+// The glade is alive behind the title: wind, fireflies, the ranger standing idle.
+function titleFrame(dt, openDt) {
+  opening.update(openDt, 0);
+  feedFoliage(dt);
+  world.update(state.time);
+  archer.root.rotation.y = OPENING.facing * (Math.PI / 180);
+  archer.animate(dt, { speed: 0, drawing: false, roll: -1, hurt: 0, dead: -1, t: state.time });
+  fx.update(dt);
+  opening.applyCamera(camTarget);
+  post.render(scene, camera);
+}
 
 const timer = new THREE.Timer();
 const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => Math.min(3, Math.floor(ARROW.damage(d) + 1e-6)), perfect: () => isPerfect() };
@@ -1844,6 +1869,10 @@ function frame() {
     return;
   }
 
+  // The opening runs on real time, so a slow machine does not stretch the settle.
+  const openDt = state.paused ? 0 : Math.min(realDt, 0.25);
+  if (opening.active) return titleFrame(dt, openDt);
+  opening.update(openDt, state.wave);
   if (!state.paused) step(dt);
   post.render(scene, camera, true);
 }

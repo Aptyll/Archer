@@ -16,6 +16,9 @@ export function createFoliageUniforms() {
     uMoverCount: { value: 0 },
     uImpulses: { value: Array.from({ length: MAX_IMPULSES }, () => new THREE.Vector4(0, 0, -99, 0)) },
     uCamDir: { value: new THREE.Vector3(0.4, 0.82, 0.4).normalize() },
+    // Widens the canopy cutaway around characters. 1 in play; the title shot raises it
+    // so its low camera sees into the glade through the near trees (src/opening.js).
+    uCutWide: { value: 1 },
   };
 }
 

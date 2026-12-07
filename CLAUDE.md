@@ -33,7 +33,8 @@ repeated, and run `npm run perf` before and after adding world detail.
 
 `npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
 perfect window, steady hold, pierce, weak points, ricochet, wall slam, bow curve, nock
-beat, bodies fly, slime lunge, focus, beetle shell, boar charge, fog of war, lead aim) through the
+beat, bodies fly, slime lunge, focus, beetle shell, boar charge, fog of war, lead aim, guard
+and opening) through the
 real draw-and-release input and compares the outcome with the design numbers. It needs
 `window.__g` and a spawn helper (`g.spawn` or `window.__spawn`) under `?test=1`. It runs
 on every pull request and gates the deploy together with the smoke check. When you add
@@ -70,10 +71,9 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 
 ## Decisions that bind all work
 
-- Finish line (Noah, 6 December): "Trial I, polished". One ten-wave trial with four
-  guardians, a win screen and records, tuned until Noah clears it and calls it fun.
-  Harder tiers, unlocks and new enemies wait until then. Before you build, ask whether
-  the change makes Trial I better.
+- There is no finish line (Noah, 7 December): this is a hobby project, made for fun,
+  and its scope is expected to grow. Do not hold, sequence or park work for a finish
+  line. The checks above are what let many things land without breaking the live game.
 - Art style is toon with ink outlines. Competitive desktop game: precise mouse and
   keyboard, tight timings, dense but clean HUD. Not mobile-style.
 - Orange-red is reserved for danger (enemy shots, telegraphs, enemy eyes and cores).
@@ -101,7 +101,7 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/creature-parts.js` | Looks only for every creature (slimes, golem, spitter, boar, beetle, guardians): merged, vertex painted meshes and their materials, all in the simple round style Noah chose. View them at `/tools/creatures.html` under `npm run dev` |
 | `src/trial.js` | Ten-wave trial, tiers and per-tier bests |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
-| `src/combat.js` | Decided core combat rules: nock beat, creatures lead their aim, slime lunge, pack spawns, bodies fly, bounce preview |
+| `src/combat.js` | Decided core combat rules: nock beat, guard and opening (chip values, open ring), creatures lead their aim, slime lunge, pack spawns, bodies fly, bounce preview |
 | `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
@@ -113,18 +113,21 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/gear.js`, `src/gearui.js` | Gear: six slots, item level, rarity, effects, guardian chests, final chest, gear screen (I), saved as `archer-gear`. Off under `?test=1` unless `?gear=1` |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
+| `src/opening.js`, `src/opening.css` | Title shot, fade from black, camera settle into the play view, HUD arriving in stages. Presentation only; skipped under `?test` and the other tool hooks |
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
+| `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
 `?hud=0` hides the HUD, `?fog=0` turns the fog of war off and `?sight=N` sets its radius
-in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills).
-There is one art style (toon); the old `?style` switch is gone.
+in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills),
+`?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
+still. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 

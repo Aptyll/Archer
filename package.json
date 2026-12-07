@@ -11,7 +11,8 @@
     "perf": "vite build && node tools/perf.mjs",
     "mechanics": "vite build && node tools/mechanics.mjs",
     "trial": "vite build && node tools/trial.mjs",
-    "launch": "vite build && node tools/launch.mjs"
+    "launch": "vite build && node tools/launch.mjs",
+    "opening": "vite build && node tools/opening.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",
