@@ -229,6 +229,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `src/settings.js`, `src/settings.css` | Settings: one plaque inside the pause screen. Rows are registered (`settings.add`: a range, a switch or an action; kept in `archer-settings`), so each module brings its own options. Built in: volume, screen shake (`OPTIONS.shake`), full screen, teammate chat, play the warm-up again. Every control is a plain button, so the mouse, touch, Tab and the controller's highlight all work with no code per device |
 | `src/flow.js`, `src/store.js` | First-run warm-up (five steps: move, shoot, full draw, roll, then a straw target that guards its front and opens from behind) and one-time hints, safe localStorage wrapper. A creature with an `opens(side)` function is guarded by its own rule (`isOpen` in main.js asks it first) |
 | `src/opening.js`, `src/opening.css` | Title shot, fade from black, camera settle into the play view, HUD arriving in stages. Presentation only; skipped under `?test` and the other tool hooks |
+| `src/prewarm.js` | Smooth first frames: one frame drawn behind the opening's black veil with everything shown (hidden bars, the party, one of each creature, a thorn, both practice targets, nothing culled), so every shader and model is built before the player sees anything. A new kind of creature is covered through `ENEMY_TYPES`; anything else that first appears mid-play (a new effect mesh with its own material) should be added to `guests`. Runs with the title; `?warm=1` forces it, `?warm=0` turns it off |
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
@@ -243,7 +244,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
-| `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
+| `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart, and that no shader is built between the title and the first creature |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
@@ -256,7 +257,7 @@ in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model 
 `?fast=cover:1,once:1` single ones (off by default), `?fast=cover:1,once:1,show:1` paints
 black where the soft-shadow samples are still paid, `?gpu=1` shows milliseconds per render pass,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
-still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
+still, `?warm=1` forces the shader warm-up frame (src/prewarm.js) and `?warm=0` turns it off, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
 `?music=hearth`, `?music=still` or `?music=drums` picks the music style, `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
