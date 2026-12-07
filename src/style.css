@@ -80,7 +80,7 @@ kbd {
 .hud-run, .guardian-bar { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55)); }
 
 /* ---- The trial track: shows under the wave banner, then leaves ---- */
-.hud-run { position: absolute; top: calc(21% + 92px); left: 50%; transform: translateX(-50%); opacity: 0; transition: opacity 0.35s; }
+.hud-run { position: absolute; top: calc(var(--banner-top) + 92px); left: 50%; transform: translateX(-50%); opacity: 0; transition: opacity 0.35s; }
 .hud-run.show { opacity: 1; }
 .fps { position: absolute; top: 12px; left: 14px; font-size: 11px; font-weight: 600; color: var(--muted); text-shadow: 0 1px 0 #000; }
 
@@ -138,9 +138,14 @@ kbd {
 @keyframes glint { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
 
 /* ---- Banner: carved title with brass rules either side of the subtitle ---- */
+/* The wave banner and the trial track under it stay above the party. Teammates wait a
+   step behind the hunter, and their name tags and chat bubbles reach up to about 30% of
+   the window's height, so on a short window (a laptop) the banner moves up instead of
+   lying across them. On a tall window this is the old 21%. */
+:root { --banner-top: max(60px, min(21vh, calc(30vh - 132px))); }
 #banner {
   position: absolute;
-  top: 21%;
+  top: var(--banner-top);
   width: 100%;
   text-align: center;
   font: 700 44px/1.05 var(--display);

@@ -25,6 +25,8 @@ npm run pause    # the pause menu: its lines and pages, the trial ladder, arrow 
 npm run sound    # renders every sound effect and music mood offline and measures it (levels, tuning, tells)
 npm run samelook # the render path in use against the experimental one (?fast=1), pixel by pixel (about 10 minutes, run by hand)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
+npm run ink      # the ink outline pass finds the parts of a model and puts a sane amount of ink on the picture
+npm run outlines # stills for eyes: staged views with the old lines and the new, as side-by-side close-ups (run by hand)
 npm run perks    # pick 1 of 3 perks after each wave: the pick opens, pauses, and every perk does what it says
 npm run firstlook  # pictures of what a new player sees, title to win card, on one sheet (a few minutes, run by hand, then look)
 npm run mood     # the light follows the run: morning to dusk over the waves, a hush for guardians, a calm after a wave
@@ -41,7 +43,7 @@ pass, 714 draw calls and 1,300,000 triangles after foliage, canopy cutaway and t
 ranger rig, and 377 draw calls once the static mushrooms, stumps and rocks were merged
 into one mesh per material (`bakeStatic` in `src/world.js`). The ranger is 78 meshes
 (about 230 draw calls), and each enemy adds about 15 draw calls. The scene is rendered three times
-per frame (4096 px shadow map, color pass, normal pass for the ink outlines), so every
+per frame (4096 px shadow map, color pass, id pass for the ink outlines), so every
 new mesh costs three draw calls. Prefer InstancedMesh and merged geometry for anything
 repeated, and run `npm run perf` before and after adding world detail.
 
@@ -201,6 +203,24 @@ fall there ends the run on the end card. Run it before every merge that touches
 `updateWaves`, `restart`, the end card, the camera or the fog of war. It checks rules,
 not how the flight looks or how chopping feels. A new world gets its own run here.
 
+`npm run ink` checks the ink outlines (`src/ink.js`) where nobody can look: simple shapes
+split into the right parts (a ball is one, a box six, two merged balls two), a staged
+still carries some ink and not too much, turning every rule off removes the lines, and the
+old pass (`?ink=0`) still draws. Run it before merging a change to the outlines, post.js or how models are built. Whether the lines look
+good is for eyes: `npm run outlines` writes before and after close-ups of staged views
+(`BASE=http://localhost:5173/` adds the hero and creature viewers of the dev server;
+`A=ink=0 B=ink=width:3` compares any two settings).
+
+How a model gets its lines (nothing to tag): each mesh on layer 0 is split into parts by
+its own geometry. A separate shape, or an edge sharper than `INK.hard` (62 degrees) with
+split normals, starts a new part. A line is drawn where one part stands at least
+`INK.gap` (7 cm) in front of another, where two parts meet at more than `INK.crease`
+(28 degrees), and where a part folds over itself. So: a patch that should read as paint
+(moss, a stripe) sits less than 7 cm proud of its surface and gets no line; a detail that
+should be inked is its own shape or has a hard edge. Smooth shading keeps a round shape
+one part however few triangles it has. A custom vertex shader is not seen by this pass
+(it draws with its own material), as before.
+
 ## Landing work
 
 - There is no CI (Noah, 7 December: he does not want it). GitHub only builds and deploys
@@ -269,7 +289,8 @@ not how the flight looks or how chopping feels. A new world gets its own run her
 | `src/main.js` | Game loop, input, hunters (the player, and a second one in co-op), bow draw, waves, damage, camera, test hooks |
 | `src/coop.js`, `src/coop.css` | Local co-op: a second hunter on a second controller (its View button sends `join`, the same button leaves), player 2's look and draw ring, a ring under each hunter, the mark over a downed hunter, and the one shared camera (looks between the hunters, widens until both fit, then a leash). Values in `COOP` (panel: Two hunters). `?coop=1` starts with the second hunter in |
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
-| `src/post.js` | Ink outlines, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
+| `src/post.js` | The frame's passes and the final composite: lays the ink over the color, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
+| `src/ink.js` | Ink outlines. Layer 0 is drawn once more into an id buffer (which part of which mesh, and its normal); one screen pass inks a pixel where another part covers it, where two parts meet at an angle, or where a part folds over itself; the line sits on the far side of the edge at one width (a share of the picture's height), inner lines a little lighter, then the ink alone is smoothed (FXAA). Parts are found from each geometry on first sight (`inkParts`, attribute `inkPart`). Things on layer 1 that write depth (tree crowns, trunks) have no id and get lines from depth alone. Values in `INK` (panel: Ink outlines) |
 | `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
 | `src/mood.js` | The forest answers the trial, with values that already exist and no added render cost: a day passes over the waves (`DAY`: morning, midday, afternoon, dusk; the sun moves on during the rest between waves, so shadows swing round and the light changes color; the afternoon key is `ATMO` itself), a hush before a guardian (the wind dies, a cloud covers the sun, then wind and dark while it lives), a calm when a wave is cleared or a guardian falls (clouds part, the glade brightens). It lays its values over `ATMO` and hands them to `atmo.apply`, scales the wind through `WIND_MOOD` and the fireflies through `FIREFLIES.glow`. Values in `MOOD` and `DAY` (panel: Day and mood, with buttons to try the hush and the calm) |
 | `src/shadows.js` | Holds the sun's soft-shadow filter shader (`SHADOW.taps` is the sample count), and four experiments that draw the same shadows for less work, all OFF by default because they did not pay on a real card: a cover map so fragments in plain sun or deep shade skip the 12 filter samples, drawing only the casters the view can see, cheaper sample math, and drawing the shadow map ahead of the scene. `FAST` switches each (`?fast=1` turns all on). With `once` on, every light in the glade scene must be on layer 30 (createSunShadow does this for the lights that exist when it is called) |
@@ -336,6 +357,8 @@ not how the flight looks or how chopping feels. A new world gets its own run her
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
 | `tools/mood.mjs` | Mood check: the hour, the hush and the calm follow the run through the whole trial |
+| `tools/ink.mjs` | Ink check: parts of simple shapes, and the share of ink on a staged still |
+| `tools/outlines.mjs` | Outline stills (`npm run outlines`, run by hand): staged views with two ink settings, cut into side-by-side close-ups |
 | `share/`, `tools/share.mjs` | What a shared link and a phone's home screen show: `share/og.jpg` (the title shot at 1200 x 630, named in the `og:` tags of `index.html` by the live site's full address) and `share/icon-180.png`. `vite.config.js` copies the folder into the build unchanged, so the address also works when the raw source is served. `npm run share` renders the picture again; do it when the title or the hunter's look changes |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 40 s, run by hand): title, begin, staged HUD, restart, that no shader is built between the title and the first creature, the ending shot (camera in, creatures off the body, the card a moment later, restart hands the camera back) and the way back to the title |
 | `tools/abilities.mjs` | Ability check: a staged scene per ability, the shared and choosing rules, the real keys, the skill book, the end card |
@@ -355,7 +378,7 @@ hush before a guardian, `?hush=2` the dark while it lives and `?calm=1` the calm
 black where the soft-shadow samples are still paid, `?gpu=1` shows milliseconds per render pass,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
 still, `?warm=1` forces the shader warm-up frame (src/prewarm.js) and `?warm=0` turns it off, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
-`?music=hearth`, `?music=still` or `?music=drums` picks the music style, `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`,
+`?music=hearth`, `?music=still` or `?music=drums` picks the music style, `?ink=0` draws the old outlines, `?ink=width:3,crease:40` overrides ink values, `?ink=show:1` paints each part in its own color and `?ink=show:2` shows the ink alone, `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`,
 `?wave=N` starts a practice run at level N (any level, so `?wave=20` is the tree's last
 cut) and `?world=N` at the first level of world N (`?world=2` is the elder tree),
 `?bird=owl`, `?bird=jay` or `?bird=wren` picks the bird's look. There is one art style (toon); the old `?style` switch is gone.

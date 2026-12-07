@@ -53,7 +53,7 @@ export const OPENING = {
   endDrift: 0.02, // zoom that keeps creeping in after the move, per second, for a while
   endCard: 1.5, // seconds before the end card arrives
   endPace: 0.22, // the world's speed during the ending (1 is play): the fall is slow
-  endRing: 1.5, // metres creatures keep from the fallen hunter, so the body is not buried
+  endRing: 2.6, // metres creatures keep from the fallen hunter: at this low camera a slime nearer than about 2 m on the camera's side covers the body
   toBlack: 0.45, // going back to the title: seconds to black
 };
 

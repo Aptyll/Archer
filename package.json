@@ -28,7 +28,9 @@
     "firstlook": "vite build && node tools/firstlook.mjs firstlook",
     "mood": "vite build && node tools/mood.mjs",
     "abilities": "vite build && node tools/abilities.mjs",
-    "worlds": "vite build && node tools/worlds.mjs"
+    "worlds": "vite build && node tools/worlds.mjs",
+    "ink": "vite build && node tools/ink.mjs",
+    "outlines": "vite build && node tools/outlines.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",
