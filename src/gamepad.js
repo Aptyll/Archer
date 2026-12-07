@@ -5,11 +5,13 @@
 // into what the input layer expects; it holds no game rules.
 //
 //   Left stick    move (analog)            Right stick   aim
-//   RT or RB      draw, release to shoot   LB or A       roll
+//   RT            draw, release to shoot   LB or A       roll
 //   LT or B       slide (hold)             Start         pause
 //   D-pad up/down zoom                     R3, D-pad left, D-pad right: party orders 1, 2, 3
-//   Y             skip the warm-up         X             gear
-//   View          a second player joins or leaves (when local co-op listens for it)
+//   X, RB, Y      the abilities on Q, E, R (src/abilities.js). RB is the E slot because it
+//                 can be pressed without taking the thumb off the aim stick.
+//   Y             also skips the warm-up   View          a second player joins or leaves
+//   Paused: X gear, R3 the skill book.
 //
 // Menus are already driven by keys (Esc, R, C, Q, E, Enter, the arrows), so in a menu
 // a button sends that screen's key instead of a second code path per screen (MENU).
@@ -67,11 +69,14 @@ const NB = 16;
 const MENU = {
   title: { [B.A]: 'Enter', [B.START]: 'Enter' },
   wardrobe: { [B.A]: 'Enter', [B.B]: 'Escape', [B.START]: 'Escape', [B.Y]: 'r', [B.X]: ' ' },
-  paused: { [B.A]: 'Escape', [B.B]: 'Escape', [B.START]: 'Escape', [B.VIEW]: 'r', [B.Y]: 'c', [B.X]: 'i', [B.LB]: 'q', [B.RB]: 'e' },
-  over: { [B.A]: 'r', [B.VIEW]: 'r', [B.Y]: 'c', [B.X]: 'i', [B.LB]: 'q', [B.RB]: 'e' },
+  paused: { [B.A]: 'Escape', [B.B]: 'Escape', [B.START]: 'Escape', [B.VIEW]: 'r', [B.Y]: 'c', [B.X]: 'i', [B.LB]: 'q', [B.RB]: 'e', [B.R3]: 'k' },
+  over: { [B.A]: 'r', [B.VIEW]: 'r', [B.Y]: 'c', [B.X]: 'i', [B.LB]: 'q', [B.RB]: 'e', [B.R3]: 'k' },
   gear: { [B.B]: 'Escape', [B.START]: 'Escape', [B.X]: 'i' },
   perks: {}, // the perk pick: d-pad and A only, it cannot be closed without a choice
-  play: { [B.START]: 'Escape', [B.Y]: 'confirm', [B.X]: 'i', [B.R3]: 'order1', [B.LEFT]: 'order2', [B.RIGHT]: 'order3', [B.VIEW]: 'join' },
+  book: { [B.B]: 'Escape', [B.START]: 'Escape', [B.R3]: 'k' },
+  // Y is two things: the R ability, and the warm-up's skip. The ability goes first: it
+  // is locked while the warm-up runs, so the press that skips never also casts.
+  play: { [B.START]: 'Escape', [B.Y]: ['ability3', 'confirm'], [B.X]: 'ability1', [B.RB]: 'ability2', [B.R3]: 'order1', [B.LEFT]: 'order2', [B.RIGHT]: 'order3', [B.VIEW]: 'join' },
 };
 // Presses the input layer has a name for, and the key that does the same.
 const PRESS = {
@@ -80,6 +85,9 @@ const PRESS = {
   order2: { name: 'order2', key: '2' },
   order3: { name: 'order3', key: '3' },
   join: { name: 'join', key: null }, // a second player joins or leaves (local co-op); no key does this
+  ability1: { name: 'ability1', key: 'q' },
+  ability2: { name: 'ability2', key: 'e' },
+  ability3: { name: 'ability3', key: 'r' },
 };
 // Screens made of buttons: the element the highlight lives in, and where it starts.
 // A presses the highlighted button; the key in MENU is what A does if there is none.
@@ -88,6 +96,7 @@ const SCREENS = {
   over: { sel: '#gameover', first: '#restart' },
   gear: { sel: '.gear-ui:not(.perk-ui)', first: '.chest-pick:not(.taken), .bag-item' },
   perks: { sel: '.perk-ui', first: '.perk-pick' },
+  book: { sel: '.skillbook', first: '.sb-slot.on' },
 };
 const NAV_KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 
@@ -357,7 +366,7 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
     if (m === 'play') {
       src.moveX = lx;
       src.moveY = ly;
-      src.draw = down[B.RT] || down[B.RB];
+      src.draw = down[B.RT];
       src.slide = down[B.LT] || down[B.B];
       if (edge(B.LB) || edge(B.A)) input.press('roll', src);
       if (edge(B.LT) || edge(B.B)) input.press('slide', src);
@@ -380,7 +389,7 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
     if (scr) focus.sync(document.querySelector(scr.sel), scr.first);
     if (keys && !(m === 'over' && rec.modeT < PAD.overGrace)) {
       if (scr && edge(B.A) && focus.press()) prev[B.A] = true; // spent: not also the key below
-      for (let i = 0; i < NB; i++) if (keys[i] !== undefined && edge(i)) send(keys[i], src);
+      for (let i = 0; i < NB; i++) if (keys[i] !== undefined && edge(i)) for (const what of [].concat(keys[i])) send(what, src);
     }
     if (scr) navigate(rec, lx, ly, dt, (dir) => focus.move(dir));
     else if (m === 'wardrobe') navigate(rec, lx, ly, dt, (dir) => tapKey(NAV_KEYS[dir]));

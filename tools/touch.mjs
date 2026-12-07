@@ -266,6 +266,78 @@ s = await state();
 check(!s.sliding, 'Letting go of Slide ends the slide', `sliding=${s.sliding}`);
 await up(1);
 
+// ---- Abilities: three buttons above Roll, and the skill book ----
+if (await page.evaluate(() => !!window.__g.abilities)) {
+  await reset();
+  await page.evaluate(() => {
+    const g = window.__g;
+    for (const [i, id] of [[0, 'gust'], [1, 'bark'], [0, 'volley'], [1, 'pin'], [2, 'rain']]) g.abilities.equip(i, id);
+    g.player.abil.cd.fill(0);
+  });
+  await sim(0.3);
+  const boxes = await page.evaluate(() => {
+    const box = (sel) => {
+      const r = document.querySelector(sel).getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height, icon: !!document.querySelector(`${sel} svg`) };
+    };
+    return { a: ['.t-abil1', '.t-abil2', '.t-abil3'].map(box), others: ['.t-roll', '.t-slide'].map(box), w: innerWidth, h: innerHeight };
+  });
+  const all = [...boxes.a, ...boxes.others];
+  const apart = all.every((p, i) => all.every((q, j) => i >= j || Math.hypot(p.x + p.w / 2 - q.x - q.w / 2, p.y + p.h / 2 - q.y - q.h / 2) >= (p.w + q.w) / 2 - 1));
+  const onScreen = boxes.a.every((b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= boxes.w && b.y + b.h <= boxes.h && b.w >= 44 && b.icon);
+  check(apart && onScreen, 'Three ability buttons sit above Roll, each big enough for a thumb, none overlapping', boxes.a.map((b) => `${Math.round(b.w)} px at ${Math.round(b.x)},${Math.round(b.y)}`).join('; '));
+  const abil = () => page.evaluate(() => window.__g.arrows.list.filter((a) => a.ability).map((a) => [a.ability, a.vel.x, a.vel.z]));
+  [bx, by] = await center('#touch .t-abil1');
+  await down(3, bx, by);
+  await up(3);
+  await sim(0.1);
+  let got = await abil();
+  const shade = await page.evaluate(() => +document.querySelector('.t-abil1').style.getPropertyValue('--cd'));
+  check(got.length === 5 && got.every((a) => a[0] === 'volley'), 'A tap on an ability button casts it', `${got.length} Volley arrows`);
+  // Drag from the button, up and to the left, then lift: it casts along the drag.
+  await reset();
+  await page.evaluate(() => window.__g.player.abil.cd.fill(0));
+  await sim(0.2);
+  s = await state();
+  [bx, by] = await center('#touch .t-abil2');
+  await down(3, bx, by);
+  await moveTo(3, bx - 60, by - 60, 6);
+  await sim(0.1);
+  await up(3);
+  await sim(0.05);
+  got = await abil();
+  const sinA = Math.sin((55 * Math.PI) / 180);
+  const wantA = [-s.right[0] + s.fwd[0] / sinA, -s.right[1] + s.fwd[1] / sinA];
+  const pinA = got.find((a) => a[0] === 'pin');
+  const offA = pinA ? (Math.acos(Math.min(1, dot([pinA[1], pinA[2]], wantA) / Math.hypot(...wantA) / Math.hypot(pinA[1], pinA[2]))) * 180) / Math.PI : 999;
+  await sim(0.3);
+  const shade2 = await page.evaluate(() => ({ cd: +document.querySelector('.t-abil2').style.getPropertyValue('--cd'), wait: document.querySelector('.t-abil2').classList.contains('wait') }));
+  check(!!pinA && offA < 2, 'A drag from an ability button aims it, the lift casts along the drag', pinA ? `Pin Shot flew ${offA.toFixed(2)} degrees off the dragged direction` : 'no Pin Shot was cast');
+  check(shade > 0.5 && shade2.cd > 0.5 && shade2.wait, 'A button on cooldown is shaded', `Volley ${shade}, Pin Shot ${shade2.cd}`);
+  // The skill book on a phone: its button opens it, a tap equips, it scrolls inside the screen.
+  [bx, by] = await center('#touch .t-skills');
+  await down(3, bx, by);
+  await up(3);
+  await page.waitForFunction(() => window.__g.skillBook.open, null, { timeout: 5000 }).catch(() => {});
+  const bk = await page.evaluate(() => {
+    const r = document.querySelector('.sb').getBoundingClientRect();
+    const c = document.querySelector('.sb-card').getBoundingClientRect();
+    return { open: window.__g.skillBook.open, paused: !!window.__g.state.paused, fits: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1, scrolls: document.querySelector('.sb').scrollHeight > document.querySelector('.sb').clientHeight, card: Math.round(c.height) };
+  });
+  await page.locator('.sb-card[data-id="chain"]').scrollIntoViewIfNeeded();
+  await page.locator('.sb-card[data-id="chain"]').tap();
+  const kitT = await page.evaluate(() => window.__g.abilities.kit.join());
+  await page.locator('.sb-close').scrollIntoViewIfNeeded();
+  await page.locator('.sb-close').tap();
+  const shut = await page.evaluate(() => ({ open: window.__g.skillBook.open, paused: !!window.__g.state.paused }));
+  await sim(0.1);
+  const icon = await page.evaluate(() => document.querySelector('.t-abil1').getAttribute('aria-label'));
+  check(bk.open && bk.paused && bk.fits && bk.card >= 44 && kitT === 'chain,pin,rain' && !shut.open && !shut.paused && icon === 'Chain Shot', 'The skill book opens from its button, fits the phone, a tap equips, and the button shows the new ability', `${JSON.stringify(bk)}, kit ${kitT}, closed ${!shut.open}, running again ${!shut.paused}, first button is ${icon}`);
+  await page.evaluate(() => {
+    for (const [i, id] of [[0, 'gust'], [1, 'bark'], [0, 'volley'], [1, 'pin'], [2, 'rain']]) window.__g.abilities.equip(i, id);
+  });
+}
+
 // ---- Pinch ----
 await reset();
 await sim(0.3);

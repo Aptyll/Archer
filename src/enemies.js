@@ -3,7 +3,7 @@ import { segFor } from './styles.js';
 import { createSlime, updateSlime, SLIME_TYPES } from './slime.js';
 import { createBeast, BEAST_TYPES } from './beasts.js';
 import { createGuardian, GUARDIAN_TYPES } from './guardians.js';
-import { lungeStep } from './combat.js';
+import { lungeStep, cancelLunge } from './combat.js';
 import { creatureMaterial, golemLook, spitterLook } from './creature-parts.js';
 
 // The forest's trial creatures. Every enemy shares one shape:
@@ -50,6 +50,7 @@ function makeSlime(S, M, typeId) {
   s.type = { ...s.type, contact: 20, kbResist: 1 };
   s.barHeight = () => s.body.position.y + s.r * 1.5 * s.body.scale.y + 0.35;
   s.canHurt = () => s.body.position.y < 0.8;
+  s.interrupt = () => cancelLunge(s);
   s.hurtbox = () => ({ r: s.r * 0.95, y0: s.body.position.y, y1: s.body.position.y + s.r * 1.15 * s.body.scale.y });
   s.update = (dt, ctx) => {
     s.group.scale.setScalar(1);
@@ -125,6 +126,14 @@ function makeGolem(S, M) {
     walk: Math.random() * 6, slam: 0, slamCd: 1.5, recover: 0,
   };
   e.weakBack = true;
+  // Pinned or blown back (src/abilities.js): the slam it was winding up is called off.
+  e.interrupt = () => {
+    if (!(e.slam > 0)) return;
+    e.slam = 0;
+    e.slamCd = Math.max(e.slamCd, 1.2);
+    decalMat.opacity = 0;
+    decalEdge.material.opacity = 0;
+  };
   e.barHeight = () => 2.35;
   e.canHurt = () => true;
   e.hurtbox = () => ({ r: 0.82, y0: 0, y1: 2.0 });
@@ -240,6 +249,12 @@ function makeSpitter(S, M) {
   e.breakHood = () => {
     e.hooded = false;
     hood.visible = false;
+  };
+  // Pinned or blown back (src/abilities.js): the spit it was winding up is called off.
+  e.interrupt = () => {
+    if (!(e.wind > 0)) return;
+    e.wind = 0;
+    e.cd = Math.max(e.cd, 1);
   };
   e.barHeight = () => 1.75;
   e.canHurt = () => true;

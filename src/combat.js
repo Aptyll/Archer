@@ -147,6 +147,11 @@ export function lungeStep(s, dt, ctx) {
   return true;
 }
 
+// A slime that is pinned or blown back (src/abilities.js) gives up its lunge.
+export function cancelLunge(s) {
+  if (s.lunge) endLunge(s, 1.2);
+}
+
 function endLunge(s, cd) {
   s.lunge = null;
   s.lungeCd = cd;

@@ -7,7 +7,10 @@
 //                              A hold with no drag aims at the nearest creature in sight
 //                              (the norm on phones), and a dragged aim is pulled a little
 //                              toward a creature near its line, as a controller's is.
-//   Buttons                  : Roll, Slide (hold), party orders 1 to 3, pause, full screen.
+//   Buttons                  : Roll, Slide (hold), party orders 1 to 3, pause, full screen,
+//                              and the three abilities above Roll: tap one to cast it
+//                              at the nearest creature in sight (or along the aim when
+//                              there is none), or drag from it to aim it and lift to cast.
 //   Two fingers on one side  : pinch to zoom.
 //   Teammates                : no frames in a corner; a badge on the screen edge for one
 //                              out of view or down (src/matemarks.js).
@@ -57,6 +60,7 @@ const ICON = {
   pause: '<svg viewBox="0 0 32 32"><path d="M11.5 8v16M20.5 8v16"/></svg>',
   full: '<svg viewBox="0 0 32 32"><path d="M7 13V7h6M25 13V7h-6M7 19v6h6M25 19v6h-6"/></svg>',
   gear: '<svg viewBox="0 0 32 32"><path d="M9 12h14l-1.5 13h-11z"/><path d="M12 12V9.5a4 4 0 0 1 8 0V12"/></svg>',
+  skills: '<svg viewBox="0 0 32 32"><path d="M16 9c-3-2-6-2.500-9-2v17c3-.5 6 0 9 2 3-2 6-2.500 9-2V7c-3-.5-6 0-9 2zM16 9v17"/></svg>',
 };
 
 // canvas: the game canvas (only touches that land on it drive the sticks).
@@ -66,6 +70,8 @@ const ICON = {
 // hunter(): the hunter the thumbs drive ({ pos, drawing }); targets(): the creatures
 // the aim may lock on or be pulled toward ({ pos, dead, dying, seen }). Without them
 // the aim is the raw thumb.
+// abilities(): the ability kit (src/abilities.js: def(i), ready(i)), or null while it is
+// locked; its three buttons show each slot's icon and cooldown.
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const g2 = { x: 0, z: 0 };
 const s2 = { x: 0, y: 0 };
@@ -89,7 +95,7 @@ export function autoTarget(px, pz, targets, held = null, T = TOUCH) {
   return best;
 }
 
-export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, rollReady = null, orders = () => true, hunter = null, targets = null }) {
+export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, rollReady = null, orders = () => true, hunter = null, targets = null, abilities = () => null }) {
   if (off || typeof document === 'undefined') return { active: false, gui() {}, step() {}, hud() {} };
 
   const src = input.addSource('touch', {
@@ -105,6 +111,7 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
   let aim = null; // { id, ox, oy, left, len, sx, sy, dist, d, pull, target }
   let sinceAim = 9; // seconds since the right thumb lifted
   let pinch = null; // { a, b, d }
+  let cast = null; // an ability button held: { id, ox, oy, aimed, sx, sy, dist }
   const pts = new Map(); // live canvas touches: id -> { x, y, side }
 
   function build() {
@@ -118,6 +125,7 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
         <button class="t-btn t-small" data-act="pause" aria-label="Pause">${ICON.pause}</button>
         <button class="t-btn t-small t-full" data-act="full" aria-label="Full screen">${ICON.full}</button>
         <button class="t-btn t-small t-gear" data-act="gear" aria-label="Gear">${ICON.gear}</button>
+        <button class="t-btn t-small t-skills" data-act="skills" aria-label="Abilities">${ICON.skills}</button>
       </div>
       <div class="t-top t-orders">
         <button class="t-btn t-small" data-act="order1" aria-label="Focus"><b>1</b><small>Focus</small></button>
@@ -126,6 +134,7 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
       </div>
       <button class="t-btn t-slide" data-act="slide" aria-label="Slide">${ICON.slide}<small>Slide</small></button>
       <button class="t-btn t-roll" data-act="roll" aria-label="Roll">${ICON.roll}<small>Roll</small></button>
+      ${[0, 1, 2].map((i) => `<button class="t-btn t-abil t-abil${i + 1}${i === 2 ? ' ult' : ''}" data-slot="${i}"><span class="ic"></span><i class="cd"></i></button>`).join('')}
       <div class="t-rotate"><div><b>Turn your phone sideways</b><span>Archer plays in landscape</span></div></div>`;
     // Under the HUD's menus and cards, which come later in the page.
     body.insertBefore(root, document.getElementById('hud'));
@@ -136,10 +145,12 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
       orders: root.querySelector('.t-orders'),
       gear: root.querySelector('.t-gear'),
       full: root.querySelector('.t-full'),
+      skills: root.querySelector('.t-skills'),
+      abil: [...root.querySelectorAll('.t-abil')].map((b) => ({ b, ic: b.querySelector('.ic'), id: '', cd: -1 })),
     };
     if (!document.fullscreenEnabled) el.full.remove();
     mates = createMateMarks(root.querySelector('.t-mates'));
-    for (const b of root.querySelectorAll('.t-btn')) bindButton(b);
+    for (const b of root.querySelectorAll('.t-btn')) (b.dataset.slot ? bindAbility : bindButton)(b);
     // Touch wording for the controls list in the pause menu.
     const binds = document.querySelector('#pause .binds');
     if (binds) {
@@ -151,6 +162,7 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
         <tr><td>Aim</td><td>The nearest creature in sight, or drag to aim yourself</td></tr>
         <tr><td>Let a draw go</td><td>Slide the thumb back, then lift</td></tr>
         <tr><td>Dodge roll, slide</td><td>The two buttons on the right</td></tr>
+        <tr><td>Abilities</td><td>The three round buttons: tap, or drag to aim</td></tr>
         <tr><td>Zoom the view</td><td>Pinch with two fingers on one side</td></tr>`;
       binds.after(t);
     }
@@ -175,6 +187,57 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
     });
     b.addEventListener('pointerup', up);
     b.addEventListener('pointercancel', up);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // An ability button. A tap casts at the nearest creature in sight (the same help a
+  // hold of the bow gets), or along the aim as it is when there is none. A drag from
+  // the button aims first (the draw ring shows where) and the lift casts: the norm on
+  // touch screens. The cast happens on the next simulation step, so the aim is set here,
+  // on the lift, and step() leaves it alone for TOUCH.aimHold.
+  function bindAbility(b) {
+    const slot = +b.dataset.slot;
+    const end = (e, fire) => {
+      b.classList.remove('down');
+      e.stopPropagation();
+      if (!cast || cast.id !== e.pointerId) return;
+      const c = cast;
+      cast = null;
+      if (!fire) return;
+      if (c.aimed) src.aim(c.sx, c.sy, c.dist);
+      else {
+        const h = hunter?.();
+        const near = h && TOUCH.autoAim ? autoTarget(h.pos.x, h.pos.z, targets?.()) : null;
+        if (near) {
+          input.toScreen(near.pos.x - h.pos.x, near.pos.z - h.pos.z, s2);
+          src.aim(s2.x, s2.y, clamp(Math.hypot(near.pos.x - h.pos.x, near.pos.z - h.pos.z), 1.5, TOUCH.aimFar));
+        }
+      }
+      sinceAim = 0;
+      input.press(`ability${slot + 1}`, src);
+    };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      b.classList.add('down');
+      b.setPointerCapture?.(e.pointerId);
+      cast = { id: e.pointerId, ox: e.clientX, oy: e.clientY, aimed: false, sx: 0, sy: 0, dist: 0 };
+      src.use();
+    });
+    b.addEventListener('pointermove', (e) => {
+      if (!cast || cast.id !== e.pointerId) return;
+      const dx = e.clientX - cast.ox;
+      const dy = e.clientY - cast.oy;
+      const len = Math.hypot(dx, dy);
+      if (len <= TOUCH.aimDead) return;
+      const t = Math.min(1, (len - TOUCH.aimDead) / (TOUCH.aimR - TOUCH.aimDead));
+      cast.aimed = true;
+      cast.sx = dx / len;
+      cast.sy = -dy / len;
+      cast.dist = TOUCH.aimNear + (TOUCH.aimFar - TOUCH.aimNear) * t;
+    });
+    b.addEventListener('pointerup', (e) => end(e, true));
+    b.addEventListener('pointercancel', (e) => end(e, false));
     b.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
@@ -225,6 +288,7 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
     endMove();
     endAim(false);
     pinch = null;
+    cast = null;
     pts.clear();
     src.slide = false;
   }
@@ -361,6 +425,25 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
     if (blocked() && (move || aim || pinch)) dropAll();
     el.orders.classList.toggle('hide', !input.listens('order1') || !orders());
     el.gear.classList.toggle('hide', !input.listens('gear'));
+    el.skills.classList.toggle('hide', !input.listens('skills'));
+    // The ability buttons: each slot's icon, and a shade that opens as its cooldown runs.
+    const kit = input.listens('ability1') ? abilities() : null;
+    el.abil.forEach((a, i) => {
+      a.b.classList.toggle('hide', !kit);
+      if (!kit) return;
+      const d = kit.def(i);
+      if (a.id !== d.id) {
+        a.id = d.id;
+        a.ic.innerHTML = d.icon;
+        a.b.setAttribute('aria-label', d.name);
+      }
+      const cd = Math.round((1 - kit.ready(i)) * 100) / 100;
+      if (cd !== a.cd) {
+        a.cd = cd;
+        a.b.style.setProperty('--cd', cd);
+        a.b.classList.toggle('wait', cd > 0);
+      }
+    });
     if (rollReady) el.roll.classList.toggle('wait', !rollReady());
     const idle = blocked();
     root.classList.toggle('idle', idle);
@@ -370,6 +453,12 @@ export function createTouch({ canvas, zoomBy = () => {}, blocked = () => false, 
   // Once per simulation step, before the game reads its input: the aim the thumbs mean.
   function step(dt) {
     if (!shown) return;
+    if (cast) {
+      // An ability button is held: a drag from it is the aim, and the ring shows it.
+      if (cast.aimed) src.aim(cast.sx, cast.sy, cast.dist);
+      sinceAim = 0;
+      return;
+    }
     if (!aim) {
       // While the bow is down the aim follows the run, so the view leads where the
       // hunter is going and a roll goes that way. Not right after a shot: the arrow

@@ -215,7 +215,7 @@ export class Arrows {
         if (e.dead || e.dying >= 0 || a.hit.has(e)) continue;
         // Top-down hit test: height is cosmetic, only the 2D path matters.
         const hb = e.hurtbox();
-        const t = segCircle(p0, p1, e.pos.x, e.pos.z, hb.r + ARROW_R);
+        const t = segCircle(p0, p1, e.pos.x, e.pos.z, hb.r + ARROW_R + (a.wide || 0)); // wide: a broad ability bolt
         if (t < 0) continue;
         hits.push([t, e]);
       }

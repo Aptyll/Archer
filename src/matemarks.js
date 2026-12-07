@@ -21,9 +21,10 @@ export const MATES = {
   low: 0.35, // share of health under which the ring blinks
 };
 
-// Bottom right corner, where Roll and Slide are: badges stop above it.
+// Bottom right corner, where Roll, Slide and the three ability buttons are: badges
+// stop above it.
 const CORNER_W = 200;
-const CORNER_H = 150;
+const CORNER_H = 210;
 const v = new THREE.Vector3();
 
 export function createMateMarks(layer) {

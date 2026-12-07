@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { store } from './store.js';
 import { input } from './input.js';
+import { abilityHint } from './abilities.js';
 
 // First-run flow. There is no title screen: the game drops straight into the glade.
 //   Warm-up : on a player's very first run, wave 1 waits while five short steps teach
@@ -26,6 +27,7 @@ const HINTS = {
   full: 'Release <kbd>LMB</kbd> on the flash for a perfect, piercing shot',
   roll: '<kbd>Space</kbd> Roll through attacks',
   open: 'It guards its front. Shoot when the ring lights: after its attack, or from behind',
+  abil: '', // the ability keys: written when it is shown, from the kit (src/abilities.js)
 };
 
 // The same lessons in the words of the device in use (src/input.js). Keyboard and mouse
@@ -40,6 +42,7 @@ const WORDS = {
     draw: 'Hold on the right side to draw, drag to aim yourself, lift to shoot',
     hintFull: 'Lift on the flash for a perfect, piercing shot',
     hintRoll: 'Tap <b>Roll</b> to roll through attacks',
+    hintAbil: 'The three round buttons are your <b>abilities</b>. Tap one, or drag from it to aim',
   },
 };
 const words = (id, html) => WORDS[input.device]?.[id] || html;
@@ -277,6 +280,11 @@ export class Flow {
     if (this.active && STEPS[this.step].id === 'roll') this.advance();
   }
 
+  onAbility() {
+    this.did.abil = true;
+    this.dismiss('abil');
+  }
+
   skip() {
     if (this.active) this.finish(true);
   }
@@ -314,7 +322,7 @@ export class Flow {
     this.hintT = 7;
     this.shown.add(id);
     store.set(HINT_KEY, JSON.stringify([...this.shown]));
-    this.chip.innerHTML = words(id === 'draw' ? id : `hint${id[0].toUpperCase()}${id.slice(1)}`, HINTS[id]);
+    this.chip.innerHTML = words(id === 'draw' ? id : `hint${id[0].toUpperCase()}${id.slice(1)}`, id === 'abil' ? abilityHint() : HINTS[id]);
     this.chip.classList.add('show');
   }
 
@@ -346,6 +354,8 @@ export class Flow {
       if (!this.did.shot && state.waveT > 4) this.hint('draw');
       else if (!this.did.roll && state.damageTaken >= 30) this.hint('roll');
       else if (!this.did.full && state.kills >= 4) this.hint('full');
+      // Abilities are never forced on anyone: one chip names the keys, once.
+      else if (!this.did.abil && state.wave >= 1 && state.waveT > 9) this.hint('abil');
       // Three arrows glanced off a guard and none found an opening yet: say how duels work.
       else if (state.tally && (state.tally.guardHit || 0) >= 3 && !state.tally.openHit) this.hint('open');
     }
