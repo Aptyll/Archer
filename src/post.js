@@ -236,6 +236,7 @@ export class Post {
     });
     this.quad = new FullScreenQuad(this.material);
     this.vision = null; // set by the game: src/vision.js
+    this.overlay = null; // set by the game: a scene drawn over the finished picture (health bars, src/fx.js)
     this.clock = createGpuClock(renderer); // null unless ?gpu=1 (src/gpuclock.js)
 
     const half = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -336,6 +337,15 @@ export class Post {
     clock?.mark('composite');
     r.setRenderTarget(null);
     this.quad.render(r);
+    // Health bars go on last, over the ink outlines, the fog of war and the grade, so
+    // nothing in the picture can cover or cross them.
+    if (world && this.overlay && this.overlay.children.length) {
+      clock?.mark('overlay');
+      const auto = r.autoClear;
+      r.autoClear = false;
+      r.render(this.overlay, camera);
+      r.autoClear = auto;
+    }
     clock?.done();
   }
 

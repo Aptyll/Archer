@@ -179,6 +179,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       cd: { atk: 0, taunt: 0, roar: 2, heal: 0, ring: 4, bolt: 1 }, chatT: 0, swing: 0, emoteAnim: 0, revive: null,
       bar: new HpBar(scene, { width: 0.95, height: 0.09, color: '#7fe0d2', seg: 'hunter', max: C.hp }),
     };
+    m.bar.fit(hero.g); // the bar floats over this hero's top, whatever its build (fx.js)
     return m;
   }
 
@@ -838,8 +839,8 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     tagsEl.style.display = quiet ? 'none' : '';
     for (const m of members) {
       m.bar.set(m.down ? 0 : m.hp / m.maxHp);
-      m.bar.update(dt, m.pos, 1.9, camera);
-      v.set(m.pos.x, 2.2, m.pos.z).project(camera);
+      m.bar.update(dt, m.pos, m.bar.floatY, camera);
+      v.set(m.pos.x, m.bar.floatY + 0.3, m.pos.z).project(camera);
       const x = (v.x * 0.5 + 0.5) * innerWidth;
       const y = (-v.y * 0.5 + 0.5) * innerHeight;
       m.tag.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;

@@ -9,7 +9,7 @@ import { GuardianBar } from './guardians.js';
 import { hudGui, Hud, fmtTime } from './hud.js';
 import { Sound } from './audio.js';
 const sfx = new Sound();
-import { Particles, Arrows, ARROW, HpBar, segCircle } from './fx.js';
+import { Particles, Arrows, ARROW, HpBar, barOverlay, setBarView, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
@@ -135,6 +135,8 @@ const camRight = new THREE.Vector3().crossVectors(camFwd, new THREE.Vector3(0, 1
 const camTarget = new THREE.Vector3();
 
 const post = new Post(renderer, S);
+post.overlay = barOverlay; // health bars are drawn over the finished picture
+setBarView(PITCH);
 // Sun, sky fill, soft shadows and the grade live in src/atmosphere.js.
 const atmo = createAtmosphere(scene, post);
 
@@ -225,6 +227,8 @@ function makeHunter(rig, slot = 0) {
     startSlide: (dir, speed) => startSlide(dir, speed, h),
     endSlide: () => endSlide(h),
   };
+  h.bar.fit(rig.root); // the bar floats over this model's top (fx.js)
+  h.barLook = rig.look;
   return h;
 }
 const player = makeHunter(archer, 0);
@@ -1642,7 +1646,12 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
   player.invuln = Math.max(0, player.invuln - dt);
   if (!state.over) archer.root.visible = player.invuln <= 0 || Math.floor(player.invuln * 14) % 2 === 0;
   player.bar.setSub(1 - player.dashCd / TUNE.rollCooldown);
-  player.bar.update(dt, player.pos, 2.35, camera);
+  if (player.barLook !== archer.look) {
+    // A new outfit (wardrobe) can be taller: fit the bar to it again.
+    player.barLook = archer.look;
+    player.bar.fit(archer.root);
+  }
+  player.bar.update(dt, player.pos, player.bar.floatY, camera);
 }
 
 // A flying body bumps a living enemy: 1 damage and a shove, once per body.
@@ -2053,7 +2062,7 @@ function frame() {
       e.bar.update(1, e.pos, e.barHeight(), camera);
     }
     player.bar.setSub(1 - player.dashCd / TUNE.rollCooldown);
-    player.bar.update(1, player.pos, 2.35, camera);
+    player.bar.update(1, player.pos, player.bar.floatY, camera);
     fx.update(dt);
     updateCamera(1);
     hud.update(1 / 60, hudCtx);
