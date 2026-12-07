@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { STYLES, matCache } from './styles.js';
 import { Post } from './post.js';
+import { inkGui } from './ink.js';
 import { createStage, PLAY_R } from './world.js';
 import { WORLDS, WORLD_LEN, DEPTH, worldIndex, worldOf, stageOf, firstLevel, isLastOfWorld, deepen } from './worlds.js';
 import { createElder, CHOP } from './elder.js';
@@ -912,6 +913,7 @@ async function toggleGui() {
   edgeGui(gui);
   hudGui(gui);
   vision.gui(gui);
+  inkGui(gui);
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);

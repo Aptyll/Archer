@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { FOG, HIDDEN_LAYER } from './vision.js';
 import { createGpuClock } from './gpuclock.js';
+import { INK, prepareInk, createInkMaterial, createInkPass, inkRings, inkSampleGlsl } from './ink.js';
 
-// Final composite: screen-space ink outlines (depth + normal edges), color grade,
-// soft bloom, vignette, then tone mapping and sRGB output. Objects on layer 1 (FX, UI in world)
-// are drawn in color but excluded from the outline pass.
+// Final composite: ink outlines, color grade, soft bloom, vignette, then tone mapping
+// and sRGB output. Where the ink goes is worked out in src/ink.js (part ids, depth gaps
+// and creases, in a pass of its own); this file draws the buffers it needs and lays the
+// ink over the color. Objects on layer 1 (FX, UI in world, foliage) are drawn in color
+// but have no ids: of those, only what writes depth gets a line.
 //
 // The world's render (not the wardrobe's) also gets cloud shadows and fog of war
 // here: world position is rebuilt from depth, then looked up in a drifting cloud
@@ -51,9 +54,13 @@ uniform float fogWash;
 uniform float fogWisp;
 uniform vec2 fogDrift;
 uniform vec3 fogTint;
+uniform float inkNew;
+uniform float inkShow;
+uniform sampler2D tInkG;
 uniform vec4 heroAt;
 uniform vec4 hero;
 varying vec2 vUv;
+${inkSampleGlsl}
 
 float D(vec2 uv) { return texture2D(tDepth, uv).x; }
 vec3 N(vec2 uv) { return texture2D(tNormal, uv).xyz * 2.0 - 1.0; }
@@ -61,7 +68,16 @@ vec3 N(vec2 uv) { return texture2D(tNormal, uv).xyz * 2.0 - 1.0; }
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
 
-  if (outline > 0.0) {
+  if (outline > 0.0 && inkNew > 0.5) {
+    // The ink was worked out in its own pass (src/ink.js): lay it over the color.
+    c = mix(c, outlineColor, inkAt(vUv) * outline);
+    if (inkShow > 1.5) c = vec3(1.0 - inkAt(vUv));
+    else if (inkShow > 0.5) {
+      vec4 g = texture2D(tInkG, vUv);
+      c = 0.25 + 0.6 * fract(vec3(g.r * 7.3 + g.g * 31.0, g.g * 17.0 + g.r * 3.1, g.g * 5.7 + g.r * 13.0));
+    }
+  } else if (outline > 0.0) {
+    // The old lines (?ink=0), kept to compare: depth and normal differences.
     vec2 o = texel * thickness;
     float d0 = D(vUv);
     float d1 = D(vUv + vec2(o.x, 0.0));
@@ -198,6 +214,13 @@ export class Post {
     this.colorRT.depthTexture = new THREE.DepthTexture(1, 1);
     this.normalRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     this.normalMat = new THREE.MeshNormalMaterial();
+    // Ink (src/ink.js): part ids and normals with their own depth, then the ink itself.
+    this.inkG = new THREE.WebGLRenderTarget(1, 1);
+    this.inkG.depthTexture = new THREE.DepthTexture(1, 1);
+    this.inkRT = new THREE.WebGLRenderTarget(1, 1, { format: THREE.RedFormat, depthBuffer: false });
+    this.inkMat = createInkMaterial();
+    this.inkPass = createInkPass();
+    this.size = new THREE.Vector2(1, 1);
 
     this.material = new THREE.ShaderMaterial({
       uniforms: {
@@ -245,6 +268,13 @@ export class Post {
         fogWisp: { value: FOG.wisp },
         fogDrift: { value: new THREE.Vector2() },
         fogTint: { value: new THREE.Color('#d2dcff') },
+        // Ink: filled in from src/ink.js.
+        inkNew: { value: 1 },
+        inkShow: { value: 0 },
+        inkSmooth: { value: 1 },
+        tInk: { value: this.inkRT.texture },
+        tInkG: { value: this.inkG.texture },
+        inkTexel: { value: new THREE.Vector2() },
       },
       vertexShader: vert,
       fragmentShader: frag,
@@ -273,8 +303,12 @@ export class Post {
   setSize(w, h, dpr) {
     const W = Math.floor(w * dpr);
     const H = Math.floor(h * dpr);
+    this.size.set(W, H);
     this.colorRT.setSize(W, H);
-    this.normalRT.setSize(W, H);
+    this.inkG.setSize(W, H);
+    this.inkRT.setSize(W, H);
+    this.material.uniforms.inkTexel.value.set(1 / W, 1 / H);
+    this.inkPass.material.uniforms.texel.value.set(1 / W, 1 / H);
     for (let i = 0; i < BLOOM_LEVELS; i++) {
       const w2 = Math.max(2, W >> (i + 1));
       const h2 = Math.max(2, H >> (i + 1));
@@ -298,6 +332,9 @@ export class Post {
     const u = this.material.uniforms;
     const clock = this.clock;
     const fog = world && this.vision && FOG.on;
+    const ink = INK.on && this.cfg.outline > 0;
+    u.inkNew.value = ink ? 1 : 0;
+    if (ink) prepareInk(scene); // before the first render, so new part ids upload with the rest
     u.worldOn.value = world ? 1 : 0;
     u.fogOn.value = fog ? this.vision.fade : 0;
     if (world) {
@@ -335,17 +372,48 @@ export class Post {
       const sceneFog = scene.fog;
       scene.background = null;
       scene.fog = null;
-      scene.overrideMaterial = this.normalMat;
       camera.layers.set(0);
-      r.setRenderTarget(this.normalRT);
-      r.setClearColor(0x000000, 1);
+      if (ink) {
+        scene.overrideMaterial = this.inkMat;
+        r.setRenderTarget(this.inkG);
+        // Empty pixels: id 0, facing the eye. The clear color is multiplied by its
+        // alpha on the way in, so blue 1 at alpha 0.5 lands as 0.5, 0.5.
+        r.setClearColor(0x0000ff, 0.5);
+      } else {
+        if (this.normalRT.width !== this.size.x || this.normalRT.height !== this.size.y) this.normalRT.setSize(this.size.x, this.size.y);
+        scene.overrideMaterial = this.normalMat;
+        r.setRenderTarget(this.normalRT);
+        r.setClearColor(0x000000, 1);
+      }
       r.clear();
       r.render(scene, camera);
+      r.setClearColor(0x000000, 1);
       scene.overrideMaterial = null;
       scene.background = bg;
       scene.fog = sceneFog;
       camera.layers.enableAll();
       camera.layers.disable(HIDDEN_LAYER);
+      if (ink) {
+        clock?.mark('ink');
+        const e = this.inkPass.material.uniforms;
+        const rings = inkRings(this.size.y);
+        e.tG.value = this.inkG.texture;
+        e.tGDepth.value = this.inkG.depthTexture;
+        e.tDepth.value = this.colorRT.depthTexture;
+        e.invProj.value.copy(camera.projectionMatrixInverse);
+        e.inner.value = rings.inner;
+        e.outer.value = rings.outer;
+        e.gap.value = INK.gap;
+        e.fold.value = INK.fold;
+        e.loose.value = INK.loose;
+        e.mixed.value = INK.mixed;
+        e.cosCrease.value = Math.cos((INK.crease * Math.PI) / 180);
+        e.creaseOther.value = Math.min(1, Math.max(0, INK.inner * 2 - 1));
+        u.inkSmooth.value = INK.smooth ? 1 : 0;
+        u.inkShow.value = INK.show;
+        r.setRenderTarget(this.inkRT);
+        this.inkPass.quad.render(r);
+      }
     }
 
     scene.matrixWorldAutoUpdate = autoMatrix;
