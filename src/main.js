@@ -141,7 +141,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
-camZoom = createCamZoom({ isBlocked: () => state.paused || state.over });
+camZoom = createCamZoom({ isBlocked: () => state.paused || state.over || opening.active });
 resize();
 
 // ---------------------------------------------------------------------------
