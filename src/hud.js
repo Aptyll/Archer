@@ -219,9 +219,21 @@ export class Hud {
     }
 
     // Health and roll recovery are on the bar over the hunter (fx.js). Here only the
-    // red edge glow when health is low.
+    // crimson edge glow: a flash on every hit, and a heartbeat (lub-dub) when health is
+    // low, faster as it drops. Crimson, never the danger orange-red: it is a warning
+    // about you, not a thing that hurts you.
     const hp = player.hp / tune.maxHp;
-    el.lowhp.style.opacity = hp <= 0.3 && !state.over ? 0.5 + Math.sin(state.time * 5) * 0.2 : 0;
+    let glow = 0;
+    if (!state.over) {
+      if (hp <= 0.3 && hp > 0) {
+        const bpm = 70 + (0.3 - hp) * 200;
+        const ph = (state.time * bpm / 60) % 1;
+        const beat = Math.exp(-((ph - 0.08) ** 2) / 0.003) + 0.6 * Math.exp(-((ph - 0.3) ** 2) / 0.003);
+        glow = 0.35 + 0.4 * beat;
+      }
+      glow = Math.max(glow, Math.min(1, (player.hurtT || 0) * 1.1));
+    }
+    el.lowhp.style.opacity = glow;
 
     // The draw ring at the cursor: a plain ring and a center dot. A cyan arc fills as
     // the bow is drawn, on the bow's own curve (g.drawFill), and the ring flashes

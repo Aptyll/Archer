@@ -23,7 +23,8 @@
     "samelook": "vite build && node tools/samelook.mjs",
     "rules": "vite build && node tools/rules.mjs",
     "ink": "vite build && node tools/ink.mjs",
-    "outlines": "vite build && node tools/outlines.mjs"
+    "outlines": "vite build && node tools/outlines.mjs",
+    "perks": "vite build && node tools/perks.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",

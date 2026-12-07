@@ -33,11 +33,11 @@ const HINTS = {
 const WORDS = {
   touch: {
     move: 'Drag on the <b>left</b> side to move through the glade',
-    shoot: 'Hold on the <b>right</b> side and drag toward the straw target. Lift to shoot',
+    shoot: 'Hold on the <b>right</b> side to draw: the bow aims at the nearest target. Drag to aim yourself. Lift to shoot',
     full: 'Hold to full draw, then lift on the flash for a <b>perfect</b> shot: double damage and pierce',
     roll: 'Tap <b>Roll</b>. You cannot be hurt mid-roll',
     open: 'Tough creatures <b>guard their front</b>. Get behind this one and shoot when the ring lights',
-    draw: 'Hold on the right side to draw, drag to aim, lift to shoot',
+    draw: 'Hold on the right side to draw, drag to aim yourself, lift to shoot',
     hintFull: 'Lift on the flash for a perfect, piercing shot',
     hintRoll: 'Tap <b>Roll</b> to roll through attacks',
   },

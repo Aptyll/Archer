@@ -26,6 +26,7 @@ npm run samelook # the render path in use against the experimental one (?fast=1)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
 npm run ink      # the ink outline pass finds the parts of a model and puts a sane amount of ink on the picture
 npm run outlines # stills for eyes: staged views with the old lines and the new, as side-by-side close-ups (run by hand)
+npm run perks    # pick 1 of 3 perks after each wave: the pick opens, pauses, and every perk does what it says
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -82,8 +83,11 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 `tools/launch.mjs` in the same change. Run it before every merge.
 
 `npm run touch` plays the touch controls on an emulated phone with real multi-touch
-events: the move stick, hold and drag to draw and fire, the cancel, Roll, Slide, pinch
-zoom, and that a desktop visit gets no touch controls or phone settings. Run it before merging a change in its area. It cannot judge feel or frame rate on a real phone.
+events: the move stick, hold and drag to draw and fire, an arrow let go on the run flying
+where the thumb aimed, the cancel, the aim help (a hold with no drag aims at the nearest
+creature in sight, a dragged aim is pulled part of the way, nothing for hidden creatures),
+Roll, Slide, pinch zoom, the teammate badges that replace the frames on touch, and that a
+desktop visit gets no touch controls or phone settings and keeps its frames. Run it before merging a change in its area. It cannot judge feel or frame rate on a real phone.
 `QUERY=quality=mobile node tools/perf.mjs` reports render cost under the phone preset.
 
 `npm run gamepad` puts a fake standard gamepad behind `navigator.getGamepads` and drives
@@ -229,7 +233,8 @@ one part however few triangles it has. A custom vertex shader is not seen by thi
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
 | `src/camzoom.js` | Mouse wheel zoom (and pinch zoom through `zoomBy`): scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
 | `src/input.js` | The one device layer: sources with player slots, a merged read per frame (move and aim as ground vectors, held draw and slide), edge presses (`roll`, `slide`, `pause`, `confirm`, `cancelDraw`, `order1` to `order3`, `tierPrev`, `tierNext`), `input.cursor` for the draw ring, a feedback bus for rumble. Keyboard and mouse stay in main.js and are folded in by `readInput` |
-| `src/touch.js`, `src/touch.css` | Touch controls (twin stick): left side moves, hold and drag on the right draws and aims, lift fires, thumb back to the start cancels; Roll, Slide, orders, pause and full screen buttons; two fingers on one side pinch to zoom; the phone layout of menus, cards, the party frames and the wardrobe. Values in `TOUCH` (panel: Touch controls). `MOBILE` is true on phones and tablets |
+| `src/touch.js`, `src/touch.css` | Touch controls (twin stick): left side moves, hold on the right draws, lift fires, thumb back to the start cancels; a hold with no drag aims at the nearest creature in sight and a dragged aim gets a light pull toward a creature near its line (Noah, 7 December: shooting was a little hard on a phone); Roll, Slide, orders, pause and full screen buttons; two fingers on one side pinch to zoom; the phone layout of menus, cards and the wardrobe. The aim is written in `touch.step` (once per simulation step), never in a frame tick: an arrow leaves on the step after the thumb lifts. Values in `TOUCH` (panel: Touch controls). `MOBILE` is true on phones and tablets |
+| `src/matemarks.js` | Teammates on touch (Noah, 7 December: the frames were in the way): no frames and no chat log; name and health ride over each teammate, and one out of view or down gets a round badge (role mark, health as a ring, an arrow on the screen edge, the seconds left when down). Desktop keeps the frames. Values in `MATES` |
 | `src/quality.js` | Render quality presets: `high` (desktop, unchanged) and `mobile` (lower resolution with a pixel budget, resolution that follows the frame rate, 2048 shadow map with 6 taps, no bloom, low foliage on a first visit) |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
 | `src/gamepad.js` | Controllers (Gamepad API, standard mapping): one source of `src/input.js` per physical pad. Left stick moves, right stick aims, RT or RB draws, LB or A rolls, LT or B slides, Start pauses, d-pad up and down zoom, R3 and d-pad left and right give party orders. Light aim assist for the stick only (`assistPull`), rumble, and in menus a button sends the key that screen already listens for (`MENU`). Values in `PAD` (panel: Controller) |
@@ -242,6 +247,7 @@ one part however few triangles it has. A custom vertex shader is not seen by thi
 | `src/guardians.js` | Named guardians and the guardian bar |
 | `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. It treats hunters (humans) and bots alike as actors: a second hunter takes one bot's place, and its rules run for two hunters even with no bots. Bots are off under `?test=1` unless `?party=1`; `?party=0` turns them off |
 | `src/gear.js`, `src/gearui.js` | Gear: six slots, item level, rarity, effects, guardian chests, final chest, gear screen (I), saved as `archer-gear`. Off under `?test=1` unless `?gear=1` |
+| `src/perks.js` | Perks: pick 1 of 3 after every cleared wave, for this run only, shared by every hunter (Split Arrows, Sunfire Tips, Seedburst, Keen Edge, Quickdraw, Ricochet, Heartpiercer, Heartwood, Sap Drinker, Fleet Foot, Moss Ward). Hooks sit next to the gear hooks in main.js; stats fold into `applyGear`. The pick waits for any chest and pauses the run. Off under `?test=1` unless `?perks=1`. No orange-red: fire is white-gold |
 | `src/audio.js` | Synthesized sound effects and the mix (WebAudio, no sample files). Buses: `master` (the Volume setting, M mutes), `sfxBus` and `musicBus` (Effects and Music, `sfx.setBus`, kept in `archer-mix`), a limiter, one shared echo. Loud moments duck the music (`sfx.duck`), a pause muffles it. A cue takes a `pos` to be panned and softened by distance. Cues: the bow by draw level (`release`), hits by kind (`hit`: clean, full draw, perfect, weak point, guard chip, opening, deflect), `pop`, `slam`, creature tells (`tell`), `down`, `revive`, `chest`, `loot`, menu sounds (`ui`). Values in `SOUND` (panel: Sound, with a button per cue). An envelope's gain must start at 0 (`g.gain.value = 0`) or its first sample leaks at full level |
 | `src/music.js` | The soundtrack: notes in code, played by a small synthesized band (plucked string, pad, whistle, horn, bass, bell, drums) on a look-ahead clock. The game sets a mood (`calm`, `combat`, `guardian`, `win`, `lose`) and an intensity; calm and combat share a chord loop so a fight is layers coming in, a guardian and the end of a run move to their own loop on the next bar, and `sting` marks the joins. Three styles while Noah chooses: `hearth` (folk, the default), `still` (ambient), `drums` (driving); `MUSIC.style` in the panel or `?music=` |
 | `src/soundscape.js` | Reads the game and drives the sound: the music's mood, intensity and stingers, creature tells (it watches each creature for a wind-up beginning, `tellOf`, so creature code has no sound calls), where a sound is on screen (`sfx.locate`), birds between fights, button clicks, the Music and Effects rows in Settings. Called once per frame (`frame`) and once per step (`step`) |

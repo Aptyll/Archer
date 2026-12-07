@@ -70,6 +70,7 @@ const MENU = {
   paused: { [B.A]: 'Escape', [B.B]: 'Escape', [B.START]: 'Escape', [B.VIEW]: 'r', [B.Y]: 'c', [B.X]: 'i', [B.LB]: 'q', [B.RB]: 'e' },
   over: { [B.A]: 'r', [B.VIEW]: 'r', [B.Y]: 'c', [B.X]: 'i', [B.LB]: 'q', [B.RB]: 'e' },
   gear: { [B.B]: 'Escape', [B.START]: 'Escape', [B.X]: 'i' },
+  perks: {}, // the perk pick: d-pad and A only, it cannot be closed without a choice
   play: { [B.START]: 'Escape', [B.Y]: 'confirm', [B.X]: 'i', [B.R3]: 'order1', [B.LEFT]: 'order2', [B.RIGHT]: 'order3', [B.VIEW]: 'join' },
 };
 // Presses the input layer has a name for, and the key that does the same.
@@ -85,7 +86,8 @@ const PRESS = {
 const SCREENS = {
   paused: { sel: '#pause' },
   over: { sel: '#gameover', first: '#restart' },
-  gear: { sel: '.gear-ui', first: '.chest-pick:not(.taken), .bag-item' },
+  gear: { sel: '.gear-ui:not(.perk-ui)', first: '.chest-pick:not(.taken), .bag-item' },
+  perks: { sel: '.perk-ui', first: '.perk-pick' },
 };
 const NAV_KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 
