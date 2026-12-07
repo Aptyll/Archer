@@ -29,7 +29,7 @@ export const OPENING = {
   zoom: 2.8,
   ahead: 5.6, // metres the look-at point sits past the ranger, into the screen
   side: 1.5, // metres to screen right, which puts the ranger on the left third
-  facing: 15, // ranger facing on the title, degrees (45 looks straight at the camera)
+  facing: 72, // ranger facing on the title, degrees (45 looks straight at the camera). Turned to screen right: into the picture and toward the morning sun, bow and quiver in view
   // The low camera looks through the near trees. This widens the canopy cutaway around
   // the ranger on the title (1 is the play value); it closes again during the settle.
   clear: 9,
