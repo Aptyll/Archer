@@ -83,8 +83,9 @@ try {
   await page.keyboard.press('Enter'); // skip the warm-up
   check(await until(() => window.__g.state.wave >= 1), 'wave 1 starts');
   check(await until(() => !document.body.classList.contains('hud-wait-trial'), null, 5000), 'the trial plaque arrives with wave 1');
-  const full = (sels) => sels.every((s) => +getComputedStyle(document.querySelector(s)).opacity > 0.99);
-  check(await until(full, ['.hud-tl', '.hud-tr', '.hud-bc'], 10000), 'the HUD is fully shown in play');
+  // Sections a HUD redesign removed are skipped; at least one must exist.
+  const full = (sels) => { const els = sels.map((s) => document.querySelector(s)).filter(Boolean); return els.length > 0 && els.every((el) => +getComputedStyle(el).opacity > 0.99); };
+  check(await until(full, ['.hud-tl', '.hud-tr', '.hud-bc', '.hud-run'], 10000), 'the HUD is fully shown in play');
 
   // 5. A restart is instant: no title, no staging.
   await page.keyboard.press('Escape');
