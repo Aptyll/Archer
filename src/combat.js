@@ -189,12 +189,15 @@ export function spawnSpot(archer, playR, colliders, { near = COMBAT.spawnNear, f
 }
 
 // The order a wave arrives in: the duel first, then its adds. The tough creatures come
-// one at a time, `gap` seconds apart. The slimes follow as packs, each pack from one
+// one at a time, `gap` seconds apart, in the order of `order` (the wave table's types). The slimes follow as packs, each pack from one
 // side: the first packDelay seconds after the last tough creature, later ones after a
 // breath. Returns groups in arrival order: { types, wait (seconds after the group
 // before it), pack (true for slimes placed side by side) }.
-export function arrivalPlan(queue, isSlime, gap) {
-  const tough = queue.filter((t) => !isSlime(t));
+export function arrivalPlan(queue, isSlime, gap, order = []) {
+  // Tough creatures arrive in the order the wave table lists them, so a guardian
+  // listed first is the first thing its wave shows.
+  const rank = (t) => (order.indexOf(t) + 1 || order.length + 1);
+  const tough = queue.filter((t) => !isSlime(t)).sort((a, b) => rank(a) - rank(b));
   const slimes = queue.filter(isSlime);
   const groups = tough.map((t, i) => ({ types: [t], wait: i ? gap : 0, pack: false }));
   const packs = Math.ceil(slimes.length / Math.max(1, Math.round(COMBAT.packMax)));

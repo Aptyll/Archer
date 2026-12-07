@@ -1790,7 +1790,7 @@ function updateWaves(dt) {
       state.wave++;
       state.phase = 'fight';
       trial.queue = spawnList(state.wave, trial.mods);
-      trial.groups = arrivalPlan(trial.queue, (t) => SLIMES.has(t), spawnGap(state.wave));
+      trial.groups = arrivalPlan(trial.queue, (t) => SLIMES.has(t), spawnGap(state.wave), Object.keys(WAVES[state.wave - 1].pack));
       state.toSpawn = trial.queue.length;
       state.waveTotal = state.toSpawn;
       state.waveHit = false;
