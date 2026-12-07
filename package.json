@@ -24,7 +24,8 @@
     "samelook": "vite build && node tools/samelook.mjs",
     "rules": "vite build && node tools/rules.mjs",
     "perks": "vite build && node tools/perks.mjs",
-    "firstlook": "vite build && node tools/firstlook.mjs firstlook"
+    "firstlook": "vite build && node tools/firstlook.mjs firstlook",
+    "mood": "vite build && node tools/mood.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",

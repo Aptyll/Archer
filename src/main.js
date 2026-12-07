@@ -16,6 +16,7 @@ import { Particles, Arrows, ARROW, HpBar, barOverlay, setBarView, segCircle } fr
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
+import { createMood } from './mood.js';
 import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, arrivalPlan, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
@@ -188,6 +189,7 @@ const fx = new Particles(scene, S);
 let shakeClock = 0; // own clock for the shake noise: advances wherever the camera does
 // Mud slows, short moss speeds up (src/ground.js).
 const ground = createGround(scene, S);
+const GROUND_NONE = { kind: 'grass', speed: 1, slide: 1 };
 const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
 
@@ -848,6 +850,7 @@ async function toggleGui() {
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
+  mood.gui(gui);
   camZoom.gui(gui);
   coop.gui(gui);
   touch.gui(gui);
@@ -1578,7 +1581,10 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
   }
 
   // What is underfoot, eased so crossing an edge does not snap the speed.
-  const under = ground.at(player.pos.x, player.pos.z);
+  // Mud and moss are placed on the glade; another world (world.def, endless runs) has none.
+  const inGlade = !world.def || world.def.id === 'glade';
+  ground.group.visible = inGlade;
+  const under = inGlade ? ground.at(player.pos.x, player.pos.z) : GROUND_NONE;
   player.groundMul = (player.groundMul ?? 1) + (under.speed - (player.groundMul ?? 1)) * expK(GROUND.blendK, dt);
   const slideDrag = under.slide;
 
@@ -2123,6 +2129,7 @@ function applySight() {
 // ---------------------------------------------------------------------------
 function feedFoliage(dt, t = state.time) {
   const fol = world.foliage;
+  mood.update(dt); // the hour, the hush, the calm: before the wind and light it moves
   updateWind(dt, t);
   atmo.update(dt);
   fol.beginFrame();
@@ -2186,6 +2193,8 @@ if (opening.canReplay) {
   b.addEventListener('click', toTitle);
   document.querySelector('#gameover .card')?.append(b);
 }
+// The forest answers the trial: a day passes over the waves, a hush for guardians, a calm after a wave (src/mood.js).
+const mood = createMood({ atmo, state, enemies, hunters, waves: WAVES, isTitle: () => opening.active, still: !!SHOT, worldKey: () => world.def });
 // Music moods, creature tells and where sounds sit on screen (src/soundscape.js).
 const soundscape = createSoundscape({
   sfx, music, state, enemies, hunters, camera,
@@ -2412,6 +2421,7 @@ if (params.has('test')) {
   Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
   window.__g.HERO = HERO; // the hunter's light, for stills
   window.__g.OPENING = OPENING; // tools/opening.mjs
+  window.__g.mood = mood; // the hour, the hush and the calm, for tools/mood.mjs
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
