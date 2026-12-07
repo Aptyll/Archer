@@ -3,8 +3,9 @@ import { store } from './store.js';
 import { input } from './input.js';
 
 // First-run flow. There is no title screen: the game drops straight into the glade.
-//   Warm-up : on a player's very first run, wave 1 waits while four short steps teach
-//             move, shoot, full draw and roll against a straw target. Enter skips it.
+//   Warm-up : on a player's very first run, wave 1 waits while five short steps teach
+//             move, shoot, full draw, roll and the opening (a guarded straw target
+//             that only takes a real hit from behind). Enter skips it.
 //   Hints   : a safety net for anyone who skipped. One small key-glyph chip under the
 //             archer, shown once, only when the player has not done the action yet.
 // Force the warm-up with ?warmup=1, turn it off with ?warmup=0.
@@ -17,6 +18,7 @@ const STEPS = [
   { id: 'shoot', html: 'Hold <kbd>LMB</kbd> to draw, release to hit the straw target' },
   { id: 'full', html: 'Hold to full draw, then release on the flash for a <b>perfect</b> shot: double damage and pierce' },
   { id: 'roll', html: '<kbd>Space</kbd> Roll. You cannot be hurt mid-roll' },
+  { id: 'open', html: 'Tough creatures <b>guard their front</b>. Get behind this one and shoot when the ring lights' },
 ];
 
 const HINTS = {
@@ -34,6 +36,7 @@ const WORDS = {
     shoot: 'Hold on the <b>right</b> side and drag toward the straw target. Lift to shoot',
     full: 'Hold to full draw, then lift on the flash for a <b>perfect</b> shot: double damage and pierce',
     roll: 'Tap <b>Roll</b>. You cannot be hurt mid-roll',
+    open: 'Tough creatures <b>guard their front</b>. Get behind this one and shoot when the ring lights',
     draw: 'Hold on the right side to draw, drag to aim, lift to shoot',
     hintFull: 'Lift on the flash for a perfect, piercing shot',
     hintRoll: 'Tap <b>Roll</b> to roll through attacks',
@@ -41,9 +44,16 @@ const WORDS = {
 };
 const words = (id, html) => WORDS[input.device]?.[id] || html;
 
+// Radians per second the guarded target turns to face the archer. A walk around it at
+// six metres is about 1.2, so anyone who keeps moving gets behind it.
+const GUARD_TURN = 0.5;
+
 // A straw practice target that plugs into the enemy list: arrows hit it, it shows an
 // HP bar, and it can never hurt the player.
-export function makeTarget(S) {
+// With `guard` it carries a shield board, turns slowly to keep its front to the archer,
+// and follows the guard rule: an arrow into the front only chips it, an arrow from
+// behind or the flank is a real hit (the game lights the open ring under it then).
+export function makeTarget(S, { guard = false } = {}) {
   const P = S.palette;
   const own = (c) => {
     const m = S.material(c);
@@ -77,6 +87,14 @@ export function makeTarget(S) {
   disc(0.3, 0.04, straw, 0.115);
   disc(0.13, 0.04, eye, 0.13);
   body.add(post, foot, face);
+  if (guard) {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 0.12), wood);
+    board.position.set(0, 1.05, 0.42);
+    const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 16), ring);
+    boss.rotation.x = Math.PI / 2;
+    boss.position.set(0, 1.05, 0.5);
+    body.add(board, boss);
+  }
   group.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -94,13 +112,27 @@ export function makeTarget(S) {
   e.barHeight = () => 2.15;
   e.canHurt = () => false;
   e.hurtbox = () => ({ r: 0.5, y0: 0.35, y1: 1.8 });
+  if (guard) {
+    e.yaw = null;
+    // The beetle's rule: open from behind or the flank, guarded from the front.
+    e.opens = (side) => side >= -0.3;
+  }
   e.update = (dt, ctx) => {
     e.spawn = Math.min(1, e.spawn + dt * 2.4);
     const k = 1 - Math.pow(1 - e.spawn, 3);
     group.scale.setScalar(1);
     body.scale.set(k, k, k);
-    // Face the archer so the rings always read, and rock back when struck.
-    group.rotation.y = Math.atan2(ctx.player.pos.x - e.pos.x, ctx.player.pos.z - e.pos.z);
+    const toArcher = Math.atan2(ctx.player.pos.x - e.pos.x, ctx.player.pos.z - e.pos.z);
+    if (guard) {
+      // Turn toward the archer slower than a walk around it, so getting behind is easy.
+      if (e.yaw === null) e.yaw = toArcher;
+      const d = Math.atan2(Math.sin(toArcher - e.yaw), Math.cos(toArcher - e.yaw));
+      e.yaw += Math.sign(d) * Math.min(Math.abs(d), GUARD_TURN * dt);
+      group.rotation.y = e.yaw;
+    } else {
+      // Face the archer so the rings always read, and rock back when struck.
+      group.rotation.y = toArcher;
+    }
     if (e.flash > 0.95) e.wobble = 1;
     e.wobble = Math.max(0, e.wobble - dt * 2.2);
     face.rotation.x = -Math.sin(e.wobble * Math.PI * 3) * e.wobble * 0.35;
@@ -173,31 +205,43 @@ export class Flow {
     void this.el.offsetWidth;
     this.el.classList.add('tick');
     if (this.step >= STEPS.length) return this.finish(false);
-    if (STEPS[this.step].id === 'shoot') this.placeTarget();
+    if (STEPS[this.step].id === 'shoot') this.placeTarget(false);
+    if (STEPS[this.step].id === 'open') this.placeTarget(true);
     this.show();
   }
 
-  placeTarget() {
+  placeTarget(guard) {
     const { player, colliders } = this.g;
-    // Put the target a comfortable shot away, on open ground near the middle.
+    // Put the target a comfortable shot away on open ground: six and a half metres from
+    // the hunter, toward the middle of the glade when there is a choice, and where the
+    // eye is free: not under the warm-up panel (bottom of the screen on a desktop, top
+    // on a phone), not at the very edge of the view, and rather not low on the screen,
+    // where a phone has its sticks.
+    const box = this.el.getBoundingClientRect();
+    const pad = innerHeight * 0.12;
     let best = null;
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2 + 0.4;
-      const x = player.pos.x * 0.3 + Math.cos(a) * 6.5;
-      const z = player.pos.z * 0.3 + Math.sin(a) * 6.5;
-      if (Math.hypot(x, z) > 11) continue;
+      const x = player.pos.x + Math.cos(a) * 6.5;
+      const z = player.pos.z + Math.sin(a) * 6.5;
+      if (Math.hypot(x, z) > 18) continue;
       if (colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 1.4)) continue;
-      const d = Math.hypot(x - player.pos.x, z - player.pos.z);
-      const score = Math.abs(d - 6.5);
+      this.v.set(x, 1, z).project(this.g.camera);
+      const sx = (this.v.x * 0.5 + 0.5) * innerWidth;
+      const sy = (0.5 - this.v.y * 0.5) * innerHeight;
+      const under = sx > box.left - pad && sx < box.right + pad && sy > box.top - pad && sy < box.bottom + pad;
+      const hidden = under || Math.abs(this.v.x) > 0.8 || Math.abs(this.v.y) > 0.8;
+      const score = Math.hypot(x, z) * 0.1 + (hidden ? 100 : 0) + (this.v.y < -0.3 ? 5 : 0);
       if (!best || score < best.score) best = { x, z, score };
     }
-    best = best || { x: 0, z: 0 };
-    this.target = this.g.makeTarget();
+    best = best || { x: player.pos.x, z: player.pos.z - 5 };
+    this.target = this.g.makeTarget(guard);
     this.g.spawn(this.target, best.x, best.z);
   }
 
-  // Called for every arrow hit, before the game checks for a kill.
-  onHit(e, arrow) {
+  // Called for every arrow hit, before the game checks for a kill. `guarded` is true
+  // when the arrow met a guard and only chipped.
+  onHit(e, arrow, guarded = false) {
     if (arrow.power >= 1) this.did.full = true;
     if (!e.practice) return;
     const id = this.active ? STEPS[this.step].id : '';
@@ -211,6 +255,10 @@ export class Flow {
         this.advance();
       }
     } else if (id === 'full' && full) {
+      e.hp = 0;
+      this.advance();
+    } else if (id === 'open' && !guarded) {
+      // Any arrow that finds the opening ends the lesson, whatever its draw.
       e.hp = 0;
       this.advance();
     } else {
@@ -240,6 +288,11 @@ export class Flow {
     if (this.target && !this.target.dead && !(this.target.dying >= 0)) this.g.remove(this.target);
     this.target = null;
     if (!skipped) this.did = { shot: true, full: true, roll: true };
+    if (!skipped) {
+      // The opening was taught on the target, so its safety-net hint is not needed.
+      this.shown.add('open');
+      store.set(HINT_KEY, JSON.stringify([...this.shown]));
+    }
     this.g.onDone(skipped);
   }
 

@@ -19,6 +19,7 @@ npm run touch    # touch controls on an emulated phone: sticks, draw and release
 npm run gamepad  # a simulated controller plays through every controller rule
 npm run layout   # checks the hand-placed cover against its rules, scores it, draws it top-down
 npm run coop     # two hunters on one device: join, own input, down and pick-up, shared camera, whole run
+npm run warmup   # the first-run warm-up can be finished: five steps, the guarded target, Enter skips
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -82,6 +83,15 @@ hunters can play the whole trial, and leaving puts the solo game back. Player 2 
 through a virtual input source, and then through two fake gamepads behind the real
 Gamepad API (one controller with keyboard and mouse, and two controllers), so it needs
 no controller. It runs on every pull request and gates the deploy.
+
+`npm run warmup` forces the first-run warm-up (`?test=1&warmup=1`) and plays its five
+steps through the real keyboard and mouse: move, hit the straw target, a full draw, roll,
+then the guarded target, which only chips from the front and ends the lesson from behind.
+It also checks that both targets stand in clear view, on a desktop and on a phone-sized
+screen, where the panel sits at the top.
+Every other check skips the warm-up, so this is the only one that notices when a step can
+no longer be finished. It runs on every pull request. If you change the guard rule, the
+open ring, the roll or the draw on purpose, run it.
 
 ## Landing work
 
@@ -162,7 +172,7 @@ no controller. It runs on every pull request and gates the deploy.
 | `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. It treats hunters (humans) and bots alike as actors: a second hunter takes one bot's place, and its rules run for two hunters even with no bots. Bots are off under `?test=1` unless `?party=1`; `?party=0` turns them off |
 | `src/gear.js`, `src/gearui.js` | Gear: six slots, item level, rarity, effects, guardian chests, final chest, gear screen (I), saved as `archer-gear`. Off under `?test=1` unless `?gear=1` |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
-| `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
+| `src/flow.js`, `src/store.js` | First-run warm-up (five steps: move, shoot, full draw, roll, then a straw target that guards its front and opens from behind) and one-time hints, safe localStorage wrapper. A creature with an `opens(side)` function is guarded by its own rule (`isOpen` in main.js asks it first) |
 | `src/opening.js`, `src/opening.css` | Title shot, fade from black, camera settle into the play view, HUD arriving in stages. Presentation only; skipped under `?test` and the other tool hooks |
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
@@ -173,6 +183,7 @@ no controller. It runs on every pull request and gates the deploy.
 | `tools/touch.mjs` | Touch check: real multi-touch on an emulated phone; `--shot file.png` saves a picture |
 | `tools/gamepad.mjs` | Controller check: a simulated pad through the real Gamepad API path |
 | `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, and the whole trial with two hunters |
+| `tools/warmup.mjs` | Warm-up check: the five first-run steps through real input, and Enter as skip |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |

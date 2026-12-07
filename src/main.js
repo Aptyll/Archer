@@ -804,7 +804,7 @@ const banner = (html, t) => hud.banner(html, t);
 const flow = new Flow(
   {
     S, params, state, player, camera, colliders: world.colliders, banner,
-    makeTarget: () => makeTarget(S),
+    makeTarget: (guard) => makeTarget(S, { guard }),
     spawn: (e, x, z) => spawnEnemy(e, x, z),
     remove: (e) => {
       fx.burst(tmp.set(e.pos.x, 1, e.pos.z), P.stumpTop, 14, { speed: 3, up: 3, size: 0.12, life: 0.6 });
@@ -812,7 +812,7 @@ const flow = new Flow(
     },
     onDone: (skipped) => {
       // The warm-up never counts toward the run.
-      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, phase: 'intermission', phaseT: skipped ? 1.2 : START_REST + 0.4 });
+      Object.assign(state, { shots: 0, hits: 0, kills: 0, score: 0, tally: {}, phase: 'intermission', phaseT: skipped ? 1.2 : START_REST + 0.4 });
       if (!skipped) banner('The trial begins<small>Survive, and earn your way home</small>', 2.2);
     },
   },
@@ -952,6 +952,7 @@ function hitSide(e, arrow) {
 // Anything stunned is open, so a wall slam makes an opening too.
 const GUARDED = new Set(['boar', 'beetle', 'golem', 'spitter']);
 function isOpen(e, side) {
+  if (e.opens) return e.opens(side); // the warm-up's guarded straw target (src/flow.js)
   if (e.stun > 0) return true;
   if (e.typeId === 'boar') return e.state === 'skid' || !!e.weakNow?.();
   if (e.typeId === 'golem') return e.recover > 0 || side > 0.45;
@@ -963,7 +964,7 @@ function isOpen(e, side) {
 function updateOpenCue(dt) {
   const list = [];
   for (const e of enemies) {
-    if (!GUARDED.has(e.typeId) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
+    if (!(GUARDED.has(e.typeId) || e.opens) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
     const dx = e.pos.x - player.pos.x;
     const dz = e.pos.z - player.pos.z;
     const d = Math.hypot(dx, dz) || 1;
@@ -975,7 +976,7 @@ function updateOpenCue(dt) {
 
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
-  const tough = GUARDED.has(e.typeId);
+  const tough = GUARDED.has(e.typeId) || !!e.opens;
   const guarded = tough && !isOpen(e, side) && !gearB.fx.has('ironbark');
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
   // Spitter hood: a perfect shot into it breaks it, and the spitter stays open after.
@@ -1042,7 +1043,7 @@ function hitEnemy(e, arrow) {
   hud.floater(at, tag === 'weak' ? `${shown}!` : shown, tag);
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
-  flow.onHit(e, arrow);
+  flow.onHit(e, arrow, guarded);
   if (e.hp <= 0) killEnemy(e, arrow);
   return 'hit';
 }
