@@ -996,6 +996,34 @@ function suite() {
     note('Movement momentum checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
   }
 
+  // ---- Spawns: creatures appear out of sight, near the archer -----------------
+  // The glade is larger than one screen, so a wave must not start 40 m away. Runs
+  // last because it lets the wave director start real waves.
+  {
+    const sight = g.vision && g.vision.FOG ? g.vision.FOG.radius : 10;
+    const dists = [];
+    let outside = 0;
+    const lim = Math.max(...world.colliders.map((c) => Math.hypot(c.x, c.z))) + 6; // well inside any glade this layout fits
+    for (const [px, pz] of [[0, 0], [lim * 0.5, lim * 0.5]]) {
+      reset(px, pz);
+      state.phaseT = 0;
+      const seen = new Set();
+      for (let i = 0; i < Math.round(6 / DT); i++) {
+        tick();
+        for (const e of enemies) {
+          if (seen.has(e)) continue;
+          seen.add(e);
+          dists.push(Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z));
+          if (Math.hypot(e.pos.x, e.pos.z) > lim + 12) outside++;
+        }
+        for (const e of enemies) if (seen.has(e)) e.stun = 30; // hold them where they appeared
+      }
+    }
+    const lo = Math.min(...dists);
+    const hi = Math.max(...dists);
+    check('Creatures appear out of sight, near the archer', dists.length >= 4 && lo > sight && hi < 19 && outside === 0, dists.length ? `${dists.length} creatures appeared ${round(lo, 1)} to ${round(hi, 1)} m from the archer (sight is ${sight} m), with the archer in the center and near the rim` : 'no creature appeared within 6 s of a wave starting');
+  }
+
   reset();
   return { results };
 }
