@@ -13,6 +13,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, coverSense }) {
   const g = window.__g;
   const cover = g.world.colliders;
+  const playR = g.playR || 24.1; // how far the archer can walk from the center
   // A draft wave table for this run only: WAVES='[{"boar":1,"small":3}, ...]' replaces the first packs.
   if (waves && g.WAVES) waves.forEach((pack, i) => (g.WAVES[i].pack = pack));
   // LEAD=0 compares against creatures that aim at the archer instead of ahead.
@@ -128,14 +129,22 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
       fx += tx * 0.5 * threat;
       fz += tz * 0.5 * threat;
     }
-    const rim = Math.pow(Math.max(0, r - 7) / 5, 2);
+    // The pull back from the rim starts 8.6 m inside the walkable edge, whatever the glade's
+    // size. A bot walking at a hidden target is not pulled back: that pull once pinned the
+    // bots 9 m from the center while the last spitter sat behind cover near the rim.
+    const rim = hidden ? 0 : Math.pow(Math.max(0, r - (playR - 8.6)) / 5, 2);
     fx -= (player.pos.x / (r + 0.01)) * rim * (threat + 0.2) * 3;
     fz -= (player.pos.z / (r + 0.01)) * rim * (threat + 0.2) * 3;
     if (Math.hypot(fx, fz) < 0.03) {
-      // Nothing to flee and no hit landed for 4 s: the target is behind cover, so walk round it.
+      // Nothing to flee and no hit landed for 4 s: the target is behind cover or out of
+      // reach, so walk round it, closing in while it is far.
       const [e, d] = nearest();
-      if (e && state.time - lastHitAt > 4) moveDir(-(e.pos.z - player.pos.z) / d, (e.pos.x - player.pos.x) / d);
-      else keys.clear();
+      if (e && state.time - lastHitAt > 4) {
+        const ux = (e.pos.x - player.pos.x) / d;
+        const uz = (e.pos.z - player.pos.z) / d;
+        const close = d > 6 ? 1 : 0;
+        moveDir(-uz + ux * close, ux + uz * close);
+      } else keys.clear();
     } else moveDir(fx, fz);
   };
 

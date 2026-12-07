@@ -37,6 +37,11 @@ export const COMBAT = {
   guardShare: 1 / 3,
   // How long a golem stays open after its slam: enough to dodge it, then draw and release.
   golemOpen: 1.4,
+  // A wave is a duel with adds: the tough creatures arrive first, then the slimes as
+  // one pack, this many seconds after the last tough creature has appeared.
+  packDelay: 3,
+  // The most slimes in one pack. More than this and the rest come as a second pack.
+  packMax: 5,
 };
 
 // ---------------------------------------------------------------------------
@@ -181,6 +186,28 @@ export function spawnSpot(archer, playR, colliders, { near = COMBAT.spawnNear, f
   const r = Math.hypot(archer.x, archer.z);
   const a = r > 0.01 ? Math.atan2(-archer.z, -archer.x) : angle;
   return [Math.cos(a) * lim, Math.sin(a) * lim];
+}
+
+// The order a wave arrives in: the duel first, then its adds. The tough creatures come
+// one at a time, `gap` seconds apart. The slimes follow as packs, each pack from one
+// side: the first packDelay seconds after the last tough creature, later ones after a
+// breath. Returns groups in arrival order: { types, wait (seconds after the group
+// before it), pack (true for slimes placed side by side) }.
+export function arrivalPlan(queue, isSlime, gap) {
+  const tough = queue.filter((t) => !isSlime(t));
+  const slimes = queue.filter(isSlime);
+  const groups = tough.map((t, i) => ({ types: [t], wait: i ? gap : 0, pack: false }));
+  const packs = Math.ceil(slimes.length / Math.max(1, Math.round(COMBAT.packMax)));
+  let taken = 0;
+  let before = 0;
+  for (let p = 0; p < packs; p++) {
+    const n = Math.ceil((slimes.length - taken) / (packs - p));
+    const wait = p ? before * gap * 0.85 : tough.length ? COMBAT.packDelay : 0;
+    groups.push({ types: slimes.slice(taken, taken + n), wait, pack: true });
+    taken += n;
+    before = n;
+  }
+  return groups;
 }
 
 // Pack spawns: a group from one side, then a breath, then another side.
