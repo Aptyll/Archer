@@ -6,7 +6,7 @@ import { logDetour } from './layout.js';
 import { createArcher } from './archer.js';
 import { createEnemy, makeThornMesh, ENEMY_TYPES } from './enemies.js';
 import { GuardianBar } from './guardians.js';
-import { Hud, fmtTime } from './hud.js';
+import { hudGui, Hud, fmtTime } from './hud.js';
 import { Sound } from './audio.js';
 const sfx = new Sound();
 import { Particles, Arrows, ARROW, HpBar, segCircle } from './fx.js';
@@ -213,7 +213,7 @@ function makeHunter(rig, slot = 0) {
     ghostT: 0,
     slideT: -1,
     slideCd: 0,
-    bar: new HpBar(scene, { width: 1.15, height: 0.11, color: '#7be36b', sub: '#bff8ff' }),
+    bar: new HpBar(scene, { width: 1.15, height: 0.11, color: '#7be36b', sub: '#bff8ff', seg: 'hunter', max: () => TUNE.maxHp }),
   };
   // The helpers updateHunter calls, bound to this hunter.
   h.act = {
@@ -780,10 +780,11 @@ async function toggleGui() {
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
   camZoom.gui(gui);
-  touch.gui(gui);
   coop.gui(gui);
+  touch.gui(gui);
   pads.gui(gui);
   edgeGui(gui);
+  hudGui(gui);
   vision.gui(gui);
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
@@ -861,7 +862,7 @@ function spawnEnemy(typeId, x, z) {
   // Enemies ignore cast shadows: the 3x trees throw long shade across the glade,
   // and danger has to read at full brightness inside it.
   e.group.traverse((o) => o.isMesh && (o.receiveShadow = false));
-  e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
+  e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a', seg: e.guardian ? 'guardian' : 'creature', max: () => e.type.hp });
   scene.add(e.group);
   enemies.push(e);
   if (e.guardian) hud.banner(`${e.guardian.name}<small>${e.guardian.title}</small>`, 2.4);
