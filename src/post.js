@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { FOG, HIDDEN_LAYER } from './vision.js';
 
 // Final composite: screen-space ink outlines (depth + normal edges), color grade,
-// vignette, then tone mapping and sRGB output. Objects on layer 1 (FX, UI in world)
+// soft bloom, vignette, then tone mapping and sRGB output. Objects on layer 1 (FX, UI in world)
 // are drawn in color but excluded from the outline pass.
 //
 // The world's render (not the wardrobe's) also gets cloud shadows and fog of war
@@ -23,6 +23,8 @@ uniform float vignette;
 uniform float saturation;
 uniform float warmth;
 uniform float splitTone;
+uniform sampler2D tBloom;
+uniform float bloom;
 uniform float worldOn;
 uniform mat4 invViewProj;
 uniform sampler2D tNoise;
@@ -33,6 +35,11 @@ uniform float cloudSoft;
 uniform vec2 cloudOff;
 uniform vec3 cloudTint;
 uniform vec2 sunSlide;
+uniform float rimAmt;
+uniform vec3 rim;
+uniform vec2 rimCentre;
+uniform vec2 dappleOff;
+uniform vec3 rimTint;
 uniform float fogOn;
 uniform sampler2D tVision;
 uniform float visionHalf;
@@ -85,6 +92,19 @@ void main() {
       c *= mix(vec3(1.0), cloudTint, cloud * cloudAmt);
     }
 
+    // Rim shade: the forest's shadow over the edge of the glade, painted instead
+    // of cast, so the fighting ground stays a pool of sun. It reaches further in
+    // on the sun's side, its edge is broken up, and pools of sun dapple it.
+    if (rimAmt > 0.0) {
+      float edge = texture2D(tNoise, wp.xz * 0.021 + 0.37).r - 0.5;
+      float rr = length(wp.xz - rimCentre) + edge * 5.0;
+      float shade = smoothstep(rim.x, rim.x + rim.y, rr);
+      float pool = smoothstep(0.56, 0.66, texture2D(tNoise, wp.xz * 0.09 + dappleOff).g);
+      shade *= 1.0 - pool * rim.z * (1.0 - smoothstep(rim.x + rim.y, rim.x + rim.y + 9.0, rr));
+      shade *= 1.0 - smoothstep(2.5, 6.0, wp.y); // crowns stay in the sun
+      c *= mix(vec3(1.0), rimTint, shade * rimAmt);
+    }
+
     // Fog of war: dim and cool whatever the hunter cannot see.
     if (fogOn > 0.0) {
       vec2 m = texture2D(tVision, wp.xz / (visionHalf * 2.0) + 0.5).rg;
@@ -106,6 +126,10 @@ void main() {
   // does this; the grade only pushes the two apart a little further.
   c *= mix(vec3(1.0), mix(vec3(0.92, 0.99, 1.09), vec3(1.09, 1.01, 0.86), smoothstep(0.08, 0.75, l)), splitTone);
 
+  // Soft bloom: light that is brighter than sunlit white (creature eyes, fireflies,
+  // arrows of light) spills a little. Added before the vignette and tone mapping.
+  c += texture2D(tBloom, vUv).rgb * bloom;
+
   vec2 q = vUv - 0.5;
   c *= 1.0 - dot(q, q) * vignette * 2.0;
 
@@ -119,6 +143,40 @@ const vert = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
+
+// Bloom: keep what is brighter than the threshold, then blur it by walking down a
+// chain of half-size targets and back up. Seven small passes, no scene pass.
+const bloomFrag = /* glsl */ `
+uniform sampler2D tA;
+uniform sampler2D tB;
+uniform vec2 texel;
+uniform float threshold;
+uniform int mode;
+varying vec2 vUv;
+vec3 box(sampler2D t, vec2 uv, float r) {
+  vec2 o = texel * r;
+  return 0.25 * (texture2D(t, uv + vec2(-o.x, -o.y)).rgb + texture2D(t, uv + vec2(o.x, -o.y)).rgb + texture2D(t, uv + vec2(-o.x, o.y)).rgb + texture2D(t, uv + vec2(o.x, o.y)).rgb);
+}
+void main() {
+  vec3 c;
+  if (mode == 0) {
+    // Prefilter with a soft knee, measured on the brightest channel.
+    c = box(tA, vUv, 1.0);
+    float b = max(c.r, max(c.g, c.b));
+    float knee = threshold * 0.35;
+    float soft = clamp(b - threshold + knee, 0.0, 2.0 * knee);
+    soft = soft * soft / (4.0 * knee + 1e-4);
+    c *= max(soft, b - threshold) / max(b, 1e-4);
+    c = min(c, vec3(4.0));
+  } else if (mode == 1) {
+    c = box(tA, vUv, 1.0);
+  } else {
+    c = texture2D(tA, vUv).rgb + box(tB, vUv, 0.75);
+  }
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+const BLOOM_LEVELS = 4;
 
 export class Post {
   constructor(renderer, style) {
@@ -142,6 +200,8 @@ export class Post {
         saturation: { value: this.cfg.saturation },
         warmth: { value: this.cfg.warmth },
         splitTone: { value: 0 },
+        tBloom: { value: null },
+        bloom: { value: 0 },
         worldOn: { value: 0 },
         invViewProj: { value: new THREE.Matrix4() },
         // Clouds: filled in by src/atmosphere.js.
@@ -153,6 +213,11 @@ export class Post {
         cloudOff: { value: new THREE.Vector2() },
         cloudTint: { value: new THREE.Color('#b4c6ee') },
         sunSlide: { value: new THREE.Vector2() },
+        rimAmt: { value: 0 },
+        rim: { value: new THREE.Vector3(13, 4, 0.6) }, // start radius, width, dapple
+        rimCentre: { value: new THREE.Vector2() },
+        dappleOff: { value: new THREE.Vector2() },
+        rimTint: { value: new THREE.Color('#9db0dc') },
         // Fog of war: filled in from src/vision.js.
         fogOn: { value: 0 },
         tVision: { value: null },
@@ -170,6 +235,19 @@ export class Post {
     });
     this.quad = new FullScreenQuad(this.material);
     this.vision = null; // set by the game: src/vision.js
+
+    const half = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.bloomDown = Array.from({ length: BLOOM_LEVELS }, half);
+    this.bloomUp = Array.from({ length: BLOOM_LEVELS - 1 }, half);
+    this.bloomMat = new THREE.ShaderMaterial({
+      uniforms: { tA: { value: null }, tB: { value: null }, texel: { value: new THREE.Vector2() }, threshold: { value: 0.95 }, mode: { value: 0 } },
+      vertexShader: vert,
+      fragmentShader: bloomFrag,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.bloomQuad = new FullScreenQuad(this.bloomMat);
+    this.material.uniforms.tBloom.value = this.bloomUp[0].texture;
   }
 
   setSize(w, h, dpr) {
@@ -177,6 +255,12 @@ export class Post {
     const H = Math.floor(h * dpr);
     this.colorRT.setSize(W, H);
     this.normalRT.setSize(W, H);
+    for (let i = 0; i < BLOOM_LEVELS; i++) {
+      const w2 = Math.max(2, W >> (i + 1));
+      const h2 = Math.max(2, H >> (i + 1));
+      this.bloomDown[i].setSize(w2, h2);
+      if (i < BLOOM_LEVELS - 1) this.bloomUp[i].setSize(w2, h2);
+    }
     this.material.uniforms.texel.value.set(1 / W, 1 / H);
     this.material.uniforms.thickness.value = this.cfg.thickness * Math.max(1, dpr * 0.75);
   }
@@ -224,7 +308,28 @@ export class Post {
       camera.layers.disable(HIDDEN_LAYER);
     }
 
+    if (u.bloom.value > 0) this.renderBloom();
     r.setRenderTarget(null);
     this.quad.render(r);
+  }
+
+  renderBloom() {
+    const r = this.renderer;
+    const b = this.bloomMat.uniforms;
+    const pass = (mode, a, bTex, target, texelOf) => {
+      b.mode.value = mode;
+      b.tA.value = a;
+      b.tB.value = bTex;
+      b.texel.value.set(1 / texelOf.width, 1 / texelOf.height);
+      r.setRenderTarget(target);
+      this.bloomQuad.render(r);
+    };
+    pass(0, this.colorRT.texture, null, this.bloomDown[0], this.colorRT);
+    for (let i = 1; i < BLOOM_LEVELS; i++) pass(1, this.bloomDown[i - 1].texture, null, this.bloomDown[i], this.bloomDown[i - 1]);
+    let wide = this.bloomDown[BLOOM_LEVELS - 1];
+    for (let i = BLOOM_LEVELS - 2; i >= 0; i--) {
+      pass(2, this.bloomDown[i].texture, wide.texture, this.bloomUp[i], wide);
+      wide = this.bloomUp[i];
+    }
   }
 }

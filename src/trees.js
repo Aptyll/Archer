@@ -556,7 +556,11 @@ export function createTreeRing(S) {
         const parts = ringVariant(list[0].species, list[0].v);
         const geo = mergeGeometries([parts.trunk, parts.crown]);
         const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-        mesh.castShadow = mesh.receiveShadow = true;
+        // The ring casts no real shadow: with a low sun, trees this tall would put half
+        // the glade in the dark. The shade under the tree line is painted instead
+        // (rim shade in src/post.js, values in src/atmosphere.js).
+        mesh.castShadow = false;
+        mesh.receiveShadow = true;
         if (U) mesh.layers.set(1); // out of the normal pass, which cannot cut away
         mesh.name = 'trees-' + key;
         list.forEach((it, i) => {
