@@ -64,6 +64,9 @@ export function prewarm({ roots, extras, render, renderer }) {
         }
       });
     }
+    // Twice: the first frame a renderer ever draws builds its shadow shaders before it
+    // has counted the lights, and the second frame builds them again with the count.
+    render();
     render();
   } catch (err) {
     // A warm-up that fails must never stop the game: the cost is only a hitch later.
