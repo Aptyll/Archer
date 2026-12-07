@@ -23,6 +23,8 @@ import { COMBAT, arrivalPlan, packPlan, spawnSpot, launchBody, flyStep, OpenCue 
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, RULES, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { createOpening, OPENING } from './opening.js';
+import { prewarm, guests, PREWARM } from './prewarm.js';
+import { createHeroPop, HERO } from './heropop.js';
 import { store } from './store.js';
 import { createCamZoom, ZOOM_TUNE } from './camzoom.js';
 import { input } from './input.js';
@@ -846,6 +848,7 @@ async function toggleGui() {
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
+  heroPop.gui(gui);
   {
     const c = gui.addFolder('Title shot');
     for (const [k, min, max, step] of [['pitch', 8, 55, 0.5], ['yaw', -45, 45, 0.5], ['zoom', 1, 5, 0.05], ['ahead', 0, 12, 0.1], ['side', -6, 6, 0.1], ['facing', -180, 180, 1], ['clear', 1, 16, 0.5], ['driftYaw', 0, 12, 0.1], ['driftPitch', 0, 5, 0.1], ['driftZoom', 0, 0.2, 0.005], ['driftPan', 0, 3, 0.05], ['driftPeriod', 10, 120, 1], ['settle', 0.3, 4, 0.05], ['vitalsAt', 0, 4, 0.05]]) c.add(OPENING, k, min, max, step);
@@ -2100,6 +2103,8 @@ const soundscape = createSoundscape({
   chestOpen: () => gearUI.mode === 'chest',
   settings,
 });
+// The hunter's light (src/heropop.js): a break in the clouds that walks with each hunter.
+const heroPop = createHeroPop({ post, hunters });
 // The glade is alive behind the title: wind, fireflies, the ranger standing idle.
 function titleFrame(dt, openDt) {
   opening.update(openDt, 0);
@@ -2113,7 +2118,9 @@ function titleFrame(dt, openDt) {
   for (const m of party.members) m.hero.g.visible = m.bar.group.visible = false;
   fx.update(dt);
   opening.applyCamera(camTarget);
-  post.render(scene, camera);
+  // Drawn as play is (cloud shadows, the rim's shade), so nothing changes when the run begins.
+  heroPop.update();
+  post.render(scene, camera, true);
 }
 
 const timer = new THREE.Timer();
@@ -2179,6 +2186,7 @@ function frame() {
   if (opening.active) return titleFrame(dt, openDt);
   opening.update(openDt, state.wave);
   if (!state.paused) step(dt);
+  heroPop.update();
   post.render(scene, camera, true);
 }
 
@@ -2306,6 +2314,7 @@ if (params.has('test')) {
     },
   };
   Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
+  window.__g.HERO = HERO; // the hunter's light, for stills
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;
@@ -2369,6 +2378,15 @@ function updatePlayerAimOnly() {
   }
   player.yaw = Math.atan2(aimDir.x, aimDir.z);
   archer.root.rotation.y = player.yaw;
+}
+
+// Smooth first frames (src/prewarm.js): every shader and model is paid for once, behind
+// the black veil the title opens on, instead of on the frames a run begins with.
+heroPop.update(); // before the warm-up frame: a hunter that takes no cast shade is its own shader
+if (params.has('warm') ? params.get('warm') !== '0' : opening.active) {
+  for (const h of hunters) h.bar.cut(); // the segment cuts are laid on a bar's first update
+  prewarm({ renderer, roots: [scene, barOverlay], extras: () => guests(S, M), render: () => post.render(scene, camera, true) });
+  if (params.has('test')) window.__warm = PREWARM;
 }
 
 frame();

@@ -486,6 +486,44 @@ try {
   if (vol.mutedGain !== 0 || vol.mutedNotes !== 0) fails.push(`mute: master ${vol.mutedGain}, ${vol.mutedNotes} notes scheduled while muted`);
   if (!vol.unmuted || Math.abs(vol.after - 0.6) > 1e-6) fails.push('a volume change by the player did not end the mute');
 
+  // A mood can change at any step of any bar. The band must keep its clock: a part
+  // played against another mood's chord loop once read past its own bars, threw, and the
+  // music stopped for the whole guardian fight or the whole win card.
+  const stalls = await page.evaluate(() => {
+    const { music } = window.__audio;
+    const moods = ['calm', 'combat', 'guardian', 'win', 'lose'];
+    const styleWas = music.styleId;
+    const bad = [];
+    music.stop(); // the clock is driven by hand from here
+    for (const style of ['hearth', 'still', 'drums']) {
+      for (const from of moods) for (const to of moods) {
+        if (from === to) continue;
+        // Two steps before the end of each bar of the old loop, then on into the new one.
+        // (A part looks its notes up by bar, so any step of a bar shows the fault.)
+        for (let bar = 0; bar < 8; bar++) {
+          music.setStyle(style);
+          music.setMood(from);
+          music.pos = 0;
+          music.nextTime = music.ctx.currentTime + 0.1;
+          const st = music.style;
+          music.schedule(music.nextTime + st.step * 0.5); // one step: the loop of `from` is in
+          music.pos = (bar + 1) * st.stepsPerBar - 2;
+          music.setMood(to);
+          const p0 = music.pos;
+          try {
+            music.schedule(music.nextTime + st.step * 2.5);
+          } catch (err) {
+            bad.push(`${style}: ${from} to ${to} in bar ${bar + 1}: ${err.message}`);
+          }
+          if (music.pos === p0 && !bad.length) bad.push(`${style}: ${from} to ${to} in bar ${bar + 1}: the clock stood still`);
+        }
+      }
+    }
+    music.setStyle(styleWas);
+    return bad;
+  });
+  if (stalls.length) fails.push(`a mood change in the middle of a bar stopped the band, ${stalls.length} cases, first: ${stalls[0]}`);
+
   // ---- Listenable files ----
   if (clipsDir) {
     mkdirSync(clipsDir, { recursive: true });

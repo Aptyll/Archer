@@ -55,6 +55,8 @@ uniform vec3 fogTint;
 uniform float inkNew;
 uniform float inkShow;
 uniform sampler2D tInkG;
+uniform vec4 heroAt;
+uniform vec4 hero;
 varying vec2 vUv;
 ${inkSampleGlsl}
 
@@ -100,13 +102,18 @@ void main() {
     vec4 wp = invViewProj * vec4(vUv * 2.0 - 1.0, D(vUv) * 2.0 - 1.0, 1.0);
     wp.xyz /= wp.w;
 
+    // The hunter's light (src/heropop.js): a break in the clouds that walks with each
+    // hunter, so the one the player steers is never the darkest thing on screen.
+    float heroD = min(length(wp.xz - heroAt.xy), length(wp.xz - heroAt.zw));
+    float heroK = (1.0 - smoothstep(hero.x, hero.x + hero.y, heroD)) * hero.z;
+
     // Cloud shadows: slide along the sun ray down to the ground, then look up a
     // drifting cloud field. Soft, large and cool: the sky moving over the glade.
     if (cloudAmt > 0.0) {
       vec2 g = (wp.xz - sunSlide * wp.y) * cloudScale;
       float n = texture2D(tNoise, g + cloudOff).r * 0.68 + texture2D(tNoise, g * 2.3 + cloudOff * 1.6).g * 0.32;
       float cloud = smoothstep(cloudCover - cloudSoft, cloudCover + cloudSoft, n);
-      c *= mix(vec3(1.0), cloudTint, cloud * cloudAmt);
+      c *= mix(vec3(1.0), cloudTint, cloud * cloudAmt * (1.0 - heroK));
     }
 
     // Rim shade: the forest's shadow over the edge of the glade, painted instead
@@ -119,8 +126,10 @@ void main() {
       float pool = smoothstep(0.56, 0.66, texture2D(tNoise, wp.xz * 0.09 + dappleOff).g);
       shade *= 1.0 - pool * rim.z * (1.0 - smoothstep(rim.x + rim.y, rim.x + rim.y + 9.0, rr));
       shade *= 1.0 - smoothstep(2.5, 6.0, wp.y); // crowns stay in the sun
-      c *= mix(vec3(1.0), rimTint, shade * rimAmt);
+      c *= mix(vec3(1.0), rimTint, shade * rimAmt * (1.0 - heroK));
     }
+
+    c *= 1.0 + heroK * hero.w;
 
     // Fog of war: dim and cool whatever the hunter cannot see.
     if (fogOn > 0.0) {
@@ -242,6 +251,9 @@ export class Post {
         rimCentre: { value: new THREE.Vector2() },
         dappleOff: { value: new THREE.Vector2() },
         rimTint: { value: new THREE.Color('#9db0dc') },
+        // The hunter's light: filled in by src/heropop.js. Radius, softness, lift, glow.
+        heroAt: { value: new THREE.Vector4(1e6, 1e6, 1e6, 1e6) },
+        hero: { value: new THREE.Vector4(2, 2, 0, 0) },
         // Fog of war: filled in from src/vision.js.
         fogOn: { value: 0 },
         tVision: { value: null },
