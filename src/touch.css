@@ -110,3 +110,17 @@ body.touch .party-frames .pf-top i { display: none; }
 /* Menus, cards and the title have the screen to themselves. */
 body.touch.t-idle .party-frames, body.touch.t-idle .party-chat, body.touch.t-idle .party-tags { display: none; }
 body.touch .party-chat { left: 50%; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 58px); transform: translateX(-50%); width: 280px; font-size: 12px; text-align: center; }
+
+/* ---- Wardrobe on touch: no key hints, lists scroll under a finger, and on a phone
+   held sideways the two panels shrink so the ranger keeps the middle ---- */
+body.touch .wd-hint, body.touch #wardrobe kbd { display: none; }
+body.touch #wd-cats, body.touch .wd-grid { touch-action: pan-y; }
+@media (max-height: 560px) {
+  body.mobile .wd-panel { zoom: var(--mz); top: 8px; bottom: 8px; }
+  body.mobile .wd-left { left: 8px; }
+  body.mobile .wd-right { right: 8px; }
+  body.mobile .wd-detail { min-height: 0; }
+  body.mobile .wd-stage { left: calc(292px * var(--mz) + 12px); right: calc(348px * var(--mz) + 12px); bottom: 10px; flex-direction: row; justify-content: center; align-items: center; gap: 8px; }
+  body.mobile #wardrobe #wd-arena { position: static; height: 36px; white-space: nowrap; }
+  body.mobile #wardrobe .wd-poses button { min-width: 58px; }
+}
