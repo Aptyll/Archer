@@ -8,7 +8,7 @@ import { GuardianBar } from './guardians.js';
 import { Hud, fmtTime } from './hud.js';
 import { Sound } from './audio.js';
 const sfx = new Sound();
-import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.js';
+import { Particles, Arrows, ARROW, HpBar, segCircle } from './fx.js';
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
@@ -20,6 +20,7 @@ import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spaw
 import { createOpening, OPENING } from './opening.js';
 import { store } from './store.js';
 import { createCamZoom } from './camzoom.js';
+import { edgeGui } from './edge-arrows.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
 
@@ -152,7 +153,6 @@ const world = buildWorld(scene, S, M, mulberry32(1337));
 // Fog of war: what the hunter can see (src/vision.js). Post dims the rest.
 const vision = (post.vision = createVision({ colliders: world.colliders, half: PLAY_R + 11, dangerColor: P.danger }));
 const fx = new Particles(scene, S);
-const indicator = new DrawIndicator(scene, S);
 const bankPreview = new BankPreview(scene, '#fff1c1');
 const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
@@ -502,6 +502,7 @@ async function toggleGui() {
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
   camZoom.gui(gui);
+  edgeGui(gui);
   vision.gui(gui);
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
@@ -966,7 +967,6 @@ const axis = (pos, neg) => {
 
 const FOCUS_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
 // How far an arrow released at this draw will reach (the bow curve in fx.js).
-const shotRange = (draw) => ARROW.range(draw);
 const isPerfect = () => player.draw >= 1 && player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow;
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -974,7 +974,7 @@ function fireArrow() {
   const perfect = isPerfect();
   const dir = aimDir.clone();
   // Spawn on the aim line itself (player center + muzzle), not at the bow mesh,
-  // so the arrow travels exactly along the drawn indicator.
+  // so the arrow leaves along the aim.
   const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
   const a = arrows.fire(origin, dir, player.draw, perfect);
   tally(perfect ? 'shotPerfect' : player.draw >= 1 ? 'shotFull' : player.draw >= 0.5 ? 'shotHalf' : 'shotTap');
@@ -1266,12 +1266,10 @@ function updatePlayer(dt) {
 
   {
     // Bounce preview: only full and perfect arrows ricochet, so it shows near full
-    // draw, and the aim line then stops at the cover it will bounce off.
+    // draw. There is no aim line; the draw ring at the cursor shows the draw.
     const lead = ARROW.muzzle + ARROW.tip;
     const o = tmp.set(player.pos.x + aimDir.x * lead, 0, player.pos.z + aimDir.z * lead);
-    const hitT = bankPreview.update(dt, player.drawing && player.draw >= 0.85, o, aimDir, ARROW.range(1), world.colliders);
-    const reach = shotRange(Math.max(player.draw, TUNE.minDraw));
-    indicator.update(dt, state.time, player.pos, player.yaw, aimDir, player.draw, hitT >= 0 ? Math.min(reach, hitT + lead) : reach, player.drawing);
+    bankPreview.update(dt, player.drawing && player.draw >= 0.85, o, aimDir, ARROW.range(1), world.colliders);
   }
 }
 
@@ -1599,7 +1597,7 @@ function titleFrame(dt, openDt) {
 }
 
 const timer = new THREE.Timer();
-const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => Math.min(3, Math.floor(ARROW.damage(d) + 1e-6)), perfect: () => isPerfect() };
+const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => Math.min(3, Math.floor(ARROW.damage(d) + 1e-6)), perfect: () => isPerfect(), drawFill: (d) => (ARROW.range(d) - ARROW.rangeMin) / (ARROW.rangeMax - ARROW.rangeMin) };
 let frames = 0;
 applyTier();
 player.hp = TUNE.maxHp;
@@ -1772,7 +1770,6 @@ function updatePlayerAimOnly() {
   }
   player.yaw = Math.atan2(aimDir.x, aimDir.z);
   archer.root.rotation.y = player.yaw;
-  indicator.update(1, state.time, player.pos, player.yaw, aimDir, player.draw, ARROW.range(player.draw), true);
 }
 
 frame();
