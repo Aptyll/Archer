@@ -34,14 +34,20 @@ jobs:
       - name: Smoke check
         run: npm run smoke
       - name: Mechanic checks
+        if: ${{ !cancelled() }}
         run: node tools/mechanics.mjs
       - name: Full-run check
+        if: ${{ !cancelled() }}
         run: node tools/trial.mjs
       - name: Launch check
+        if: ${{ !cancelled() }}
         run: node tools/launch.mjs
       - name: Touch check
+        if: ${{ !cancelled() }}
         run: node tools/touch.mjs
       - name: Controller check
+        if: ${{ !cancelled() }}
         run: node tools/gamepad.mjs
       - name: Two-hunter check
+        if: ${{ !cancelled() }}
         run: node tools/coop.mjs

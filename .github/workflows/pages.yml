@@ -34,12 +34,16 @@ jobs:
       - name: Smoke check
         run: node tools/smoke.mjs
       - name: Mechanic checks
+        if: ${{ !cancelled() }}
         run: node tools/mechanics.mjs
       - name: Full-run check
+        if: ${{ !cancelled() }}
         run: node tools/trial.mjs
       - name: Launch check
+        if: ${{ !cancelled() }}
         run: node tools/launch.mjs
       - name: Two-hunter check
+        if: ${{ !cancelled() }}
         run: node tools/coop.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
