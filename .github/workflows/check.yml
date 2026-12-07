@@ -19,7 +19,7 @@ concurrency:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,3 +60,6 @@ jobs:
       - name: Trial rules check
         if: ${{ !cancelled() }}
         run: node tools/rules.mjs
+      - name: Sound check
+        if: ${{ !cancelled() }}
+        run: node tools/sound.mjs

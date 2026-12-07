@@ -21,6 +21,7 @@ npm run layout   # checks the hand-placed cover against its rules, scores it, dr
 npm run coop     # two hunters on one device: join, own input, down and pick-up, shared camera, whole run
 npm run warmup   # the first-run warm-up can be finished: five steps, the guarded target, Enter skips
 npm run settings # the settings plaque: each row applies and is remembered, with mouse, controller and touch
+npm run sound    # renders every sound effect and music mood offline and measures it (levels, tuning, tells)
 npm run samelook # old render path against the fast one, pixel by pixel (about 10 minutes, run by hand)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
 ```
@@ -121,6 +122,20 @@ holds creatures, pick-ups per run, healing between waves) with the AI teammates 
 checks what it did. It checks the rule, not today's value. It runs on every pull request.
 For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 
+`npm run sound` is how sound is checked where nobody can hear it. It renders every sound
+effect and every music mood of every style through the game's real mix into an
+OfflineAudioContext and reads the numbers: nothing silent, nothing clipping, the bow
+grows with the draw, a guard chip is duller and quieter than a hit through an opening,
+every creature tell rises toward the strike and no two tells have the same spectrum, the
+band's instruments are in tune, combat is louder than calm, ducking and the pause muffle
+work. Then it plays the live game and checks that the music's mood follows it (calm,
+combat, guardian, lose), that a wind-up plays its tell and that the volume settings hold.
+It prints peak and loudness for everything, which is what levels are set from. It runs on
+every pull request. `node tools/sound.mjs --clips <dir>` also writes listenable files (one
+clip per music style, a sheet of the sound effects). It cannot say whether anything sounds
+good: that is for Noah's ears. A new sound effect gets a line in `CUES` in
+`tools/sound.mjs`; a new creature gets its tell in `tellOf` in `src/soundscape.js`.
+
 ## Landing work
 
 - Run `npm run smoke` before you push. A red check on `main` blocks the deploy.
@@ -202,7 +217,9 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `src/guardians.js` | Named guardians and the guardian bar |
 | `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. It treats hunters (humans) and bots alike as actors: a second hunter takes one bot's place, and its rules run for two hunters even with no bots. Bots are off under `?test=1` unless `?party=1`; `?party=0` turns them off |
 | `src/gear.js`, `src/gearui.js` | Gear: six slots, item level, rarity, effects, guardian chests, final chest, gear screen (I), saved as `archer-gear`. Off under `?test=1` unless `?gear=1` |
-| `src/audio.js` | Synthesized sound (WebAudio), no sample files |
+| `src/audio.js` | Synthesized sound effects and the mix (WebAudio, no sample files). Buses: `master` (the Volume setting, M mutes), `sfxBus` and `musicBus` (Effects and Music, `sfx.setBus`, kept in `archer-mix`), a limiter, one shared echo. Loud moments duck the music (`sfx.duck`), a pause muffles it. A cue takes a `pos` to be panned and softened by distance. Cues: the bow by draw level (`release`), hits by kind (`hit`: clean, full draw, perfect, weak point, guard chip, opening, deflect), `pop`, `slam`, creature tells (`tell`), `down`, `revive`, `chest`, `loot`, menu sounds (`ui`). Values in `SOUND` (panel: Sound, with a button per cue). An envelope's gain must start at 0 (`g.gain.value = 0`) or its first sample leaks at full level |
+| `src/music.js` | The soundtrack: notes in code, played by a small synthesized band (plucked string, pad, whistle, horn, bass, bell, drums) on a look-ahead clock. The game sets a mood (`calm`, `combat`, `guardian`, `win`, `lose`) and an intensity; calm and combat share a chord loop so a fight is layers coming in, a guardian and the end of a run move to their own loop on the next bar, and `sting` marks the joins. Three styles while Noah chooses: `hearth` (folk, the default), `still` (ambient), `drums` (driving); `MUSIC.style` in the panel or `?music=` |
+| `src/soundscape.js` | Reads the game and drives the sound: the music's mood, intensity and stingers, creature tells (it watches each creature for a wind-up beginning, `tellOf`, so creature code has no sound calls), where a sound is on screen (`sfx.locate`), birds between fights, button clicks, the Music and Effects rows in Settings. Called once per frame (`frame`) and once per step (`step`) |
 | `src/settings.js`, `src/settings.css` | Settings: one plaque inside the pause screen. Rows are registered (`settings.add`: a range, a switch or an action; kept in `archer-settings`), so each module brings its own options. Built in: volume, screen shake (`OPTIONS.shake`), full screen, teammate chat, play the warm-up again. Every control is a plain button, so the mouse, touch, Tab and the controller's highlight all work with no code per device |
 | `src/flow.js`, `src/store.js` | First-run warm-up (five steps: move, shoot, full draw, roll, then a straw target that guards its front and opens from behind) and one-time hints, safe localStorage wrapper. A creature with an `opens(side)` function is guarded by its own rule (`isOpen` in main.js asks it first) |
 | `src/opening.js`, `src/opening.css` | Title shot, fade from black, camera settle into the play view, HUD arriving in stages. Presentation only; skipped under `?test` and the other tool hooks |
@@ -217,6 +234,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, and the whole trial with two hunters |
 | `tools/warmup.mjs` | Warm-up check: the five first-run steps through real input, and Enter as skip |
 | `tools/settings.mjs` | Settings check: every row applies and persists; mouse, controller and phone |
+| `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
 | `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): old render path against the fast one on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
@@ -232,7 +250,9 @@ in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model 
 off one by one (src/shadows.js), `?fast=show:1` paints black where the soft-shadow
 samples are still paid, `?gpu=1` shows milliseconds per render pass,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
-still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it). `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
+still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
+`?music=hearth`, `?music=still` or `?music=drums` picks the music style,
+`?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 
