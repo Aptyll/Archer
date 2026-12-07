@@ -65,6 +65,23 @@ body.hud-wait-trial #hud .hud-tl, body.hud-wait-trial #hud .hud-tr { opacity: 0;
 body.hud-wait-trial #hud .hud-run { opacity: 0; }
 #hud .hud-tr { transition-delay: 0.14s; }
 
+/* ---- The ending shot and the way back to the title ---- */
+/* While the ending shot plays behind it, the end card stands on the right and the
+   picture stays in view: the fallen hunter on the left third, as on the title. No
+   blur, and the shade is only deep under the card. Narrow windows and phones keep the
+   centred card. */
+@media (min-width: 1100px) {
+  body.ending:not(.mobile) #gameover { justify-items: end; padding-right: clamp(20px, 4.5vw, 84px); backdrop-filter: none;
+    background: linear-gradient(90deg, rgba(4, 6, 4, 0.1) 0%, rgba(4, 6, 4, 0.22) 34%, rgba(4, 6, 4, 0.72) 68%, rgba(4, 6, 4, 0.86) 100%); }
+}
+body.ending #gameover { transition: opacity 0.6s ease; }
+/* Damage numbers would hang in the slowed air: they leave with the run. */
+body.ending #floaters { opacity: 0; transition: opacity 0.4s ease; }
+/* The last line of the end card: quiet, so "Try again" stays the one loud choice. */
+#gameover .to-title { display: block; margin: 10px auto 0; padding: 4px 10px; background: none; border: 0; cursor: pointer;
+  font: 600 12px var(--font); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); transition: color 0.15s; }
+#gameover .to-title:hover, #gameover .to-title:focus-visible { color: var(--text); }
+
 @media (prefers-reduced-motion: reduce) {
   body.title-in .title-mark > *, body.title-in .title-prompt { animation-duration: 0.01s; animation-delay: 0s; }
   .title-prompt span { animation: none; opacity: 0.9; }
