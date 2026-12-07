@@ -1680,7 +1680,9 @@ function updateCamera(dt) {
   if (look.length() > TUNE.camLookMax) look.setLength(TUNE.camLookMax);
   const goal = new THREE.Vector3(player.pos.x + look.x, 0, player.pos.z + look.z);
   const len = Math.hypot(goal.x, goal.z);
-  if (len > 9) goal.multiplyScalar(9 / len);
+  // Stop short of the rim so the forest frames the edge (was a fixed 9 m on the old 15.6 m arena).
+  const camR = PLAY_R - 6.6;
+  if (len > camR) goal.multiplyScalar(camR / len);
   camTarget.lerp(goal, expK(TUNE.camFollowK, dt));
 
   const wantView = 1 + TUNE.camWidenFull * (player.drawing ? player.draw : 0);
