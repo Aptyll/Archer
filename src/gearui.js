@@ -43,7 +43,7 @@ export function createGearUI({ kit, hudEl, getTier, getUnlocked, onChange, party
         const cmp = cur ? `<div class="gi-cmp">Equipped: ${cur.name} (${cur.ilvl})</div>` : '<div class="gi-cmp">Slot empty</div>';
         return `<button class="chest-pick ${taken.has(i) ? 'taken' : ''}" data-i="${i}"><kbd>${i + 1}</kbd>${itemHtml(it, cmp)}</button>`;
       }).join('')}</div>
-      <div class="gm-foot">Click or press <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>. Better items are equipped for you.</div>
+      <div class="gm-foot">Click or press ${items.map((_, i) => `<kbd>${i + 1}</kbd>`).join('')}. Better items are equipped for you.</div>
     </div>`;
     el.querySelectorAll('.chest-pick').forEach((b) => b.addEventListener('click', () => takeChest(+b.dataset.i)));
   }
@@ -125,7 +125,7 @@ export function createGearUI({ kit, hudEl, getTier, getUnlocked, onChange, party
   addEventListener('keydown', (e) => {
     if (!mode) return;
     const k = e.key.toLowerCase();
-    if (mode === 'chest' && ['1', '2', '3', '4'].includes(k)) takeChest(+k - 1);
+    if (mode === 'chest' && /^[1-9]$/.test(k) && +k <= chest.items.length) takeChest(+k - 1);
     if (mode === 'screen' && (k === 'escape' || k === 'i')) {
       e.stopImmediatePropagation();
       close();
