@@ -1,0 +1,85 @@
+/* Co-op party and gear UI. Theme tokens come from style.css. Party color is soft teal. */
+.party-ui { position: fixed; inset: 0; pointer-events: none; z-index: 4; --mate: #7fe0d2; }
+.party-frames { position: absolute; left: 18px; bottom: 120px; display: flex; flex-direction: column; gap: 6px; width: 230px; }
+.pf { background: var(--panel-flat); border: 1px solid var(--edge); border-radius: 6px; padding: 6px 8px 7px; }
+.pf-top { display: flex; align-items: baseline; gap: 6px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+.pf-top b { color: var(--text); font-weight: 600; }
+.pf-top i { color: var(--muted); font-style: normal; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.pf-bar { position: relative; height: 6px; margin-top: 5px; background: rgba(0, 0, 0, 0.5); border-radius: 3px; overflow: hidden; }
+.pf-fill { position: absolute; inset: 0 auto 0 0; background: var(--mate); transition: width 0.15s; }
+.pf-shield { position: absolute; inset: 0 auto 0 0; background: rgba(217, 212, 255, 0.75); }
+.pf-state { font-size: 11px; color: var(--muted); min-height: 0; }
+.pf.down { border-color: rgba(255, 255, 255, 0.35); }
+.pf.down .pf-state { color: var(--text); margin-top: 3px; }
+.pt-role { display: inline-block; width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.pt-role.tank { background: #8fb1d6; transform: rotate(45deg) scale(0.85); }
+.pt-role.healer { background: #b6ec8f; border-radius: 50%; }
+.party-orders { position: absolute; left: 18px; bottom: 96px; font-size: 11px; color: var(--muted); letter-spacing: 0.03em; }
+.party-orders kbd { margin: 0 4px 0 8px; }
+.party-orders kbd:first-child { margin-left: 0; }
+.party-chat { position: absolute; left: 260px; bottom: 120px; width: 300px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.pc-line { color: var(--text); text-shadow: 0 1px 2px #000, 0 0 6px rgba(0, 0, 0, 0.6); transition: opacity 2s; }
+.pc-line.old { opacity: 0; }
+.party-tags { position: absolute; inset: 0; }
+.party-tag { position: absolute; left: 0; top: 0; margin: -22px 0 0 -60px; width: 120px; text-align: center; font-size: 12px; font-weight: 600; color: var(--mate); text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.party-tag .pt-role { margin-right: 4px; vertical-align: 0; }
+.pt-bubble { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%) translateY(4px); padding: 3px 8px; background: rgba(241, 234, 217, 0.95); color: #1d1f19; border-radius: 8px; font-weight: 600; font-size: 12px; opacity: 0; transition: opacity 0.15s, transform 0.15s; text-shadow: none; }
+.pt-bubble.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.pt-bubble.emote { font-style: italic; background: rgba(20, 26, 20, 0.85); color: var(--mate); }
+.party-down { position: fixed; pointer-events: none; z-index: 5; left: 50%; top: 32%; transform: translateX(-50%); text-align: center; color: var(--text); font: 700 26px var(--display); text-shadow: 0 2px 6px #000; }
+.party-down small { display: block; font: 600 14px var(--font); color: var(--muted); margin-top: 6px; }
+
+.gear-toast { position: fixed; pointer-events: none; z-index: 31; left: 50%; top: 18%; transform: translateX(-50%); padding: 8px 14px; background: var(--panel-flat); border: 1px solid var(--edge-hi); border-radius: 6px; font-size: 14px; color: var(--text); opacity: 0; }
+.gear-toast.show { animation: gearToast 2.6s ease forwards; }
+@keyframes gearToast { 0% { opacity: 0; transform: translate(-50%, 6px); } 10%, 75% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+
+.gear-ui { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(6, 9, 6, 0.55); color: var(--text); font-family: var(--font); }
+.gear-ui.hidden { display: none; }
+.gear-modal { padding: 20px 22px; border-radius: 8px; max-width: 1040px; width: calc(100vw - 60px); max-height: calc(100vh - 60px); overflow: auto; }
+.gear-modal h2 { font: 700 26px var(--display); margin: 2px 0 14px; color: var(--gold-hi); }
+.gear-modal h3 { font: 700 13px var(--display); color: var(--gold); margin: 14px 0 6px; letter-spacing: 0.04em; }
+.gear-modal h3 small { font: 500 11px var(--font); color: var(--muted); margin-left: 6px; letter-spacing: 0; }
+.gm-eyebrow { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+.gm-foot { margin-top: 14px; font-size: 12px; color: var(--muted); }
+.chest-row { display: flex; gap: 14px; justify-content: center; }
+.chest-pick { all: unset; cursor: pointer; width: 260px; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.chest-pick kbd { margin: 0; }
+.chest-pick:hover .gear-item { transform: translateY(-3px); box-shadow: 0 0 0 1px var(--rc), 0 8px 24px rgba(0, 0, 0, 0.5); }
+.chest-pick.taken { opacity: 0.35; pointer-events: none; }
+.gear-item { width: 100%; padding: 10px 12px; border-radius: 6px; background: rgba(10, 14, 10, 0.75); border: 1px solid var(--rc, var(--rule)); border-top-width: 3px; transition: transform 0.12s, box-shadow 0.12s; text-align: left; }
+.gear-item.empty { border-style: dashed; border-color: var(--rule); color: var(--muted); font-size: 12px; text-align: center; padding: 18px 0; }
+.gi-top { display: flex; justify-content: space-between; gap: 8px; }
+.gi-name { font-weight: 700; color: var(--rc); font-size: 15px; }
+.gi-ilvl { font: 700 15px var(--display); color: var(--text); }
+.gi-sub { font-size: 11px; color: var(--muted); margin: 1px 0 6px; }
+.gi-stats { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.gi-stats li { margin: 2px 0; }
+.gi-stats i { color: var(--muted); font-style: normal; font-size: 11px; margin-left: 4px; }
+.gi-fx { margin-top: 6px; font-size: 12px; color: var(--text); }
+.gi-fx b { color: var(--rc); }
+.gi-cmp { margin-top: 6px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 5px; }
+.gi-up { margin-top: 8px; font: 600 12px var(--font); color: var(--text); background: rgba(216, 180, 106, 0.15); border: 1px solid var(--edge-hi); border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+.gi-up:disabled { opacity: 0.4; cursor: default; }
+.gm-head { display: flex; align-items: flex-end; gap: 24px; }
+.gm-head > div:first-child { flex: 1; }
+.gm-ilvl, .gm-sap { display: flex; flex-direction: column; align-items: flex-end; font-size: 11px; color: var(--muted); }
+.gm-ilvl b, .gm-sap b { font: 700 24px var(--display); color: var(--text); }
+.gm-ilvl i { font-style: normal; }
+.gm-close { font: 600 13px var(--font); color: var(--text); background: none; border: 1px solid var(--edge-hi); border-radius: 4px; padding: 6px 10px; cursor: pointer; margin-bottom: 4px; }
+.gm-close kbd { margin-right: 0; }
+.gm-body { display: grid; grid-template-columns: 1fr 300px; gap: 20px; }
+.gm-slots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; align-content: start; }
+.gm-slotname { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+.gm-stats { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.gm-stats li { display: grid; grid-template-columns: 80px 34px 1fr; gap: 6px; padding: 2px 0; border-bottom: 1px solid var(--rule); }
+.gm-stats i { color: var(--muted); font-style: normal; font-size: 12px; }
+.gm-bag { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.bag-item { all: unset; cursor: pointer; height: 40px; border-radius: 4px; background: rgba(10, 14, 10, 0.75); border: 1px solid var(--rc); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); }
+.bag-item b { font: 700 14px var(--display); color: var(--rc); }
+.bag-item:hover { background: rgba(241, 234, 217, 0.08); }
+.gm-empty { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.gm-hover { margin-top: 8px; min-height: 10px; }
+.gm-toggle { font-size: 13px; display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.gm-fx { font-size: 12px; color: var(--muted); }
+.floater.mate { color: #7fe0d2; font-size: 13px; }
+body.nohud .party-ui, body.nohud .party-down, body.shot .party-ui { display: none; }

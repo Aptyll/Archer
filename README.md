@@ -48,7 +48,7 @@ Pushing to `main` deploys to GitHub Pages through `.github/workflows/pages.yml`.
 | `src/enemies.js`, `src/slime.js` | Slimes, mossy golem, thorn spitter |
 | `src/guardians.js` | Named guardians (Mother Gloop, Old Mossback, Briar Widow, Razortusk, Ironbark) and the top guardian bar |
 | `src/beasts.js` | Tusk boar (telegraphed charge, stuns on cover) and bark beetle (front shell, soft rear) |
-| `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
+| `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars |
 | `src/hud.js`, `src/style.css` | Screen HUD |
 | `src/trial.js` | The ten wave table, trial tiers and per-tier personal bests |
 | `src/flow.js` | First-run warm-up and contextual key hints |
