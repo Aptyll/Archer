@@ -71,10 +71,9 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 
 ## Decisions that bind all work
 
-- Finish line (Noah, 6 December): "Trial I, polished". One ten-wave trial with four
-  guardians, a win screen and records, tuned until Noah clears it and calls it fun.
-  Harder tiers, unlocks and new enemies wait until then. Before you build, ask whether
-  the change makes Trial I better.
+- There is no finish line (Noah, 7 December): this is a hobby project, made for fun,
+  and its scope is expected to grow. Do not hold, sequence or park work for a finish
+  line. The checks above are what let many things land without breaking the live game.
 - Art style is toon with ink outlines. Competitive desktop game: precise mouse and
   keyboard, tight timings, dense but clean HUD. Not mobile-style.
 - Orange-red is reserved for danger (enemy shots, telegraphs, enemy eyes and cores).
@@ -112,18 +111,21 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/guardians.js` | Named guardians and the guardian bar |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
+| `src/opening.js`, `src/opening.css` | Title shot, fade from black, camera settle into the play view, HUD arriving in stages. Presentation only; skipped under `?test` and the other tool hooks |
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
+| `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
 `?hud=0` hides the HUD, `?fog=0` turns the fog of war off and `?sight=N` sets its radius
-in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills).
-There is one art style (toon); the old `?style` switch is gone.
+in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills),
+`?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
+still. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 
