@@ -346,3 +346,115 @@ export function wingGeometry() {
   B.tri(o, c, d);
   return B.build();
 }
+
+// Tall lily: arching strap leaves and a stem with two or three open trumpets.
+export function lilyGeometry(rng, petalHex, centerHex, FP) {
+  const B = new Builder();
+  const leafC = rgb(FP.stem);
+  const leafC2 = rgb(FP.grass[2]);
+  // Strap leaves.
+  for (let l = 0; l < 6; l++) {
+    const a = (l / 6) * Math.PI * 2 + rng() * 0.6;
+    const L = 0.45 + rng() * 0.25;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    const px = -dz;
+    const pz = dx;
+    let pl = -1;
+    let pr = -1;
+    const segs = 5;
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const rr = L * t * 0.75;
+      const y = L * Math.sin(t * Math.PI * 0.62) * 0.9;
+      const w = 0.045 * (1 - t * 0.8);
+      const c = t > 0.6 ? leafC2 : leafC;
+      const L1 = B.v(dx * rr - px * w, y, dz * rr - pz * w, t * 0.7, 0, 1, 0, c);
+      const R1 = B.v(dx * rr + px * w, y, dz * rr + pz * w, t * 0.7, 0, 1, 0, c);
+      if (pl >= 0) {
+        B.tri(pl, pr, R1);
+        B.tri(pl, R1, L1);
+      }
+      pl = L1;
+      pr = R1;
+    }
+  }
+  // Stem.
+  stem(B, 1, leafC, 0.05);
+  // Trumpets.
+  const pc = rgb(petalHex);
+  const cc = rgb(centerHex);
+  const n = 2 + Math.floor(rng() * 2);
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2 + rng();
+    const fx = 0.05 + Math.cos(a) * 0.09;
+    const fz = Math.sin(a) * 0.09;
+    const fy = 0.92 + rng() * 0.12;
+    // Facing outward and a little up.
+    const ox = Math.cos(a);
+    const oz = Math.sin(a);
+    const base = B.v(fx, fy, fz, 1, 0, 1, 0, cc);
+    for (let p = 0; p < 6; p++) {
+      const pa = (p / 6) * Math.PI * 2;
+      // Petal direction: around the trumpet axis (outward + up).
+      const ux = Math.cos(pa);
+      const uz = Math.sin(pa);
+      const ax = ox * 0.55;
+      const ay = 0.75;
+      const az = oz * 0.55;
+      const tipX = fx + (ax + ux * 0.6) * 0.16;
+      const tipY = fy + (ay + uz * 0.35) * 0.16;
+      const tipZ = fz + (az - ux * 0.0 + uz * 0.4) * 0.16;
+      const sideX = -uz * 0.035;
+      const sideZ = ux * 0.035;
+      const m1 = B.v(fx + (tipX - fx) * 0.5 + sideX, fy + (tipY - fy) * 0.45, fz + (tipZ - fz) * 0.5 + sideZ, 1, 0, 1, 0, pc);
+      const m2 = B.v(fx + (tipX - fx) * 0.5 - sideX, fy + (tipY - fy) * 0.45, fz + (tipZ - fz) * 0.5 - sideZ, 1, 0, 1, 0, pc);
+      const tip = B.v(tipX, tipY - 0.015, tipZ, 1, 0, 1, 0, pc);
+      B.tri(base, m1, tip);
+      B.tri(base, tip, m2);
+    }
+  }
+  return B.build(true);
+}
+
+// Water lily pad (flat disc with a notch) and bloom.
+export function lilyPadGeometry(FP) {
+  const B = new Builder();
+  const c = rgb('#4fa874');
+  const e = rgb('#6cc08a');
+  const ctr = B.v(0, 0, 0, 0, 0, 1, 0, c);
+  const ring = [];
+  const N = 16;
+  for (let i = 0; i <= N; i++) {
+    const a = 0.35 + (i / N) * (Math.PI * 2 - 0.7);
+    ring.push(B.v(Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3, 0, 0, 1, 0, e));
+  }
+  for (let i = 0; i < N; i++) B.tri(ctr, ring[i + 1], ring[i]);
+  return B.build(true);
+}
+
+export function waterBloomGeometry(petalHex, centerHex) {
+  const B = new Builder();
+  const pc = rgb(petalHex);
+  const cc = rgb(centerHex);
+  for (const [layerR, layerY, count, rot] of [[0.16, 0.02, 8, 0], [0.11, 0.06, 6, 0.4]]) {
+    const ctr = B.v(0, layerY - 0.01, 0, 0, 0, 1, 0, pc);
+    for (let i = 0; i < count; i++) {
+      const a = rot + (i / count) * Math.PI * 2;
+      const w = (Math.PI / count) * 0.8;
+      const l = B.v(Math.cos(a - w) * layerR * 0.45, layerY + 0.01, Math.sin(a - w) * layerR * 0.45, 0, 0, 1, 0, pc);
+      const t = B.v(Math.cos(a) * layerR, layerY + 0.05, Math.sin(a) * layerR, 0, 0, 1, 0, pc);
+      const r = B.v(Math.cos(a + w) * layerR * 0.45, layerY + 0.01, Math.sin(a + w) * layerR * 0.45, 0, 0, 1, 0, pc);
+      B.tri(ctr, t, l);
+      B.tri(ctr, r, t);
+    }
+  }
+  const c0 = B.v(0, 0.09, 0, 0, 0, 1, 0, cc);
+  const cr = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    cr.push(B.v(Math.cos(a) * 0.035, 0.07, Math.sin(a) * 0.035, 0, 0, 1, 0, cc));
+  }
+  for (let i = 0; i < 6; i++) B.tri(c0, cr[(i + 1) % 6], cr[i]);
+  return B.build(true);
+}
