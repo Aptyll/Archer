@@ -48,9 +48,10 @@ export function createFoliage(scene, S, opts) {
       for (const f of [0.62, 0.7, 0.78]) {
         const x = Math.cos(a) * R * f;
         const z = Math.sin(a) * R * f;
-        // The camera looks north, so tree crowns at the near (south) rim
-        // would hide a pond there: keep ponds to the sides and the back.
-        if (z > R * 0.25 || field.blocked(x, z, 5)) continue;
+        // The camera looks along -(x + z), so screen depth is (x + z) / sqrt 2.
+        // Tree crowns at the near rim would hide a pond: keep ponds to the
+        // sides and the back of the screen.
+        if ((x + z) * 0.7071 > R * 0.35 || field.blocked(x, z, 5)) continue;
         let clear = 99;
         for (const c of colliders) clear = Math.min(clear, Math.hypot(c.x - x, c.z - z) - c.r);
         cands.push({ x, z, score: Math.min(clear, 8) + field.noise.n2(x * 0.2, z * 0.2) });
