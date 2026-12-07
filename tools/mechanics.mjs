@@ -1147,17 +1147,16 @@ function suite() {
         check('Mud slows the run', inMud && Math.abs(spd() - want) < 0.4, `${round(spd())} m/s in mud (design ${round(want)}), still in mud=${inMud}`);
         keys.delete('d');
       } else note('Mud check skipped', 'the meadow wallow is not where the check expects it');
-      // A packed path is a little faster: run along the grove trail (screen up-right), from its near end.
-      const path = stageXZ(5.0, 6.2);
-      if (g.ground.at(path[0], path[1]).kind === 'path') {
-        reset(path[0], path[1]);
+      // Short moss is a little faster: start at the grove moss's left edge, run screen right.
+      const moss = stageXZ(3.8, 6.8);
+      if (g.ground.at(moss[0], moss[1]).kind === 'moss') {
+        reset(moss[0], moss[1]);
         keys.add('d');
-        keys.add('w');
         tick(30);
-        const onPath = g.ground.at(player.pos.x, player.pos.z).kind === 'path';
-        const want = TUNE.topSpeed * g.GROUND.pathSpeed;
-        check('A packed path is a little faster', onPath && Math.abs(spd() - want) < 0.3, `${round(spd())} m/s on the path (design ${round(want)}), still on it=${onPath}`);
-      } else note('Path check skipped', 'the grove trail is not where the check expects it');
+        const onMoss = g.ground.at(player.pos.x, player.pos.z).kind === 'moss';
+        const want = TUNE.topSpeed * g.GROUND.mossSpeed;
+        check('Short moss is a little faster', onMoss && Math.abs(spd() - want) < 0.3, `${round(spd())} m/s on moss (design ${round(want)}), still on it=${onMoss}`);
+      } else note('Moss check skipped', 'the grove moss is not where the check expects it');
     }
   } catch (err) {
     note('Vault and ground checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);

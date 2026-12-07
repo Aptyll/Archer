@@ -182,7 +182,7 @@ const world = buildWorld(scene, S, M, mulberry32(1337));
 // Fog of war: what the hunter can see (src/vision.js). Post dims the rest.
 const vision = (post.vision = createVision({ colliders: world.colliders, half: PLAY_R + 11, dangerColor: P.danger }));
 const fx = new Particles(scene, S);
-// Mud slows, packed paths speed up (src/ground.js).
+// Mud slows, short moss speeds up (src/ground.js).
 const ground = createGround(scene, S);
 const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
@@ -799,7 +799,7 @@ async function toggleGui() {
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01], ['rollExitSpeed', 0, 14, 0.1], ['rollCarry', 0, 1, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
   f('Vault', [['vaultMaxH', 0, 2, 0.05], ['vaultReach', 0, 1, 0.05], ['vaultMaxDist', 1, 6, 0.1], ['vaultLift', 0, 1, 0.05]]);
-  f('Ground', []).add(GROUND, 'mudSpeed', 0.3, 1, 0.01).parent.add(GROUND, 'mudSlide', 1, 8, 0.1).parent.add(GROUND, 'pathSpeed', 1, 1.5, 0.01);
+  f('Ground', []).add(GROUND, 'mudSpeed', 0.3, 1, 0.01).parent.add(GROUND, 'mudSlide', 1, 8, 0.1).parent.add(GROUND, 'mossSpeed', 1, 1.5, 0.01);
   f('Movement effects', [['readyFlash', 0, 2, 0.05], ['skidMin', 0, 1.5, 0.05]]);
   {
     const b = gui.addFolder('Bow curve');
