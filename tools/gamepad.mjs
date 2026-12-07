@@ -570,10 +570,14 @@ try {
   // The end card for real: once it is shown, A starts a new run.
   if (!skipped) {
     await page.waitForFunction(() => !document.getElementById('gameover').classList.contains('hidden'), null, { timeout: 10000 });
+    // The pad is read once per drawn frame, and a frame can take longer than a press
+    // on a slow software renderer. So wait until the pad has seen the card (its
+    // highlight is on the restart button), then hold A until a frame has read it.
+    await page.waitForFunction(() => document.querySelector('#restart.pad-focus'), null, { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(700);
     const run = await page.evaluate(() => window.__g.state.runId);
     await page.evaluate(() => (window.__pad.buttons[0] = 1));
-    await page.waitForTimeout(200);
+    await page.waitForFunction((was) => window.__g.state.runId !== was, run, { timeout: 10000 }).catch(() => {});
     await page.evaluate(() => (window.__pad.buttons[0] = 0));
     const after = await page.evaluate(() => ({ run: window.__g.state.runId, over: window.__g.state.over }));
     results.push({ name: 'on the end card, A starts a new run', pass: after.run !== run && !after.over, detail: `run ${run} to ${after.run}, over ${after.over}` });
