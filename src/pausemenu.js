@@ -123,7 +123,9 @@ function createPauseMenu() {
   function drawRun(run) {
     if (!runEl || !run) return;
     const w = run.wave | 0;
-    runEl.innerHTML = `${beads(run.fighting ? w - 1 : w, run.fighting ? w : 0)}<span>${run.label || ''}${w ? `, wave ${w}` : ''}</span>`;
+    // A run can go past the last wave of the table (later worlds): the beads show the place in the current ten.
+    const s = w ? ((w - 1) % WAVES.length) + 1 : 0;
+    runEl.innerHTML = `${beads(run.fighting ? s - 1 : s, run.fighting ? s : 0)}<span>${run.label || ''}${w ? `, wave ${w}` : ''}</span>`;
   }
 
   // ---- Records: the trial ladder, and the pick for the next run ----
