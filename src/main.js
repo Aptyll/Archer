@@ -22,6 +22,7 @@ import { COMBAT, arrivalPlan, packPlan, spawnSpot, launchBody, flyStep, OpenCue 
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, RULES, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { createOpening, OPENING } from './opening.js';
+import { prewarm, guests, PREWARM } from './prewarm.js';
 import { store } from './store.js';
 import { createCamZoom, ZOOM_TUNE } from './camzoom.js';
 import { input } from './input.js';
@@ -2109,7 +2110,8 @@ function titleFrame(dt, openDt) {
   for (const m of party.members) m.hero.g.visible = m.bar.group.visible = false;
   fx.update(dt);
   opening.applyCamera(camTarget);
-  post.render(scene, camera);
+  // Drawn as play is (cloud shadows, the rim's shade), so nothing changes when the run begins.
+  post.render(scene, camera, true);
 }
 
 const timer = new THREE.Timer();
@@ -2363,6 +2365,14 @@ function updatePlayerAimOnly() {
   }
   player.yaw = Math.atan2(aimDir.x, aimDir.z);
   archer.root.rotation.y = player.yaw;
+}
+
+// Smooth first frames (src/prewarm.js): every shader and model is paid for once, behind
+// the black veil the title opens on, instead of on the frames a run begins with.
+if (params.has('warm') ? params.get('warm') !== '0' : opening.active) {
+  for (const h of hunters) h.bar.cut(); // the segment cuts are laid on a bar's first update
+  prewarm({ renderer, roots: [scene, barOverlay], extras: () => guests(S, M), render: () => post.render(scene, camera, true) });
+  if (params.has('test')) window.__warm = PREWARM;
 }
 
 frame();
