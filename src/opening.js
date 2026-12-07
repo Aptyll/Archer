@@ -52,7 +52,7 @@ const TITLE_HTML = `
   </div>
   <div class="title-prompt"><span>Click to begin</span></div>`;
 
-export function createOpening({ params, camera, playPitch, playYaw, dist, cutWide, onBegin }) {
+export function createOpening({ params, camera, playPitch, playYaw, dist, cutWide, fog, onBegin }) {
   // ?title=1 forces the title on (tools/opening.mjs checks it under ?test=1).
   const want = params.get('title');
   const off = want === '0' || (!want && ['test', 'shot', 'perf', 'capture', 'wardrobe', 'wave'].some((k) => params.has(k)));
@@ -166,6 +166,7 @@ export function createOpening({ params, camera, playPitch, playYaw, dist, cutWid
         camera.zoom = 1;
         camera.updateProjectionMatrix();
         if (cutWide) cutWide.value = 1;
+        if (fog) fog.fade = 1;
       }
     }
     if (wave >= 1 && body.classList.contains('hud-wait-trial')) {
@@ -201,6 +202,8 @@ export function createOpening({ params, camera, playPitch, playYaw, dist, cutWid
     );
     camera.lookAt(look);
     if (cutWide) cutWide.value = 1 + (c.clear - 1) * m;
+    // The fog of war is lifted on the title and closes in as the camera lands.
+    if (fog) fog.fade = k;
     if (camera.zoom !== zoom) {
       camera.zoom = zoom;
       camera.updateProjectionMatrix();

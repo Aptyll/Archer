@@ -1580,7 +1580,7 @@ window.__wardrobe = wardrobe;
 
 // Title shot, opening reveal and staged HUD (src/opening.js). Presentation only.
 const opening = createOpening({
-  params, camera, playPitch: PITCH, playYaw: YAW, dist: 60, cutWide: world.foliage.uniforms.uCutWide,
+  params, camera, playPitch: PITCH, playYaw: YAW, dist: 60, cutWide: world.foliage.uniforms.uCutWide, fog: vision,
   onBegin: () => {
     player.bar.group.visible = true;
     // Wave 1 waits for the camera to land.
