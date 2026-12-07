@@ -140,7 +140,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 `npm run ink` checks the ink outlines (`src/ink.js`) where nobody can look: simple shapes
 split into the right parts (a ball is one, a box six, two merged balls two), a staged
 still carries some ink and not too much, turning every rule off removes the lines, and the
-old pass (`?ink=0`) still draws. It runs on every pull request. Whether the lines look
+old pass (`?ink=0`) still draws. Run it before merging a change to the outlines, post.js or how models are built. Whether the lines look
 good is for eyes: `npm run outlines` writes before and after close-ups of staged views
 (`BASE=http://localhost:5173/` adds the hero and creature viewers of the dev server;
 `A=ink=0 B=ink=width:3` compares any two settings).
