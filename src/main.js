@@ -411,8 +411,8 @@ function downPlayer(player = hunters[0]) {
   player.slideT = -1;
   player.bar.set(0);
   sfx.down();
-  if (hunters.length === 1) hud.banner(`You are down<small>A teammate can pick you up${party.pickupsLeft(player) ? '' : '. The next fall ends the run'}</small>`, party.pickupsLeft(player) ? 1.6 : 2.4);
-  else coop.onDown(player);
+  // Alone, the words come from updateDownUi (one message, not a banner on top of it).
+  if (hunters.length > 1) coop.onDown(player);
 }
 party.hitEnemy = (e, dmg, by, kb) => allyHit(e, dmg, by, kb);
 party.healPlayer = (amount, h) => healPlayer(amount, h);
@@ -445,7 +445,7 @@ function updateDownUi(dt) {
   // their own mark over their head instead (src/coop.js).
   const solo = hunters.length === 1 && player.downed;
   downEl.style.display = solo ? '' : 'none';
-  if (solo) downEl.innerHTML = `Down<small>${player.rez > 0 ? `Being revived ${Math.round((player.rez / PARTY.reviveTime) * 100)}%` : `${Math.ceil(player.downT)} s for a teammate to reach you`}</small>`;
+  if (solo) downEl.innerHTML = `You are down<small>${player.rez > 0 ? `Being revived ${Math.round((player.rez / PARTY.reviveTime) * 100)}%` : `${Math.ceil(player.downT)} s for a teammate to reach you`}${party.pickupsLeft(player) ? '' : '<br>The next fall ends the run'}</small>`;
   for (const h of hunters) {
     if (h.hotT > 0) {
       h.hotT -= dt;

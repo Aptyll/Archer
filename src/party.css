@@ -35,6 +35,9 @@
 
 .gear-ui { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(6, 9, 6, 0.55); color: var(--text); font-family: var(--font); }
 .gear-ui.hidden { display: none; }
+/* One card at a time: while a chest or the gear screen is open, the end card under it
+   waits, then fades in when the chest closes. */
+body:has(.gear-ui:not(.hidden)) #gameover { opacity: 0; pointer-events: none; }
 .gear-modal { padding: 20px 22px; border-radius: 8px; max-width: 1040px; width: calc(100vw - 60px); max-height: calc(100vh - 60px); overflow: auto; }
 .gear-modal h2 { font: 700 26px var(--display); margin: 2px 0 14px; color: var(--gold-hi); }
 .gear-modal h3 { font: 700 13px var(--display); color: var(--gold); margin: 14px 0 6px; letter-spacing: 0.04em; }
