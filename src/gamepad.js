@@ -9,9 +9,13 @@
 //   LT or B       slide (hold)             Start         pause
 //   D-pad up/down zoom                     R3, D-pad left, D-pad right: party orders 1, 2, 3
 //   Y             skip the warm-up         X             gear
+//   View          a second player joins or leaves (when local co-op listens for it)
 //
 // Menus are already driven by keys (Esc, R, C, Q, E, Enter, the arrows), so in a menu
 // a button sends that screen's key instead of a second code path per screen (MENU).
+// Screens made of buttons (SCREENS) also get a highlight that the d-pad or left stick
+// moves and A presses; key hints show the pad's buttons while a pad is in use
+// (src/padui.js).
 //
 // Aim. The stick's direction on screen is mapped onto the ground with the camera's
 // pitch taken out, so pointing the stick at a creature on screen aims at it. Centred,
@@ -27,6 +31,8 @@
 // frame (and once per simulation step), and a press is an edge between two reads.
 // Rolls and slides go through the same input buffer as the keyboard.
 
+import { createPadFocus, createPadHints } from './padui.js';
+
 export const PAD = {
   moveDead: 0.18, // left stick: below this it is centred
   moveOuter: 0.92, // left stick: full speed from here outward
@@ -36,7 +42,7 @@ export const PAD = {
   followFacing: true, // stick centred and bow not drawn: aim where the hunter faces
   aimDist: 6, // m from the hunter to the draw ring
   aimDistMin: 3, // the ring slides onto the creature the assist holds, within these
-  aimDistMax: 10,
+  aimDistMax: 14, // about the edge of the screen; the camera's look-ahead has its own cap
   aimDistEase: 10,
   assist: 0.5, // 0 = raw stick, 1 = on the creature at the cone's centre
   assistCone: 9, // degrees either side of the stick
@@ -63,7 +69,8 @@ const MENU = {
   wardrobe: { [B.A]: 'Enter', [B.B]: 'Escape', [B.START]: 'Escape', [B.Y]: 'r', [B.X]: ' ' },
   paused: { [B.A]: 'Escape', [B.B]: 'Escape', [B.START]: 'Escape', [B.VIEW]: 'r', [B.Y]: 'c', [B.X]: 'i', [B.LB]: 'q', [B.RB]: 'e' },
   over: { [B.A]: 'r', [B.VIEW]: 'r', [B.Y]: 'c', [B.X]: 'i', [B.LB]: 'q', [B.RB]: 'e' },
-  play: { [B.START]: 'Escape', [B.Y]: 'confirm', [B.X]: 'i', [B.R3]: 'order1', [B.LEFT]: 'order2', [B.RIGHT]: 'order3' },
+  gear: { [B.B]: 'Escape', [B.START]: 'Escape', [B.X]: 'i' },
+  play: { [B.START]: 'Escape', [B.Y]: 'confirm', [B.X]: 'i', [B.R3]: 'order1', [B.LEFT]: 'order2', [B.RIGHT]: 'order3', [B.VIEW]: 'join' },
 };
 // Presses the input layer has a name for, and the key that does the same.
 const PRESS = {
@@ -71,6 +78,14 @@ const PRESS = {
   order1: { name: 'order1', key: '1' },
   order2: { name: 'order2', key: '2' },
   order3: { name: 'order3', key: '3' },
+  join: { name: 'join', key: null }, // a second player joins or leaves (local co-op); no key does this
+};
+// Screens made of buttons: the element the highlight lives in, and where it starts.
+// A presses the highlighted button; the key in MENU is what A does if there is none.
+const SCREENS = {
+  paused: { sel: '#pause' },
+  over: { sel: '#gameover', first: '#restart' },
+  gear: { sel: '.gear-ui', first: '.chest-pick:not(.taken), .bag-item' },
 };
 const NAV_KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 
@@ -140,15 +155,17 @@ export function padFamily(id = '') {
 // input   : src/input.js (addSource, press, listens, toGround, toScreen)
 // hunter  : (slot) => { pos, yaw, drawing } for the hunter that slot drives
 // targets : () => creatures the assist may pull toward
-// mode    : () => 'title' | 'wardrobe' | 'paused' | 'over' | 'play' | anything else (buttons do nothing)
+// mode    : () => 'title' | 'wardrobe' | 'gear' | 'paused' | 'over' | 'play' | anything else (buttons do nothing)
 // zoom    : (notches) => void, negative zooms in
 // notify  : (html) => void, a short banner
-// sendKey : (key) => void, defaults to a key event on the window
+// sendKey : (key) => void, defaults to a key event on the focused element
 export function createGamepads({ input, hunter, targets, mode, zoom, notify, sendKey }) {
   const pads = new Map(); // gamepad.index -> record
   const tmpS = { x: 0, y: 0, mag: 0 };
   const g2 = { x: 0, z: 0 };
   const s2 = { x: 0, y: 0 };
+  const focus = createPadFocus();
+  const hints = createPadHints({ input, active: () => latest() });
   // The pad touched last, among all pads or among one slot's.
   const latest = (slot) => {
     let best = null;
@@ -159,10 +176,13 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
     return best;
   };
 
+  // A key goes to the focused element like a real one, so listeners that capture on
+  // the window (the title, the wardrobe, the gear screen) see it before the game does.
   const tapKey =
     sendKey ||
     ((key) => {
-      for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+      const target = document.activeElement || document.body;
+      for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
     });
 
   function add(gp) {
@@ -296,7 +316,9 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
     let fresh = false;
     for (let i = 0; i < NB; i++) {
       const b = gp.buttons[i];
-      const v = b ? Math.max(b.value || 0, b.pressed ? 1 : 0) : 0;
+      // An analog trigger reports `pressed` long before it is fully pulled, so its
+      // travel is the value; `pressed` only stands in on pads that report no travel.
+      const v = b ? b.value || (b.pressed ? 1 : 0) : 0;
       const raw = rec.trig[i] ? trigger(rec.trig[i], v) : v > 0.5;
       if (!raw) stale[i] = false;
       prev[i] = down[i];
@@ -352,10 +374,14 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
     }
 
     const keys = MENU[m];
+    const scr = SCREENS[m];
+    if (scr) focus.sync(document.querySelector(scr.sel), scr.first);
     if (keys && !(m === 'over' && rec.modeT < PAD.overGrace)) {
+      if (scr && edge(B.A) && focus.press()) prev[B.A] = true; // spent: not also the key below
       for (let i = 0; i < NB; i++) if (keys[i] !== undefined && edge(i)) send(keys[i], src);
     }
-    if (m === 'wardrobe') navigate(rec, lx, ly, dt);
+    if (scr) navigate(rec, lx, ly, dt, (dir) => focus.move(dir));
+    else if (m === 'wardrobe') navigate(rec, lx, ly, dt, (dir) => tapKey(NAV_KEYS[dir]));
   }
 
   // A menu entry is a key, or the name of a press the input layer knows. A press that
@@ -363,11 +389,12 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
   function send(what, src) {
     const p = PRESS[what];
     if (p && input.listens(p.name)) input.press(p.name, src);
-    else tapKey(p ? p.key : what);
+    else if (!p) tapKey(what);
+    else if (p.key) tapKey(p.key);
   }
 
   // Menus that step with the arrow keys: d-pad or left stick, with key repeat.
-  function navigate(rec, lx, ly, dt) {
+  function navigate(rec, lx, ly, dt, go) {
     const d = rec.down;
     let dir = d[B.UP] ? 'up' : d[B.DOWN] ? 'down' : d[B.LEFT] ? 'left' : d[B.RIGHT] ? 'right' : null;
     if (!dir && Math.hypot(lx, ly) > 0.6) dir = Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? 'right' : 'left') : ly > 0 ? 'up' : 'down';
@@ -375,19 +402,24 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
     if (dir !== nav.dir) {
       nav.dir = dir;
       nav.t = PAD.navDelay;
-      if (dir) tapKey(NAV_KEYS[dir]);
+      if (dir) go(dir);
     } else if (dir && (nav.t -= dt) <= 0) {
       nav.t = PAD.navRate;
-      tapKey(NAV_KEYS[dir]);
+      go(dir);
     }
   }
 
   // Aim for the simulation step: stick to ground, hold or follow the facing, assist.
   function aimStep(rec, dt) {
     const src = rec.src;
-    if (!src.aiming) return; // the mouse, or another pad, aims
     const h = hunter(src.slot || 0);
     if (!h) return;
+    if (!src.aiming) {
+      // Slot 0: the mouse aims until this pad is touched again. A second player has
+      // no mouse, so their pad always aims.
+      if (!(src.slot > 0)) return;
+      takeAim(rec);
+    }
     const a = rec.aim;
     if (a.on) {
       input.toGround(a.sx, a.sy, g2);
@@ -421,6 +453,8 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
     // Once per rendered frame, before anything else, in every screen.
     frame(dt) {
       sample(dt);
+      if (!SCREENS[mode()]) focus.sync(null);
+      hints.update();
     },
     // Once per simulation step, before the input layer is read.
     step(dt) {
@@ -436,6 +470,8 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
     get count() {
       return pads.size;
     },
+    focus,
+    hints,
     gui(gui) {
       const f = gui.addFolder('Controller');
       f.add(PAD, 'assist', 0, 1, 0.05).name('aim assist');

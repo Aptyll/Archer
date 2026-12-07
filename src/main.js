@@ -561,7 +561,7 @@ const pads = createGamepads({
   hunter: () => player,
   targets: () => enemies,
   mode: () =>
-    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
+    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : gearUI.open ? 'gear' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
   zoom: (n) => camZoom.nudge(n),
   notify: (html) => hud.banner(html, 1.2),
 });

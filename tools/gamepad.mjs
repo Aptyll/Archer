@@ -289,7 +289,7 @@ function suite() {
     // Hunter at the centre, creature 14 m away straight "up" the glade.
     const setup = (seen = true) => {
       reset(0, 4);
-      const e = place('slime', player.pos.x + camFwd.x * 14, player.pos.z + camFwd.z * 14);
+      const e = place('small', player.pos.x + camFwd.x * 14, player.pos.z + camFwd.z * 14);
       tick(2);
       e.pos.set(player.pos.x + camFwd.x * 14, 0, player.pos.z + camFwd.z * 14);
       e.update = () => {};
@@ -453,6 +453,30 @@ function suite() {
     check('the pause menu takes no gameplay input, B resumes', quiet && !state.paused, `pad quiet in the menu ${quiet}, paused after B ${state.paused}`);
   }
 
+  // ---- Button screens: the d-pad moves a highlight, A presses it ---------
+  {
+    reset();
+    tick(5);
+    pad.buttons[B.START] = 1;
+    frame(1);
+    pad.buttons[B.START] = 0;
+    frame(2);
+    const first = pads.focus.current && pads.focus.current.id;
+    pad.buttons[B.DOWN] = 1;
+    frame(1);
+    pad.buttons[B.DOWN] = 0;
+    frame(1);
+    const second = pads.focus.current && pads.focus.current.id;
+    const run = state.runId;
+    pad.buttons[B.A] = 1;
+    frame(1);
+    pad.buttons[B.A] = 0;
+    frame(1);
+    check('in the pause menu the d-pad moves the highlight and A presses it', first === 'resume' && second === 'restart2' && state.runId !== run && !state.paused, `highlight starts on #${first}, down goes to #${second}, A restarted the run ${state.runId !== run}`);
+    tick(2);
+    check('the highlight leaves with the menu', !pads.focus.current, `highlighted: ${pads.focus.current ? pads.focus.current.id || pads.focus.current.className : 'nothing'}`);
+  }
+
   // ---- Unplugged mid-run -------------------------------------------------
   {
     reset();
@@ -496,7 +520,7 @@ function suite() {
     reset();
     player.invuln = 0;
     player.hp = 1;
-    const e = place('slime', player.pos.x, player.pos.z + 0.3);
+    const e = place('small', player.pos.x, player.pos.z + 0.3);
     pad.buttons[B.A] = 1; // mashing roll as the hunter dies
     let n = 0;
     while (n++ < 600 && !state.over) {
@@ -520,7 +544,7 @@ function suite() {
   return { results };
 }
 
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 const results = [];
 let skipped = null;
@@ -556,7 +580,7 @@ try {
   }
   await page.close();
 } catch (e) {
-  crashed = e.message.split('\n')[0];
+  crashed = e.stack || e.message;
 }
 
 // 2. A fresh visit with a pad and no test hook: A begins from the title.
@@ -571,11 +595,23 @@ if (!skipped && !crashed) {
     });
     await page.waitForFunction(() => !document.body.classList.contains('title'), null, { timeout: 15000 }).catch(() => {});
     const began = await page.evaluate(() => !document.body.classList.contains('title'));
+    await page.waitForTimeout(300);
     await page.evaluate(() => (window.__pad.buttons[0] = 0));
-    results.push({ name: 'A begins from the title', pass: began, detail: `title left ${began}` });
+    // The press that begins must not also skip the warm-up (Enter does both jobs).
+    const warm = await page.evaluate(() => !document.getElementById('warmup').classList.contains('hidden'));
+    results.push({ name: 'A begins from the title and the warm-up still runs', pass: began && warm, detail: `title left ${began}, warm-up shown ${warm}` });
+    // Hints name the pad's buttons while the pad is in use, and the keys again after.
+    const hint = () => page.evaluate(() => [...document.querySelectorAll('#warmup kbd')].filter((k) => !('padHide' in k.dataset)).map((k) => k.textContent).join(' '));
+    const padHint = await hint();
+    await page.mouse.move(200, 200);
+    await page.mouse.move(260, 260);
+    await page.keyboard.press('F8');
+    await page.waitForTimeout(400);
+    const keyHint = await hint();
+    results.push({ name: 'key hints show the pad while it is in use, the keys after', pass: /L stick/.test(padHint) && /W A S D/.test(keyHint), detail: `pad: "${padHint}", keyboard: "${keyHint}"` });
     await page.close();
   } catch (e) {
-    crashed = e.message.split('\n')[0];
+    crashed = e.stack || e.message;
   }
 }
 
