@@ -109,6 +109,8 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 | `src/fx.js` | Particles, draw indicator, arrows with swept hit tests, floating HP bars |
 | `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for any new UI |
 | `src/guardians.js` | Named guardians and the guardian bar |
+| `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. Off under `?test=1` unless `?party=1`; `?party=0` turns it off |
+| `src/gear.js`, `src/gearui.js` | Gear: six slots, item level, rarity, effects, guardian chests, final chest, gear screen (I), saved as `archer-gear`. Off under `?test=1` unless `?gear=1` |
 | `src/audio.js` | Synthesized sound (WebAudio), no sample files |
 | `src/flow.js`, `src/store.js` | First-run warm-up and run flow, safe localStorage wrapper |
 | `tools/smoke.mjs` | The smoke check |

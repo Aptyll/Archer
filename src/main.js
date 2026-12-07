@@ -21,6 +21,9 @@ import { store } from './store.js';
 import { createCamZoom } from './camzoom.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
+import { createParty, PARTY } from './party.js';
+import { Kit, chestRoll } from './gear.js';
+import { createGearUI } from './gearui.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -192,6 +195,154 @@ const player = {
   bar: new HpBar(scene, { width: 1.15, height: 0.11, color: '#7be36b', sub: '#bff8ff' }),
 };
 
+// Co-op party and gear (src/party.js, src/gear.js). Under ?test=1 both stay off so the
+// scripted checks see the solo game; ?party=1 and ?gear=1 turn them on there.
+const PARTY_ON = params.get('party') !== '0' && (!params.has('test') || params.has('party'));
+const GEAR_ON = !params.has('test') || params.has('gear');
+const party = createParty({ scene, S, camera, hudEl: document.body, active: PARTY_ON });
+const kit = new Kit();
+const NO_GEAR = { dmgMul: 1, drawMul: 1, perfectAdd: 0, hpAdd: 0, rollMul: 1, crit: 0, fx: new Set() };
+let gearB = NO_GEAR;
+const gearApplied = { drawMul: 1, rollMul: 1, perfectAdd: 0, stride: 1, light: 0 };
+const gearUI = createGearUI({
+  kit,
+  hudEl: document.body,
+  party,
+  getTier: () => trial.tier,
+  getUnlocked: () => records.unlocked,
+  onChange: () => applyGear(true),
+});
+// Stats from gear: multipliers on the tuned values, undone and redone on every change so
+// the tuning panel's numbers stay the base.
+function applyGear(live = false) {
+  gearB = GEAR_ON ? kit.bonuses() : NO_GEAR;
+  const prevMax = TUNE.maxHp;
+  TUNE.maxHp = trial.mods.maxHp + gearB.hpAdd;
+  if (live) player.hp = Math.min(TUNE.maxHp, player.hp + Math.max(0, TUNE.maxHp - prevMax));
+  TUNE.drawTime = (TUNE.drawTime / gearApplied.drawMul) * gearB.drawMul;
+  gearApplied.drawMul = gearB.drawMul;
+  const light = gearB.fx.has('lightfeet') ? 0.15 : 0;
+  TUNE.rollCooldown = Math.max(0.2, ((TUNE.rollCooldown + gearApplied.light) / gearApplied.rollMul) * gearB.rollMul - light);
+  gearApplied.rollMul = gearB.rollMul;
+  gearApplied.light = light;
+  ARROW.perfectWindow = ARROW.perfectWindow - gearApplied.perfectAdd + gearB.perfectAdd;
+  gearApplied.perfectAdd = gearB.perfectAdd;
+  const stride = gearB.fx.has('stride') ? 1.08 : 1;
+  TUNE.topSpeed = (TUNE.topSpeed / gearApplied.stride) * stride;
+  gearApplied.stride = stride;
+  if (live) player.bar.set(player.hp / TUNE.maxHp);
+}
+function healPlayer(amount) {
+  if (state.over || player.downed) return 0;
+  const before = player.hp;
+  player.hp = Math.min(TUNE.maxHp, player.hp + amount);
+  player.bar.set(player.hp / TUNE.maxHp);
+  const got = player.hp - before;
+  if (got >= 3) hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${Math.round(got)}`, 'heal');
+  return got;
+}
+// Bramble Cloak (and the Thornknight's armor): the creature that hit takes damage back.
+function brambleAt(from, dmg = 2, by = player) {
+  if (!from) return;
+  let best = null;
+  let bd = 2.5;
+  for (const e of enemies) {
+    if (e.dead || e.dying >= 0) continue;
+    const d = Math.hypot(e.pos.x - from.x, e.pos.z - from.z);
+    if (d < bd) {
+      bd = d;
+      best = e;
+    }
+  }
+  if (best) allyHit(best, dmg, by);
+}
+// Damage from a party member (or a gear effect) that is not an arrow.
+function allyHit(e, dmg, by, kb) {
+  if (!e || e.dead || e.dying >= 0) return;
+  e.hp -= dmg;
+  e.flash = 1;
+  e.hitT = Math.max(e.hitT || 0, 0.6);
+  e.bar.set(Math.max(0, e.hp) / e.type.hp);
+  if (kb) e.kb.addScaledVector(kb, 1 / e.r / (e.type.kbResist || 1));
+  if (by && by !== player) party.addThreat(e, by, 0);
+  hud.floater(new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z), String(Math.round(dmg * 10) / 10), 'mate');
+  if (e.hp <= 0) killEnemy(e);
+}
+function onKillParty(e, arrow) {
+  if (arrow && arrow.perfect) {
+    party.onPerfectKill();
+    if (gearB.fx.has('chain')) {
+      let best = null;
+      let bd = 6;
+      for (const o of enemies) {
+        if (o === e || o.dead || o.dying >= 0) continue;
+        const d = Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z);
+        if (d < bd) {
+          bd = d;
+          best = o;
+        }
+      }
+      if (best) {
+        fx.burst(tmp.set(best.pos.x, 1, best.pos.z), '#bff8ff', 10, { speed: 3, up: 2, size: 0.08, life: 0.4, gravity: 0 });
+        const target = best;
+        setTimeout(() => allyHit(target, 3, player), 60);
+      }
+    }
+  }
+  if (e.guardian && !e.practice) {
+    party.onGuardianKill();
+    if (gearB.fx.has('rally')) {
+      healPlayer(20);
+      for (const m of party.members) if (!m.down) m.hp = Math.min(m.maxHp, m.hp + 20);
+    }
+    // Guardian chest: pick one of three, themed on the guardian (a chance at its legendary).
+    // Opened once the glade is clear, so a chest never pauses a fight.
+    if (GEAR_ON) {
+      (state.chests ||= []).push(e.guardian.name);
+      hud.floater(new THREE.Vector3(e.pos.x, 1.6, e.pos.z), 'Chest', 'perfect');
+    }
+  }
+}
+function downPlayer() {
+  player.downed = true;
+  player.hp = 0;
+  player.drawing = false;
+  player.draw = 0;
+  player.deadT = 0;
+  player.bar.set(0);
+  hud.banner('You are down<small>A teammate can pick you up</small>', 1.6);
+}
+party.hitEnemy = (e, dmg, by, kb) => allyHit(e, dmg, by, kb);
+party.healPlayer = (amount) => healPlayer(amount);
+party.hotPlayer = (perSec, secs) => {
+  player.hot = perSec;
+  player.hotT = secs;
+};
+party.shieldPlayer = (amount) => (player.shield = Math.max(player.shield || 0, amount));
+party.revivePlayer = (frac) => {
+  player.downed = false;
+  player.deadT = -1;
+  player.hp = TUNE.maxHp * frac;
+  player.invuln = 1.5;
+  player.bar.set(player.hp / TUNE.maxHp);
+  hud.banner('Back on your feet', 1.2);
+};
+party.wipe = () => gameOver();
+party.playerMax = () => TUNE.maxHp;
+party.onThorns = (from, dmg, m) => brambleAt(from, dmg, m);
+party.fx = fx;
+const downEl = document.createElement('div');
+downEl.className = 'party-down';
+document.body.appendChild(downEl);
+function updateDownUi(dt) {
+  const d = party.downInfo;
+  downEl.style.display = d && player.downed ? '' : 'none';
+  if (d && player.downed) downEl.innerHTML = `Down<small>${d.rez > 0 ? `Being revived ${Math.round(d.rez * 100)}%` : `${Math.ceil(d.t)} s for a teammate to reach you`}</small>`;
+  if (player.hotT > 0) {
+    player.hotT -= dt;
+    healPlayer(player.hot * dt);
+  }
+}
 const enemies = [];
 const thorns = [];
 const thornPool = [];
@@ -240,6 +391,7 @@ function applyTier() {
   trial.bestCalled = false;
   hud.newBest(false);
   TUNE.maxHp = trial.mods.maxHp;
+  applyGear();
   state.wave = trial.startWave;
   state.won = false;
   hud.best = records.of(trial.tier).score;
@@ -328,6 +480,13 @@ addEventListener('keydown', (e) => {
   if (k === 'enter') flow.skip();
   if ((k === 'q' || k === 'e') && (state.over || state.paused)) stepTier(k === 'e' ? 1 : -1);
   if (k === ']') devSkipWave();
+  if ((k === '1' || k === '2' || k === '3') && !state.over && !state.paused && !gearUI.open) party.order(+k, aimPoint, enemies, player);
+  if (k === 'i' && !gearUI.open && GEAR_ON) {
+    gearUI.toggleScreen();
+    mouseDown = false;
+    player.drawing = false;
+    player.draw = 0;
+  }
   if (k === 'f3') {
     e.preventDefault();
     setDev(!document.body.classList.contains('dev'));
@@ -400,6 +559,11 @@ function restart() {
   while (arrows.list.length) arrows.remove(0);
   hud.reset();
   applyTier();
+  party.reset(trial.tier);
+  player.downed = false;
+  player.shield = 0;
+  player.gloopT = 0;
+  if (gearUI.open) gearUI.close();
 
   player.pos.set(0, 0, 0);
   player.vel.set(0, 0, 0);
@@ -417,7 +581,7 @@ function restart() {
 
   Object.assign(state, {
     score: 0, wave: trial.startWave, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
-    focus: 0, focusT: 0, perfects: 0, waveHit: false, bestSkewer: 0, skewers: 0,
+    focus: 0, focusT: 0, perfects: 0, waveHit: false, bestSkewer: 0, skewers: 0, chests: [], bulwark: 0,
     phase: 'intermission', phaseT: 1.2, waveT: 0, killedBy: '', toSpawn: 0, spawnT: 0,
     over: false, paused: false, hitStop: 0, shake: 0,
   });
@@ -576,6 +740,11 @@ function spawnEnemy(typeId, x, z) {
   scene.add(e.group);
   enemies.push(e);
   if (e.guardian) hud.banner(`${e.guardian.name}<small>${e.guardian.title}</small>`, 2.4);
+  if (party.active && !SLIMES.has(typeId) && !e.practice) {
+    e.type = { ...e.type, hp: e.type.hp * PARTY.enemyHpMul };
+    e.hp = e.type.hp;
+    if (e.guardian) party.onGuardian(e);
+  }
   fx.burst(tmp.set(x, 0.2, z), typeId === 'spitter' ? P.leaf : P.dust, 10 + e.r * 8, { speed: 2.5, up: 2.5, size: 0.14, life: 0.6 });
   return e;
 }
@@ -602,6 +771,7 @@ const SLIMES = new Set(['small', 'purple', 'big']);
 function killEnemy(e, arrow, launch) {
   // Score now; the body inflates for a beat and then pops (see updateEnemies).
   e.dying = 0;
+  onKillParty(e, arrow);
   const pts = Math.round(e.type.score * FOCUS_MULT[state.focus]);
   state.score += pts;
   if (!e.practice) state.kills++;
@@ -683,7 +853,7 @@ function hitEnemy(e, arrow) {
   const guarded = LAB.guard && GUARDED.has(e.typeId) && !isOpen(e, side);
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
   // Spitter hood: front hits glance off unless it is winding up. A perfect shot breaks it.
-  if (e.hooded && side < -0.3 && !e.hoodOpen()) {
+  if (e.hooded && side < -0.3 && !e.hoodOpen() && !gearB.fx.has('ironbark')) {
     if (arrow.perfect) {
       e.breakHood();
       tally('hoodBreak');
@@ -698,7 +868,7 @@ function hitEnemy(e, arrow) {
       return 'deflect';
     }
   }
-  if (e.shelled && side < -0.3 && !arrow.perfect) {
+  if (e.shelled && side < -0.3 && !arrow.perfect && !gearB.fx.has('ironbark')) {
     e.blockT = 1;
     sfx.hit('block');
     hud.floater(at, 'Blocked', 'block');
@@ -721,7 +891,15 @@ function hitEnemy(e, arrow) {
     tag = 'weak';
     tally('weakHit');
   }
+  dmg *= gearB.dmgMul;
+  if (tag === 'weak' && gearB.fx.has('hawkeye')) dmg *= 1.5;
+  if (arrow.perfect && gearB.fx.has('widow')) dmg *= 1.5;
+  if (gearB.crit && Math.random() < gearB.crit) {
+    dmg *= 2;
+    if (!tag) tag = 'crit';
+  }
   e.hp -= dmg;
+  party.addThreat(e, player, dmg * (gearB.fx.has('quiet') ? 0.5 : 1));
   e.flash = 1;
   e.hitT = 1;
   if (arrow.bounced) tally('bankHit');
@@ -732,11 +910,13 @@ function hitEnemy(e, arrow) {
       state.perfects++;
       state.focus = Math.min(5, state.focus + 1);
       state.focusT = 4;
+      if (gearB.fx.has('focus')) healPlayer(2);
+      if (gearB.fx.has('gloop')) player.gloopT = 3;
     }
   }
   e.bar.set(Math.max(0, e.hp) / e.type.hp);
   tmp.copy(arrow.vel).setY(0).normalize();
-  const kb = arrow.perfect ? 22 : ARROW.knock(arrow.power);
+  const kb = (arrow.perfect ? 22 : ARROW.knock(arrow.power)) * (gearB.fx.has('heavy') && arrow.power >= 1 ? 2 : 1);
   e.kb.addScaledVector(tmp, kb / e.r / (e.type.kbResist || 1));
   if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
   const shown = String(Math.round(dmg * 10) / 10);
@@ -770,6 +950,7 @@ function updateThorns(dt) {
       damagePlayer(20, t.pos, 'a thorn spitter');
       gone = true;
     }
+    if (!gone && party.active && party.segHit(p0, t.pos, 20, segCircle)) gone = true;
     if (!gone) for (const c of world.colliders) if (Math.hypot(c.x - t.pos.x, c.z - t.pos.z) < c.r && c.h > 0.9) gone = true;
     if (gone) {
       fx.burst(t.pos, P.thorn, 5, { speed: 2, up: 1.5, size: 0.07, life: 0.35 });
@@ -788,6 +969,7 @@ function slamAt(p, radius, damage, by) {
   world.foliage.impulse(p.x, p.z, radius * 1.3);
   state.shake = Math.max(state.shake, 0.4);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(damage, p, by);
+  party.areaHit(p, radius, damage, by);
 }
 
 function golemSlam(e, radius) {
@@ -799,6 +981,7 @@ function golemSlam(e, radius) {
   world.foliage.impulse(p.x, p.z, radius * 1.3);
   state.shake = Math.max(state.shake, 0.3);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
+  party.areaHit(p, radius, 35, 'a mossy golem');
   if (LAB.guard) e.recover = COMBAT.golemOpen;
 }
 
@@ -832,7 +1015,24 @@ function updateShockwaves(dt) {
 }
 
 function damagePlayer(amount, from, by = '') {
-  if (player.invuln > 0 || state.over || rollIframes()) return;
+  if (player.invuln > 0 || state.over || rollIframes() || player.downed) return;
+  if (gearB.fx.has('bramble')) brambleAt(from);
+  if (state.bulwark > 0 || player.shield > 0) {
+    // Gear (Bulwark, Mossback Mantle) or a healer's shield takes the hit first.
+    if (state.bulwark > 0) {
+      state.bulwark--;
+      amount = 0;
+    } else {
+      const s = Math.min(player.shield, amount);
+      player.shield -= s;
+      amount -= s;
+    }
+    if (amount <= 0) {
+      player.invuln = TUNE.invuln;
+      hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), 'Absorbed', 'block');
+      return;
+    }
+  }
   state.killedBy = by;
   state.damageTaken += Math.min(amount, player.hp);
   state.focus = 0;
@@ -848,11 +1048,16 @@ function damagePlayer(amount, from, by = '') {
   sfx.hurt();
   state.shake = 0.35;
   fx.burst(tmp.set(player.pos.x, 1, player.pos.z), '#ff6b6b', 10, { speed: 3, up: 3, size: 0.1, life: 0.5 });
-  if (player.hp <= 0) gameOver();
+  if (player.hp <= 0) {
+    if (party.tryDownPlayer()) downPlayer();
+    else gameOver();
+  }
 }
 
 function gameOver() {
   state.over = true;
+  player.downed = false;
+  party.onEnd(false);
   player.drawing = false;
   player.deadT = 0;
   player.rollAge = -1;
@@ -870,7 +1075,10 @@ function winRun() {
   const bonus = 1000 * trial.tier + Math.round(player.hp) * 10;
   state.score += bonus;
   banner(`${tierLabel(trial.tier)} cleared<small>The forest lets you pass</small>`, 2.6);
+  party.onEnd(true);
   showEnd(true, bonus);
+  // The final chest: two picks from four, over the end card.
+  if (GEAR_ON) setTimeout(() => gearUI.openChest(chestRoll(trial.tier, null, Math.random, 4), 2, `${tierLabel(trial.tier)} cleared · final chest`), 1600);
 }
 
 // The end card, for a death and for a clear. It records the run against the personal
@@ -978,10 +1186,12 @@ function fireArrow() {
   // so the arrow travels exactly along the drawn indicator.
   const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
   const a = arrows.fire(origin, dir, player.draw, perfect);
+  if (perfect && gearB.fx.has('splitshot')) for (const sgn of [-1, 1]) arrows.fire(origin.clone(), dir.clone().applyAxisAngle(UP, sgn * 0.17), player.draw, true);
+  if (!perfect && player.draw >= 1 && gearB.fx.has('razortusk')) a.pierce = true;
   tally(perfect ? 'shotPerfect' : player.draw >= 1 ? 'shotFull' : player.draw >= 0.5 ? 'shotHalf' : 'shotTap');
   // Nock beat: a short re-nock after every arrow. A short draw is short and soft by the
   // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
-  player.nockT = COMBAT.nockTime;
+  player.nockT = COMBAT.nockTime * (gearB.fx.has('quick') ? 0.6 : 1);
   sfx.release(player.draw, perfect);
   state.shots++;
   flow.onShot();
@@ -1016,6 +1226,12 @@ function endSlide() {
 const rollIframes = () => rolling() && player.rollAge >= TUNE.rollIframeStart && player.rollAge <= TUNE.rollIframeEnd;
 
 function updatePlayer(dt) {
+  if (player.downed) {
+    // Down in a party: no input until a teammate picks you up.
+    dashBufferT = 0;
+    slideBufferT = 0;
+    mouseDown = false;
+  }
   // Aim at the mouse projected onto the arrow-height plane.
   raycaster.setFromCamera(mouse, camera);
   if (raycaster.ray.intersectPlane(aimPlane, aimPoint)) {
@@ -1359,7 +1575,7 @@ function updateEnemies(dt) {
       e.kb.multiplyScalar(Math.pow(0.002, dt));
       if (e.stun <= 0) e.group.rotation.z = 0;
     } else {
-      e.update(dt, enemyCtx);
+      e.update(dt, party.ctxFor(e, enemyCtx));
     }
     // Hit reaction: a quick squash that springs back.
     if (e.hitT > 0) {
@@ -1413,6 +1629,7 @@ function updateEnemies(dt) {
     // Contact uses a slightly shrunk enemy hurtbox against the small player hurtbox.
     const reach = a.hurtbox().r * 0.85 + TUNE.playerHurtR;
     if (!(a.dying >= 0) && dx * dx + dz * dz < reach * reach && a.canHurt()) damagePlayer(a.type.contact, a.pos, a.type.label ? `a ${a.type.label.toLowerCase()}` : 'a slime');
+    if (party.active && !(a.dying >= 0) && !a.dead) party.contact(a);
   }
 }
 
@@ -1429,6 +1646,7 @@ function updateWaves(dt) {
       state.waveHit = false;
       state.spawnT = 0.3;
       state.waveT = 0;
+      state.bulwark = gearB.fx.has('mossback') ? 2 : gearB.fx.has('bulwark') ? 1 : 0;
       banner(`Wave ${state.wave}<small>${WAVES[state.wave - 1].line}</small>`);
     }
   } else {
@@ -1456,6 +1674,7 @@ function updateWaves(dt) {
       player.hp = Math.min(TUNE.maxHp, player.hp + heal);
       player.bar.set(player.hp / TUNE.maxHp);
       if (heal) hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `+${heal}`, 'heal');
+      party.onWaveClear(player);
       banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, Math.min(2.2, state.phaseT));
     }
   }
@@ -1578,6 +1797,8 @@ const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, cam
 let frames = 0;
 applyTier();
 player.hp = TUNE.maxHp;
+if (!SHOT) party.reset(trial.tier);
+else party.setActive(false);
 if (SHOT) stageShot();
 camTarget.copy(player.pos);
 
@@ -1590,7 +1811,7 @@ function frame() {
   noteWave(state.wave);
   hud.frame(realDt);
   let dt = Math.min(realDt, 1 / 30);
-  if (state.paused) dt = 0;
+  if (state.paused || gearUI.open) dt = 0;
   if (SHOT) dt = frames < 40 ? 1 / 60 : 0;
   frames++;
 
@@ -1640,6 +1861,15 @@ function step(dt) {
   if (!state.over && state.wave > 0) state.runTime += dt;
   world.update(state.time);
   updatePlayer(dt);
+  if (player.gloopT > 0) {
+    player.gloopT -= dt;
+    player.dashCd = 0;
+  }
+  party.update(dt, { player, enemies, collide: collideCircle, playR: PLAY_R });
+  if (state.chests && state.chests.length && !enemies.length && !state.toSpawn && !gearUI.open && !state.over) {
+    const name = state.chests.shift();
+    gearUI.openChest(chestRoll(trial.tier, name), 1, `${name} dropped a chest`);
+  }
   updateEnemies(dt);
   updateOpenCue(dt);
   updateWaves(dt);
@@ -1657,6 +1887,8 @@ function step(dt) {
   fx.update(dt);
   updateCamera(dt);
   hud.update(dt, hudCtx);
+  party.updateHud(dt, state.over || state.paused);
+  updateDownUi(dt);
   guardianBar.update(dt, enemies);
   drawHitboxes();
 }
