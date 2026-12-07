@@ -22,7 +22,7 @@ npm run coop     # two hunters on one device: join, own input, down and pick-up,
 npm run warmup   # the first-run warm-up can be finished: five steps, the guarded target, Enter skips
 npm run settings # the settings plaque: each row applies and is remembered, with mouse, controller and touch
 npm run sound    # renders every sound effect and music mood offline and measures it (levels, tuning, tells)
-npm run samelook # old render path against the fast one, pixel by pixel (about 10 minutes, run by hand)
+npm run samelook # the render path in use against the experimental one (?fast=1), pixel by pixel (about 10 minutes, run by hand)
 npm run rules    # the trial's difficulty rules do what they say, for the hunter and the AI teammates
 ```
 
@@ -42,15 +42,21 @@ repeated, and run `npm run perf` before and after adding world detail.
 
 Speed work must not change the picture (Noah, 7 December: the game has to run better
 at the same visual detail; lowering settings is not the answer). `npm run samelook`
-is the proof: it loads staged stills twice, once with `?fast=0` (the old path) and once
-without, with fixed dice and a clock that counts frames, and compares every pixel. On
-7 December the sun's shadow work (src/shadows.js) differed from the old path by at most
-1 level of 255 on about 0.02% of pixels, and two of its three parts by nothing at all.
+is the proof: it loads staged stills twice, once with `?fast=0` (the path the game
+draws with) and once with `?fast=1` (the experiments in src/shadows.js), with fixed
+dice and a clock that counts frames, and compares every pixel.
 `node tools/samelook.mjs A B` compares any two query strings, and `OUT=dir` writes the
-stills and a difference image. When you make rendering cheaper, put the old way behind
-a switch in `FAST`, run this, and quote its table in the pull request. A real machine
-reports what a change is worth with `?gpu=1` (milliseconds on the graphics card per
-pass); open it again with `&fast=0` to compare.
+stills and a difference image.
+
+Same picture is half of the proof. The other half is time on a real graphics card:
+`?gpu=1` shows milliseconds per render pass. The cloud's software renderer is not a
+stand-in: on 7 December the shadow experiments made it about a tenth faster, and the
+same build was slower on a real card (RTX 2070 at 1920 x 901: 2.5 ms a frame with
+`?fast=1`, 2.3 ms with `?fast=0`). So they are off by default. A cheaper render path
+goes behind a switch in `FAST`, off, and is turned on by default only with the
+samelook table and `?gpu=1` numbers from a real card in the pull request. That card
+drew the frame in about the same time at one 64th of the pixels, so on a strong card
+the cost is draw calls and fixed passes, not pixels; a weak card has not been measured.
 
 `npm run mechanics` plays one scripted scenario per combat mechanic (shot tiers,
 perfect window, steady hold, pierce, weak points, ricochet, wall slam, bow curve, nock
@@ -116,12 +122,6 @@ controller's highlight and a phone-sized touch screen can use it. It runs on eve
 request. A new setting is a row: `settings.add({...})` from the module that owns the
 option (see the top of `src/settings.js`), not a new screen.
 
-`npm run rules` turns each difficulty rule of the trial by hand (`RULES` in
-`src/trial.js`: creature damage, creature health, teammate healing, how well the tank
-holds creatures, pick-ups per run, healing between waves) with the AI teammates on and
-checks what it did. It checks the rule, not today's value. It runs on every pull request.
-For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
-
 `npm run sound` is how sound is checked where nobody can hear it. It renders every sound
 effect and every music mood of every style through the game's real mix into an
 OfflineAudioContext and reads the numbers: nothing silent, nothing clipping, the bow
@@ -135,6 +135,11 @@ every pull request. `node tools/sound.mjs --clips <dir>` also writes listenable 
 clip per music style, a sheet of the sound effects). It cannot say whether anything sounds
 good: that is for Noah's ears. A new sound effect gets a line in `CUES` in
 `tools/sound.mjs`; a new creature gets its tell in `tellOf` in `src/soundscape.js`.
+`npm run rules` turns each difficulty rule of the trial by hand (`RULES` in
+`src/trial.js`: creature damage, creature health, teammate healing, how well the tank
+holds creatures, pick-ups per run, healing between waves) with the AI teammates on and
+checks what it did. It checks the rule, not today's value. It runs on every pull request.
+For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 
 ## Landing work
 
@@ -188,7 +193,7 @@ good: that is for Noah's ears. A new sound effect gets a line in `CUES` in
 | `src/styles.js` | The toon art style: palette, materials, lighting, post settings |
 | `src/post.js` | Ink outlines, grade, vignette, tone mapping. For the glade it also rebuilds world position from depth to draw cloud shadows and the fog of war, with no extra scene pass |
 | `src/atmosphere.js` | The glade's light and sky: one warm low sun with soft shadows, cool sky fill, split-tone grade, cloud shadows that drift downwind, the painted rim shade under the tree line (the forest ring casts no real shadow, or tall trees would darken half the glade), soft bloom. Values in `ATMO`, tuned in the panel (Atmosphere); `?atmo=key:value,...` overrides them for stills |
-| `src/shadows.js` | The sun's soft shadows for less work, same picture: draws the shadow map itself before the scene (only the part of the map the view can see), builds a small cover map from it so fragments in plain sun or deep shade skip the 12 filter samples, and holds the filter shader. `FAST` switches each part (`?fast=0` is the old path), `SHADOW.taps` is the sample count. Every light in the glade scene must be on layer 30 (createSunShadow does this for the lights that exist when it is called) |
+| `src/shadows.js` | Holds the sun's soft-shadow filter shader (`SHADOW.taps` is the sample count), and four experiments that draw the same shadows for less work, all OFF by default because they did not pay on a real card: a cover map so fragments in plain sun or deep shade skip the 12 filter samples, drawing only the casters the view can see, cheaper sample math, and drawing the shadow map ahead of the scene. `FAST` switches each (`?fast=1` turns all on). With `once` on, every light in the glade scene must be on layer 30 (createSunShadow does this for the lights that exist when it is called) |
 | `src/gpuclock.js` | `?gpu=1`: milliseconds on the graphics card per render pass, shown in a corner and in `window.__gpu`. `?gpu=4` renders each frame four times for steadier numbers on a strong card |
 | `src/vision.js` | Fog of war: what the hunter can see (a radius, minus sight shadows behind cover with `sight: true` or `h > 0.9`), which creatures, bars and shots are drawn, and the sight mask that post.js dims hidden ground with. Values in `FOG` (panel: Fog of war). `vision.fade = 0` lifts it for a title shot or cutscene |
 | `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
@@ -210,7 +215,7 @@ good: that is for Noah's ears. A new sound effect gets a line in `CUES` in
 | `src/gamepad.js` | Controllers (Gamepad API, standard mapping): one source of `src/input.js` per physical pad. Left stick moves, right stick aims, RT or RB draws, LB or A rolls, LT or B slides, Start pauses, d-pad up and down zoom, R3 and d-pad left and right give party orders. Light aim assist for the stick only (`assistPull`), rumble, and in menus a button sends the key that screen already listens for (`MENU`). Values in `PAD` (panel: Controller) |
 | `src/padui.js` | What a controller changes on screen: `<kbd>` key hints show the pad's buttons while a pad is in use (`RULES` maps a key to a button), and screens made of buttons get a highlight the d-pad moves and A presses |
 | `src/wind.js` | The one wind field (direction, gusts, travelling fronts) for grass, trees and clouds: `windAt` in GLSL and in JavaScript |
-| `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars. Every health bar is cut into segments of a fixed amount of health (Noah, 7 December): `HP_SEG` holds the health per segment (hunter and party 20, creatures 1, guardians 5) and the guardian bar and party frames read it too. Pass `max` and `seg` to `HpBar` for a new bar |
+| `src/fx.js` | Particles, arrows with swept hit tests, floating HP bars. Every health bar is cut into segments of a fixed amount of health (Noah, 7 December): `HP_SEG` holds the health per segment (hunter and party 20, creatures 1, guardians 5) and the guardian bar and party frames read it too. Pass `max` and `seg` to `HpBar` for a new bar. Bars are drawn last, over the finished picture (`barOverlay`, a small scene `post.js` draws after the composite), so no model, ink outline or effect covers them; `bar.fit(model)` then `bar.floatY` puts a bar over the top of a hunter or hero whatever its build |
 | `src/hud.js`, `src/style.css` | Screen HUD, pause menu, run summary. During play the screen is almost bare (Noah, 6 December): a guardian's name and health at the top while one lives, the draw ring at the cursor, health and roll on the bar over the hunter, no bar at the bottom, no map, no aim line and no bounce preview (Noah, 7 December: arrows still ricochet, the path is not drawn). Damage numbers and other popups are sized in em from one base on `#floaters` (`POPUP.size` in the panel). Theme tokens (wood plaques, brass edges, Cinzel headings) live at the top of style.css: reuse them for menus and cards |
 | `src/trialtrack.js` | The trial track: a bead per wave, diamonds for guardians, the current wave as a ring with one segment per creature, a sweep for the rest between waves. It shows under the wave banner between waves and as a wave begins, then leaves |
 | `src/edge-arrows.js` | Arrows on the screen edge that point at creatures in sight but out of view. They respect the fog of war; `EDGE` holds the switches (tuning panel, Edge arrows) |
@@ -235,7 +240,7 @@ good: that is for Noah's ears. A new sound effect gets a line in `CUES` in
 | `tools/warmup.mjs` | Warm-up check: the five first-run steps through real input, and Enter as skip |
 | `tools/settings.mjs` | Settings check: every row applies and persists; mouse, controller and phone |
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
-| `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): old render path against the fast one on seven staged views, pixel by pixel |
+| `tools/samelook.mjs` | Same-look check (`npm run samelook`, run by hand): the render path in use (`?fast=0`) against the experimental one (`?fast=1`) on seven staged views, pixel by pixel |
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
@@ -246,13 +251,12 @@ URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a 
 in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills),
 `?touch=1` forces the touch controls and phone settings on and `?touch=0` off,
 `?quality=mobile` or `?quality=high` forces a render preset,
-`?fast=0` draws with the old render path and `?fast=cover:0,fit:0,fold:0,once:0` turns its parts
-off one by one (src/shadows.js), `?fast=show:1` paints black where the soft-shadow
-samples are still paid, `?gpu=1` shows milliseconds per render pass,
+`?fast=1` turns on the shadow experiments in src/shadows.js and `?fast=fold:1` or
+`?fast=cover:1,once:1` single ones (off by default), `?fast=cover:1,once:1,show:1` paints
+black where the soft-shadow samples are still paid, `?gpu=1` shows milliseconds per render pass,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
 still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
-`?music=hearth`, `?music=still` or `?music=drums` picks the music style,
-`?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
+`?music=hearth`, `?music=still` or `?music=drums` picks the music style, `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 

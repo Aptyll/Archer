@@ -57,9 +57,9 @@ jobs:
       - name: Settings check
         if: ${{ !cancelled() }}
         run: node tools/settings.mjs
-      - name: Trial rules check
-        if: ${{ !cancelled() }}
-        run: node tools/rules.mjs
       - name: Sound check
         if: ${{ !cancelled() }}
         run: node tools/sound.mjs
+      - name: Trial rules check
+        if: ${{ !cancelled() }}
+        run: node tools/rules.mjs
