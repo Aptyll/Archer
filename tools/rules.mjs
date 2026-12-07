@@ -173,11 +173,10 @@ function suite() {
 
   // ---- heal: health recovered between waves ----
   {
-    set({ heal: 0.4 });
+    set({ heal: 0.4, allyHeal: 0 }); // the healer adds nothing, so the heal is read alone
     clear();
     for (const m of members()) m.pos.set(-15, 0, -15);
     player.pos.set(0, 0, 0);
-    player.hp = 85; // above the line where the healer steps in
     state.waveHit = false;
     // Let one wave arrive, then clear it.
     state.phase = 'intermission';
@@ -189,33 +188,41 @@ function suite() {
       player.invuln = 1e9;
       state.waveHit = false;
     }
-    const before = player.hp;
     window.__killAll();
+    player.hp = 50;
+    player.hot = 0;
     for (let i = 0; i < 240 && state.phase === 'fight'; i++) {
       state.time += DT;
       g.step(DT);
     }
-    const got = player.hp - before;
-    check('heal scales the health recovered between waves', state.phase === 'intermission' && got === 10, `a clean wave gives 25, at 0.4 the hunter got ${got}`);
+    const got = player.hp - 50;
+    check('heal scales the health recovered between waves', state.phase === 'intermission' && Math.abs(got - 10) < 0.01, `a clean wave gives 25, at 0.4 the hunter got ${round(got)}`);
   }
 
   // ---- pickups: a hunter is picked up this many times, then a fall ends the run ----
   {
     set({ pickups: 1 });
     clear();
+    // The teammates stand far off while the slime does its work, so neither a heal nor
+    // a kill gets in its way; then they are put next to the fallen hunter.
     const fall = () => {
       player.pos.set(0, 0, 0);
-      for (const m of members()) m.pos.set(1.2, 0, 1.2);
+      for (const m of members()) m.pos.set(-14, 0, -14);
       tick(2);
       player.invuln = 0;
+      player.shield = 0;
       player.hp = 1;
       const e = place('small', 0.3, 0);
-      for (let i = 0; i < 240 && !player.downed && !state.over; i++) tick();
+      for (let i = 0; i < 480 && !player.downed && !state.over; i++) {
+        for (const m of members()) m.pos.set(-14, 0, -14);
+        tick();
+      }
       e.dead = true;
     };
     fall();
-    const downFirst = player.downed && !state.over;
+    const downFirst = !!player.downed && !state.over;
     const left = party.pickupsLeft(player);
+    for (const m of members()) m.pos.set(1.2, 0, 1.2);
     for (let i = 0; i < 900 && player.downed && !state.over; i++) tick();
     const backUp = !player.downed && player.hp > 0 && !state.over;
     fall();
