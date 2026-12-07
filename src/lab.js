@@ -2,7 +2,6 @@
 // change can be felt against the current build. Open the panel with L, or pass
 // ?lab=skewer (or ?lab=all). Decided experiments graduate to combat.js.
 export const LAB_DEFS = [
-  ['guard', 'Guard and opening', 'Tough creatures take 1 damage until their opening (cool ring): boar stunned or skidding, golem after its slam or from behind, beetle from behind, spitter mid-spit'],
   ['skewer', 'Multi-kill callouts', 'One arrow, several kills: callout, bonus renown, bigger hit stop'],
 ];
 

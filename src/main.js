@@ -494,7 +494,7 @@ async function toggleGui() {
   }
   {
     const c = gui.addFolder('Combat rules');
-    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 0.1], ['guardShare', 0, 1, 0.01], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
   }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
@@ -650,55 +650,47 @@ function hitSide(e, arrow) {
   return d.dot(f);
 }
 
-// Lab (guard and opening): a tough creature that is not open only takes chip damage.
-// Its opening is the moment its tell or its weak side gives you: a boar stunned on
-// cover or skidding, a golem after its slam or from behind, a beetle from behind,
-// a spitter mid-spit or with its hood broken.
+// Guard and opening: a tough creature that is not open only takes chip damage (a third
+// of the arrow, at most COMBAT.guardChip). Its opening is the moment its tell or its weak
+// side gives you: a boar stunned on cover or skidding, a golem after its slam or from
+// behind, a beetle from behind, a spitter mid-spit, from behind, or with its hood broken.
+// Anything stunned is open, so a wall slam makes an opening too.
 const GUARDED = new Set(['boar', 'beetle', 'golem', 'spitter']);
 function isOpen(e, side) {
   if (e.stun > 0) return true;
   if (e.typeId === 'boar') return e.state === 'skid' || !!e.weakNow?.();
   if (e.typeId === 'golem') return e.recover > 0 || side > 0.45;
   if (e.typeId === 'beetle') return side >= -0.3;
-  if (e.typeId === 'spitter') return !e.hooded || e.hoodOpen();
+  if (e.typeId === 'spitter') return !e.hooded || e.hoodOpen() || side >= -0.3;
   return true;
 }
 // The ring shows what an arrow from where the archer stands would meet.
 function updateOpenCue(dt) {
   const list = [];
-  if (LAB.guard) {
-    for (const e of enemies) {
-      if (!GUARDED.has(e.typeId) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
-      const dx = e.pos.x - player.pos.x;
-      const dz = e.pos.z - player.pos.z;
-      const d = Math.hypot(dx, dz) || 1;
-      list.push({ e, open: isOpen(e, (dx * Math.sin(e.yaw || 0) + dz * Math.cos(e.yaw || 0)) / d) });
-    }
+  for (const e of enemies) {
+    if (!GUARDED.has(e.typeId) || e.dying >= 0 || e.dead || e.spawn < 1) continue;
+    const dx = e.pos.x - player.pos.x;
+    const dz = e.pos.z - player.pos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    list.push({ e, open: isOpen(e, (dx * Math.sin(e.yaw || 0) + dz * Math.cos(e.yaw || 0)) / d) });
   }
   openCue.update(dt, list);
 }
 
 function hitEnemy(e, arrow) {
   const side = hitSide(e, arrow);
-  const guarded = LAB.guard && GUARDED.has(e.typeId) && !isOpen(e, side);
+  const tough = GUARDED.has(e.typeId);
+  const guarded = tough && !isOpen(e, side);
   const at = new THREE.Vector3(e.pos.x, e.barHeight() - 0.2, e.pos.z);
-  // Spitter hood: front hits glance off unless it is winding up. A perfect shot breaks it.
-  if (e.hooded && side < -0.3 && !e.hoodOpen()) {
-    if (arrow.perfect) {
-      e.breakHood();
-      tally('hoodBreak');
-      hud.floater(at, 'Hood broken', 'crit');
-      fx.burst(arrow.pos, P.leaf, 12, { speed: 3.5, up: 3, size: 0.1, life: 0.6 });
-    } else {
-      e.blockT = 1;
-      hud.floater(at, 'Blocked', 'block');
-      fx.burst(arrow.pos, '#ffffff', 6, { speed: 3, up: 2, size: 0.05, life: 0.25 });
-      sfx.hit('block');
-      tally('hoodBlock');
-      return 'deflect';
-    }
+  // Spitter hood: a perfect shot into it breaks it, and the spitter stays open after.
+  if (e.hooded && guarded && arrow.perfect) {
+    e.breakHood();
+    tally('hoodBreak');
+    hud.floater(at, 'Hood broken', 'crit');
+    fx.burst(arrow.pos, P.leaf, 12, { speed: 3.5, up: 3, size: 0.1, life: 0.6 });
   }
-  if (e.shelled && side < -0.3 && !arrow.perfect) {
+  // A shell on a creature outside the guard rule (a guardian) still turns arrows away.
+  if (!tough && e.shelled && side < -0.3 && !arrow.perfect) {
     e.blockT = 1;
     sfx.hit('block');
     hud.floater(at, 'Blocked', 'block');
@@ -708,10 +700,11 @@ function hitEnemy(e, arrow) {
   let dmg = arrow.dmg;
   let tag = arrow.perfect ? 'perfect' : dmg >= 3 ? 'crit' : '';
   if (guarded) {
-    dmg = arrow.perfect ? COMBAT.guardChipPerfect : COMBAT.guardChip;
+    dmg = Math.round(Math.min(COMBAT.guardChip, arrow.dmg * COMBAT.guardShare) * 100) / 100;
     tag = 'block';
+    e.blockT = 1;
     tally('guardHit');
-  } else if (LAB.guard && GUARDED.has(e.typeId)) tally('openHit');
+  } else if (tough) tally('openHit');
   if (e.weakNow?.() && !guarded) {
     dmg *= 2;
     tag = 'weak';
@@ -799,7 +792,7 @@ function golemSlam(e, radius) {
   world.foliage.impulse(p.x, p.z, radius * 1.3);
   state.shake = Math.max(state.shake, 0.3);
   if (Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < radius + TUNE.playerHurtR) damagePlayer(35, p, 'a mossy golem');
-  if (LAB.guard) e.recover = COMBAT.golemOpen;
+  e.recover = COMBAT.golemOpen; // how long the golem stays open after its slam
 }
 
 const waves = [];

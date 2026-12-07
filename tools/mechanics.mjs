@@ -153,6 +153,9 @@ function suite() {
   // ---- 1. Shot tiers ------------------------------------------------------
   // Builds with the bow curve: range and damage grow smoothly with the draw, no steps.
   const curve = typeof ARROW.rangeMin === 'number';
+  // Builds where guard and opening is a default rule: tough creatures only take chip damage until open.
+  const COMBAT = g.COMBAT;
+  const guardRule = typeof g.isOpen === 'function' && !!COMBAT && typeof COMBAT.guardShare === 'number' && !(g.LAB && 'guard' in g.LAB);
   const tiers = {};
   let snapShots = false;
   for (const [kind, power, perfect] of [['tap', 0.2, false], ['half', 0.6, false], ['full', 1, false], ['perfect', 1, true]]) {
@@ -292,7 +295,8 @@ function suite() {
     tick(30); // let it turn to face the player
     const a = shoot('full');
     fly(a);
-    check('Spitter hood blocks a front shot', e.hp === e.type.hp && a && a.dead === true, `hp ${e.hp} of ${e.type.hp}, arrow deflected=${!!(a && a.dead)}`);
+    if (guardRule) check('Guard: a full shot into the spitter hood chips guardChip', round(e.type.hp - e.hp) === COMBAT.guardChip, `dealt ${round(e.type.hp - e.hp)}, design says ${COMBAT.guardChip}`);
+    else check('Spitter hood blocks a front shot', e.hp === e.type.hp && a && a.dead === true, `hp ${e.hp} of ${e.type.hp}, arrow deflected=${!!(a && a.dead)}`);
     reset();
     const e2 = place('spitter', 0, -7, { cd: 99 });
     aim = [0, -7];
@@ -469,7 +473,6 @@ function suite() {
   }
 
   // ---- 9b. Nock beat and slime lunge (builds with the decided combat rules) ----
-  const COMBAT = g.COMBAT;
   if (COMBAT) {
     // Nock beat: after a release the bow cannot start a new draw for nockTime.
     reset();
@@ -544,18 +547,103 @@ function suite() {
     const shots = [];
     for (const [kind, yaw] of [['full', 0], ['perfect', 0], ['full', Math.PI]]) {
       reset();
-      // Stunned so it holds its facing: yaw 0 looks at the player, PI shows its back.
-      const e = place('beetle', 0, -7, { yaw, stun: 30 });
-      aim = [0, -7];
+      // yaw 0 looks at the player, PI shows its back. Under the guard rule a stun would
+      // open it, so there it is left awake: it turns too slowly to hide its back in time.
+      const e = place('beetle', 0, -7, guardRule ? { yaw, cd: 99 } : { yaw, stun: 30 });
+      aim = () => [e.pos.x, e.pos.z];
       const a = shoot(kind);
       fly(a);
-      shots.push({ dealt: e.type.hp - e.hp, deflected: !!(a && a.dead) });
+      shots.push({ dealt: round(e.type.hp - e.hp), deflected: !!(a && a.dead) });
     }
-    check('Beetle shell blocks a front shot', shots[0].dealt === 0 && shots[0].deflected, `front full shot dealt ${shots[0].dealt}, deflected=${shots[0].deflected}`);
-    check('Perfect shot goes through the beetle shell', shots[1].dealt === ARROW.perfectDamage, `front perfect shot dealt ${shots[1].dealt}, design says ${ARROW.perfectDamage}`);
+    if (guardRule) {
+      check('Guard: a full shot into the beetle shell chips guardChip', shots[0].dealt === COMBAT.guardChip, `front full shot dealt ${shots[0].dealt}, design says ${COMBAT.guardChip}`);
+      check('Guard: a perfect shot into the beetle shell chips guardChip too', shots[1].dealt === COMBAT.guardChip, `front perfect shot dealt ${shots[1].dealt}, design says ${COMBAT.guardChip}`);
+    } else {
+      check('Beetle shell blocks a front shot', shots[0].dealt === 0 && shots[0].deflected, `front full shot dealt ${shots[0].dealt}, deflected=${shots[0].deflected}`);
+      check('Perfect shot goes through the beetle shell', shots[1].dealt === ARROW.perfectDamage, `front perfect shot dealt ${shots[1].dealt}, design says ${ARROW.perfectDamage}`);
+    }
     check('Beetle takes normal damage from behind', shots[2].dealt === ARROW.damage(1, false), `full shot into the back dealt ${shots[2].dealt}, design says ${ARROW.damage(1, false)}`);
   } catch (err) {
     note('Bark beetle checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+  }
+
+  // ---- 10b. Guard and opening (builds where it is a default rule) ---------------
+  if (guardRule) {
+    try {
+      // Draw to the perfect moment, let `open` change the creature, then release.
+      const shootInto = (open) => {
+        const before = new Set(arrows.list);
+        g.setMouseDown(true);
+        for (let i = 0; i < 900 && !(player.draw >= 1 && player.fullAge >= 0); i++) tick();
+        if (open) open();
+        g.setMouseDown(false);
+        tick();
+        const a = arrows.list.find((x) => !before.has(x)) || null;
+        fly(a);
+        return a;
+      };
+      const share = round(Math.min(COMBAT.guardChip, ARROW.damage(1, true) * COMBAT.guardShare));
+      // Boar: guarded while it trots, open while it skids after a missed charge.
+      reset();
+      const b1 = place('boar', lane.x * 6, lane.z * 6, { yaw: Math.atan2(-lane.x, -lane.z), cd: 99 });
+      aim = () => [b1.pos.x, b1.pos.z];
+      shootInto();
+      check('Guard: a perfect shot into a trotting boar only chips', round(b1.type.hp - b1.hp) === share, `dealt ${round(b1.type.hp - b1.hp)}, design says ${share}`);
+      reset();
+      const b2 = place('boar', lane.x * 6, lane.z * 6, { yaw: Math.atan2(-lane.x, -lane.z), cd: 99 });
+      aim = () => [b2.pos.x, b2.pos.z];
+      shootInto(() => Object.assign(b2, { state: 'skid', t: 0 }));
+      check('Opening: a skidding boar takes the full perfect shot', gone(b2) || round(b2.type.hp - b2.hp) === ARROW.perfectDamage, `dealt ${round(b2.type.hp - b2.hp)} of ${b2.type.hp} health, design says ${ARROW.perfectDamage}`);
+      // Golem: guarded from the front while it walks.
+      reset();
+      const g1 = place('golem', lane.x * 7, lane.z * 7, { yaw: Math.atan2(-lane.x, -lane.z), slamCd: 99 });
+      aim = () => [g1.pos.x, g1.pos.z];
+      shootInto();
+      check('Guard: a perfect shot into a walking golem only chips', round(g1.type.hp - g1.hp) === share, `dealt ${round(g1.type.hp - g1.hp)}, design says ${share}`);
+      // Golem: how long it stays open after its slam.
+      reset();
+      aim = null;
+      const g2 = place('golem', lane.x * 2, lane.z * 2, { yaw: Math.atan2(-lane.x, -lane.z), slamCd: 0 });
+      let openFor = 0;
+      let slammed = false;
+      for (let i = 0; i < 400; i++) {
+        tick();
+        if (g2.recover > 0) {
+          slammed = true;
+          if (g.isOpen(g2, -1)) openFor += DT;
+        } else if (slammed) break;
+      }
+      check('Opening: a golem stays open for golemOpen after its slam', slammed && Math.abs(openFor - COMBAT.golemOpen) <= 0.06, slammed ? `open for ${round(openFor)} s, design says ${COMBAT.golemOpen} s` : 'the golem never slammed');
+      // Spitter: open while it winds up its spit.
+      reset();
+      const s1 = place('spitter', lane.x * 7, lane.z * 7, { cd: 99 });
+      aim = () => [s1.pos.x, s1.pos.z];
+      tick(30);
+      const before = new Set(arrows.list);
+      g.setMouseDown(true);
+      for (let i = 0; i < 900 && !(player.draw >= 1 && player.fullAge > ARROW.perfectWindow + 0.05); i++) tick();
+      s1.wind = 0.5;
+      g.setMouseDown(false);
+      tick();
+      fly(arrows.list.find((x) => !before.has(x)) || null);
+      check('Opening: a spitter hit mid-spit takes the full shot', gone(s1) || round(s1.type.hp - s1.hp) === ARROW.damage(1, false), `dealt ${round(s1.type.hp - s1.hp)}, design says ${ARROW.damage(1, false)}`);
+      // Quick shots chip less than a full one, so plinking a guard is slow.
+      reset();
+      const g3 = place('golem', lane.x * 5, lane.z * 5, { yaw: Math.atan2(-lane.x, -lane.z), slamCd: 99 });
+      aim = () => [g3.pos.x, g3.pos.z];
+      const q = shoot('half');
+      fly(q);
+      const wantQ = q ? round(Math.min(COMBAT.guardChip, ARROW.damage(q.power) * COMBAT.guardShare)) : -1;
+      check('Guard: a half draw chips less than a full one', q && round(g3.type.hp - g3.hp) === wantQ && wantQ < COMBAT.guardChip, `dealt ${round(g3.type.hp - g3.hp)}, design says ${wantQ} (a third of the arrow, at most ${COMBAT.guardChip})`);
+      // A stunned creature is open, whatever stunned it.
+      reset();
+      const b3 = place('boar', lane.x * 6, lane.z * 6, { yaw: Math.atan2(-lane.x, -lane.z), cd: 99, stun: 5 });
+      aim = () => [b3.pos.x, b3.pos.z];
+      fly(shoot('full'));
+      check('Opening: a stunned boar takes the full shot', round(b3.type.hp - b3.hp) === ARROW.damage(1, false), `dealt ${round(b3.type.hp - b3.hp)}, design says ${ARROW.damage(1, false)}`);
+    } catch (err) {
+      note('Guard and opening checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+    }
   }
 
   // ---- 11. Tusk boar charge -------------------------------------------------
