@@ -35,6 +35,7 @@ export function hudGui(gui) {
   f.add(HP_SEG, 'creature', 1, 5, 1).name('Creature: health per segment');
   f.add(HP_SEG, 'guardian', 1, 20, 1).name('Guardian: health per segment');
   f.add(HP_SEG, 'gap', 0.01, 0.06, 0.002).name('Gap width (m)');
+  f.add(HP_SEG, 'lift', 0.3, 1.5, 0.05).name('Bar height over hunters, heroes (m)');
   f.add(POPUP, 'size', 0.6, 2, 0.05).name('Popup size').onChange(applyPopup);
   return f;
 }

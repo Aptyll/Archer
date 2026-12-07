@@ -338,7 +338,48 @@ export const HP_SEG = {
   creature: 1, // slimes, boars, golems: one segment per point, a full draw takes three
   guardian: 5, // named guardians, over their head and on the bar at the top
   gap: 0.024, // width of a cut on the bars in the world, metres
+  lift: 0.8, // a hunter's or hero's bar floats this far over the top of the model, metres
 };
+
+// Health bars are drawn last, over the finished picture (Noah, 7 December: "make sure
+// healthbars are on top of player models"). They live in this small scene of their
+// own, which post.js draws after the ink outlines, the fog of war and the grade, so no
+// model, outline or effect can cover a bar or cross it.
+export const barOverlay = new THREE.Scene();
+
+// How high a model reaches on screen. The camera looks down at an angle, so a part
+// that sticks out away from the camera (a hood tip, a staff) shows as high as a
+// taller part would. `top` is the model's height; `reach` is the height a bar needs
+// to clear the model whichever way it faces (height plus distance from the middle
+// times the tangent of the camera pitch). Measured once per model, in metres over
+// the model's origin.
+let viewTan = Math.tan(THREE.MathUtils.degToRad(55));
+export const setBarView = (pitch) => (viewTan = Math.tan(pitch));
+const _mv = new THREE.Vector3();
+const _mo = new THREE.Vector3();
+export function measureModel(root) {
+  root.updateWorldMatrix(true, true);
+  _mo.setFromMatrixPosition(root.matrixWorld);
+  let top = 0;
+  let reach = 0;
+  const walk = (o) => {
+    if (!o.visible && o !== root) return; // a hunter blinks while unhurtable: still measure it
+    // Layer 0 only: rings and decals under the feet are drawn on layer 1.
+    if (o.isMesh && o.layers.mask & 1 && o.geometry.attributes.position) {
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        _mv.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+        const y = _mv.y - _mo.y;
+        if (y > top) top = y;
+        const r = y + Math.hypot(_mv.x - _mo.x, _mv.z - _mo.z) * viewTan;
+        if (r > reach) reach = r;
+      }
+    }
+    for (const c of o.children) walk(c);
+  };
+  walk(root);
+  return { top, reach };
+}
 
 const barBgGeo = new THREE.PlaneGeometry(1, 1);
 const barFillGeo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
@@ -414,7 +455,21 @@ export class HpBar {
     this.lagFrac = 1;
     this.layers = this.group.layers;
     this.group.layers.set(1);
-    parentScene.add(this.group);
+    this.model = null;
+    // `parentScene` is kept for the callers; every bar goes in the overlay scene.
+    barOverlay.add(this.group);
+  }
+
+  // Fit the bar to a model: `floatY` is then the height to pass to update(). It sits
+  // HP_SEG.lift over the top of the model, and never higher than just clear of the
+  // part that reaches highest on screen.
+  fit(root) {
+    this.model = measureModel(root);
+    return this;
+  }
+
+  get floatY() {
+    return this.model ? Math.min(this.model.top + HP_SEG.lift, this.model.reach + 0.1) : null;
   }
 
   set(frac) {
@@ -455,8 +510,8 @@ export class HpBar {
     this.segments = geo.userData.cuts + 1;
   }
 
-  dispose(scene) {
-    scene.remove(this.group);
+  dispose() {
+    barOverlay.remove(this.group);
     // The cut mesh shares its material and cached geometry with every other bar.
     this.group.traverse((o) => o !== this.cuts && o.material && o.material.dispose());
   }
