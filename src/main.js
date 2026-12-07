@@ -182,6 +182,7 @@ const world = buildWorld(scene, S, M, mulberry32(1337));
 // Fog of war: what the hunter can see (src/vision.js). Post dims the rest.
 const vision = (post.vision = createVision({ colliders: world.colliders, half: PLAY_R + 11, dangerColor: P.danger }));
 const fx = new Particles(scene, S);
+let shakeClock = 0; // own clock for the shake noise: advances wherever the camera does
 // Mud slows, short moss speeds up (src/ground.js).
 const ground = createGround(scene, S);
 const openCue = new OpenCue(scene, '#bff4ff');
@@ -1999,10 +2000,11 @@ function updateCamera(dt) {
   } else if (zoomed) resize();
 
   state.shake = Math.max(0, state.shake - dt * 1.6);
+  shakeClock += dt;
   const sh = state.shake * state.shake * OPTIONS.shake; // the player's own setting
   camera.position.copy(camTarget).add(camOffset);
   // Smooth noise (layered sines) instead of per-frame jitter: reads as a jolt, not a buzz.
-  const nt = state.time * 23;
+  const nt = shakeClock * 23;
   camera.position.x += (Math.sin(nt * 1.0) * 0.6 + Math.sin(nt * 2.3 + 1.7) * 0.4) * sh * 0.75;
   camera.position.z += (Math.sin(nt * 1.3 + 4.1) * 0.6 + Math.sin(nt * 2.9 + 0.6) * 0.4) * sh * 0.75;
   camera.lookAt(camera.position.x - camOffset.x, camera.position.y - camOffset.y, camera.position.z - camOffset.z);
