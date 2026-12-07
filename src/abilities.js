@@ -94,6 +94,7 @@ function loadKit() {
 export const abilityHint = (kit = loadKit()) => `<span class="abil-keys">${kit.map((id, i) => `<kbd>${SLOT_KEYS[i]}</kbd> ${BY_ID[id].name}`).join(' ')} <kbd>K</kbd> choose</span>`;
 
 const UP = new THREE.Vector3(0, 1, 0);
+const NOTHING = new THREE.Matrix4().makeScale(0, 0, 0); // an instance that draws nothing
 const KB = Math.log(500); // a creature's knockback speed decays by 0.002 a second, so speed / KB is the distance
 const COOL = '#9feeff'; // cyan: skills
 const GOLD = '#ffe6a3'; // white-gold: ultimates
@@ -624,7 +625,8 @@ export function createAbilities(g) {
     streaks = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: '#fff6dc', fog: false, toneMapped: false }), MAX);
     streaks.layers.set(1);
     streaks.frustumCulled = false;
-    streaks.count = 0;
+    streaks.setMatrixAt(0, NOTHING);
+    streaks.count = 1;
     streaks.visible = false;
     scene.add(streaks);
     return streaks;
@@ -638,8 +640,8 @@ export function createAbilities(g) {
     live.push({ x: zn.x + Math.cos(a) * r, z: zn.z + Math.sin(a) * r, dir, s: HIGH / -dir.y, stuck: 0, q: new THREE.Quaternion().setFromUnitVectors(UP, dir.clone().negate()) });
   }
   function updateStreaks(dt) {
-    if (!live.length && !streaks) return;
     const mesh = streakMesh();
+    if (!live.length && !mesh.visible) return;
     for (let i = live.length - 1; i >= 0; i--) {
       const s = live[i];
       if (s.stuck > 0) {
@@ -719,16 +721,22 @@ export function createAbilities(g) {
     if (segs.length >= SEGS) segs.shift();
     segs.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, len: Math.hypot(x1 - x0, z1 - z0) + 0.05, yaw: Math.atan2(x1 - x0, z1 - z0), color, width, life, t: 0 });
   }
+  function segMesh() {
+    if (streakFx) return streakFx;
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    streakFx = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }), SEGS);
+    streakFx.layers.set(1);
+    streakFx.frustumCulled = false;
+    streakFx.renderOrder = 5;
+    streakFx.setMatrixAt(0, NOTHING);
+    streakFx.setColorAt(0, segColor.set('#000000')); // the color attribute exists from the start: one shader, not two
+    streakFx.count = 1;
+    streakFx.visible = false;
+    scene.add(streakFx);
+    return streakFx;
+  }
   function updateSegs(dt) {
-    if (!segs.length && !streakFx) return;
-    if (!streakFx) {
-      const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-      streakFx = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }), SEGS);
-      streakFx.layers.set(1);
-      streakFx.frustumCulled = false;
-      streakFx.renderOrder = 5;
-      scene.add(streakFx);
-    }
+    if (!segs.length && !streakFx.visible) return;
     for (let i = segs.length - 1; i >= 0; i--) if ((segs[i].t += dt) >= segs[i].life) segs.splice(i, 1);
     streakFx.count = segs.length;
     streakFx.visible = segs.length > 0;
@@ -930,6 +938,25 @@ export function createAbilities(g) {
     store.set(SAVE, JSON.stringify(kit));
     for (const fn of listeners) fn(kit);
     return true;
+  }
+
+  // Smooth first cast (src/prewarm.js): the opening's hidden frame shows every hidden
+  // thing once, so each shader an ability needs is built there and not on the first
+  // cast of a run. So one of each kind of effect exists from the start, hidden: the
+  // falling arrows, the light streaks, a flat ground mark, and the first hunter's pips.
+  // A NEW KIND OF EFFECT MATERIAL (another blending, a texture, instancing) NEEDS ITS
+  // HIDDEN ONE HERE; `npm run abilities` fails when a cast builds a shader.
+  streakMesh();
+  segMesh();
+  const warmMark = flat(thinGeo, COOL, 0);
+  warmMark.visible = false;
+  scene.add(warmMark);
+  for (const h of hunters) {
+    if (!h.bar) continue;
+    const st = stateOf(h);
+    st.pips = makePips(h);
+    st.pips.group.visible = false;
+    for (const pip of st.pips.list) for (const m of [pip.back, pip.fill]) m.scale.setScalar(0);
   }
 
   // Devices: one press name per slot, for the hunter that device drives.
