@@ -2044,6 +2044,7 @@ const opening = createOpening({
   params, camera, playPitch: PITCH, playYaw: YAW, dist: 60, cutWide: world.foliage.uniforms.uCutWide, fog: vision,
   onBegin: () => {
     for (const h of hunters) h.bar.group.visible = true;
+    for (const m of party.members) m.hero.g.visible = m.bar.group.visible = true;
     // Wave 1 waits for the camera to land.
     state.phaseT = Math.max(state.phaseT, OPENING.settle + 0.2);
     sfx.init();
@@ -2068,6 +2069,8 @@ function titleFrame(dt, openDt) {
     h.rig.root.rotation.y = OPENING.facing * (Math.PI / 180);
     h.rig.animate(dt, { speed: 0, drawing: false, roll: -1, hurt: 0, dead: -1, t: state.time });
   }
+  // The exile stands alone on the title; the party walks in when the run begins.
+  for (const m of party.members) m.hero.g.visible = m.bar.group.visible = false;
   fx.update(dt);
   opening.applyCamera(camTarget);
   post.render(scene, camera);
