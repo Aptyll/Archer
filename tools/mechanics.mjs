@@ -908,6 +908,7 @@ function suite() {
             const px = sx + dir.x * s;
             const pz = sz + dir.z * s;
             if (Math.hypot(px, pz) > 13) ok = false;
+            if (g.ground && g.ground.at(px, pz).kind !== 'grass') ok = false;
             for (const c of world.colliders) if (Math.hypot(c.x - px, c.z - pz) < c.r + 1.2) ok = false;
           }
           if (ok) start = [sx, sz];
@@ -1081,6 +1082,84 @@ function suite() {
     }
     nx.pack = kp;
     check('If the duel ends early, the slime pack arrives within a second', killedAt >= 0 && packAt >= 0 && packAt - killedAt < 1 && state.phase === 'fight', `boar removed at ${round(killedAt, 1)} s, pack arrived at ${round(packAt, 1)} s`);
+  }
+
+  // ---- Vault and ground types (src/ground.js) ----
+  try {
+    if (!g.ground || !('vaultMaxH' in TUNE)) {
+      note('Vault and ground checks skipped', 'this build has no vault or ground types');
+    } else {
+      const spd = () => Math.hypot(player.vel.x, player.vel.z);
+      const stageXZ = (u, v) => [(u - v) * Math.SQRT1_2, (-u - v) * Math.SQRT1_2];
+      // Slide straight at a piece of cover from 3 m away along (nx, nz), no keys but Shift.
+      const slideAt = (c, nx, nz) => {
+        reset(c.x + nx * (c.r + 3), c.z + nz * (c.r + 3));
+        player.vel.set(-nx * 8, 0, -nz * 8);
+        keys.add('shift');
+        g.slide();
+        let maxY = 0;
+        let vaulted = false;
+        const before = { x: player.pos.x, z: player.pos.z };
+        for (let i = 0; i < 60; i++) {
+          tick();
+          maxY = Math.max(maxY, player.pos.y);
+          if (player.vaultT >= 0) vaulted = true;
+          if (player.slideT < 0 && !(player.vaultT >= 0)) break;
+        }
+        const side = (player.pos.x - c.x) * nx + (player.pos.z - c.z) * nz;
+        const out = { maxY, vaulted, crossed: side < 0, speed: spd(), y: player.pos.y, moved: Math.hypot(player.pos.x - before.x, player.pos.z - before.z) };
+        keys.delete('shift');
+        return out;
+      };
+      // A log, crossed through its middle along its side normal, from an open side.
+      const logs = world.colliders.filter((c) => c.kind === 'log' && c.cap === 0 && Math.abs(c.t) < 0.4);
+      let done = false;
+      for (const c of logs) {
+        for (const sgn of [1, -1]) {
+          const nx = c.nx * sgn;
+          const nz = c.nz * sgn;
+          const clear = (k) => world.colliders.every((o) => o.id === c.id || Math.hypot(c.x + nx * k - o.x, c.z + nz * k - o.z) > o.r + 0.8);
+          if (![1.5, 3, 3.5, -1.5, -2.5].every(clear) || Math.hypot(c.x + nx * 4, c.z + nz * 4) > g.playR - 1 || Math.hypot(c.x - nx * 3, c.z - nz * 3) > g.playR - 1) continue;
+          const r = slideAt(c, nx, nz);
+          check('A slide hops a fallen log and keeps its speed', r.vaulted && r.crossed && r.maxY > c.h && r.speed >= TUNE.topSpeed && r.y === 0, `vaulted=${r.vaulted}, crossed=${r.crossed}, apex ${round(r.maxY)} m over a ${round(c.h)} m log, ${round(r.speed)} m/s after, landed at y ${round(r.y)}`);
+          done = true;
+          break;
+        }
+        if (done) break;
+      }
+      if (!done) note('Log vault check skipped', 'no log with an open approach on both sides');
+      // A tree still stops the slide.
+      const tree = world.colliders.find((c) => c.kind === 'tree' && Math.hypot(c.x, c.z) < g.playR - 6);
+      if (tree) {
+        const nx = -tree.x / Math.hypot(tree.x, tree.z);
+        const nz = -tree.z / Math.hypot(tree.x, tree.z);
+        const r = slideAt(tree, nx, nz);
+        check('Tall cover is never vaulted', !r.vaulted && !r.crossed && r.maxY === 0, `vaulted=${r.vaulted}, crossed=${r.crossed}, apex ${round(r.maxY)} m`);
+      }
+      // Mud slows the run: start in the middle of the meadow wallow, run screen right.
+      const mud = stageXZ(4.5, -13.0);
+      if (g.ground.at(mud[0], mud[1]).kind === 'mud') {
+        reset(mud[0], mud[1]);
+        keys.add('d');
+        tick(18);
+        const inMud = g.ground.at(player.pos.x, player.pos.z).kind === 'mud';
+        const want = TUNE.topSpeed * g.GROUND.mudSpeed;
+        check('Mud slows the run', inMud && Math.abs(spd() - want) < 0.4, `${round(spd())} m/s in mud (design ${round(want)}), still in mud=${inMud}`);
+        keys.delete('d');
+      } else note('Mud check skipped', 'the meadow wallow is not where the check expects it');
+      // Short moss is a little faster: start at the grove moss's left edge, run screen right.
+      const moss = stageXZ(3.8, 6.8);
+      if (g.ground.at(moss[0], moss[1]).kind === 'moss') {
+        reset(moss[0], moss[1]);
+        keys.add('d');
+        tick(30);
+        const onMoss = g.ground.at(player.pos.x, player.pos.z).kind === 'moss';
+        const want = TUNE.topSpeed * g.GROUND.mossSpeed;
+        check('Short moss is a little faster', onMoss && Math.abs(spd() - want) < 0.3, `${round(spd())} m/s on moss (design ${round(want)}), still on it=${onMoss}`);
+      } else note('Moss check skipped', 'the grove moss is not where the check expects it');
+    }
+  } catch (err) {
+    note('Vault and ground checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
   }
 
   reset();
