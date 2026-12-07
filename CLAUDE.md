@@ -143,7 +143,10 @@ sun moves on with every wave and crosses the sky, the wind dies and a cloud cove
 sun before a guardian, the sky stays dark and the wind blows hard while it lives, and
 the glade brightens when a wave is cleared or a guardian falls. It checks that the
 mood follows the run, not how it looks. If you change how
-waves, rests or guardians are counted (an endless mode, a new wave table), run it.
+waves, rests or guardians are counted (a new wave table, a new world), run it. The day
+is one per world: a level past the table is a stage of the next world's day, and a newly
+loaded world begins in the morning at once (`worldKey`, or call `mood.newDay()` under
+the loading screen).
 
 ## Landing work
 
