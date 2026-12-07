@@ -4,9 +4,12 @@ import { createField } from './field.js';
 import { buildGround } from './ground.js';
 import { foliagePalette } from './palette.js';
 import { createFoliageUniforms, patchFoliageMaterial, MAX_MOVERS, MAX_IMPULSES } from './shader.js';
-import { lilyGeometry, lilyPadGeometry, waterBloomGeometry, tuftGeometry, fernGeometry, bushGeometry, flowerGeometry, cloverGeometry, mushroomGeometry, vineGeometry, leafGeometry } from './geometry.js';
+import { lilyGeometry, lilyPadGeometry, reedGeometry, pebbleGeometry, waterBloomGeometry, tuftGeometry, fernGeometry, bushGeometry, flowerGeometry, cloverGeometry, mushroomGeometry, vineGeometry, leafGeometry } from './geometry.js';
 import { poisson, gauss, shuffle, smooth } from './noise.js';
 import { createAmbient } from './ambient.js';
+import { createPondLife } from './pond.js';
+import { createPetals } from './petals.js';
+import { createCritters } from './critters.js';
 import { QUALITY } from '../quality.js';
 
 // Which layers exist. Noah (12/6): grassy floor, decor is flowers (and lilies,
@@ -235,6 +238,8 @@ export function createFoliage(scene, S, opts) {
 
   // ---- 6. Flowers in natural clumps (cool and pale only) --------------------
   const flowerSpots = [];
+  // Every flower and lily, for petals that puff up when something brushes them.
+  const flowerPts = [];
   {
     const meadow = true;
     const kinds = ['daisy', 'bell', 'lavender', 'star'];
@@ -257,6 +262,7 @@ export function createFoliage(scene, S, opts) {
         if (field.blocked(x, z, 0.05) || inPond(x, z, 0.15)) continue;
         const v = 0.9 + rng() * 0.1;
         byKind[kind].push({ x, z, rot: rng() * 6.3, s: (0.3 + rng() * 0.16 + s.edge * 0.08) * (meadow ? 1.35 : 1), c: '#' + col.setRGB(v, v, v).getHexString() });
+        flowerPts.push({ x, z, c: FP.flowers[kind] });
       }
     }
     for (const k of kinds) {
@@ -285,6 +291,7 @@ export function createFoliage(scene, S, opts) {
         const z = c.z + gauss(rng) * 0.7;
         if (field.blocked(x, z, 0.1) || inPond(x, z, 0.2)) continue;
         items[v].push({ x, z, rot: rng() * 6.3, s: 0.6 + rng() * 0.3, c: '#ffffff' });
+        flowerPts.push({ x, z, c: variants[v][0] });
       }
     }
     variants.forEach(([pc, cc], k) => {
@@ -292,31 +299,31 @@ export function createFoliage(scene, S, opts) {
       layer('lilies-' + k, lilyGeometry(rng, pc, cc, FP), mat, items[k]);
     });
   }
+  let pondLife = null;
   if (ponds.length) {
-    // Small ponds at the edge with lily pads and water lilies.
+    // Small ponds with lily pads and water lilies. Water, ripples, glints
+    // and dragonflies live in pond.js.
+    pondLife = createPondLife(root, S, U, ponds, seed + 101);
+    const prng = mulberry32(seed + 202);
+    const reeds = [];
+    const pebbles = [];
     for (const p of ponds) {
-      const N = 48;
-      const shape = new THREE.Shape();
-      for (let i = 0; i <= N; i++) {
-        const a = (i / N) * Math.PI * 2;
-        const k = 1 + Math.sin(a * 3 + p.x) * 0.08 + Math.sin(a * 5 + p.z) * 0.05;
-        const x = Math.cos(a) * p.r * k;
-        const y = Math.sin(a) * p.r * k;
-        i ? shape.lineTo(x, y) : shape.moveTo(x, y);
+      // Reeds on the back bank (screen up is -(x + z)), so they never hide water.
+      const back = Math.atan2(-1, -1);
+      for (let i = 0; i < 4; i++) {
+        const a = back + (i - 1.5) * 0.55 + (prng() - 0.5) * 0.3;
+        const d = p.r * (0.98 + prng() * 0.12);
+        reeds.push({ x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, rot: prng() * 6.3, s: 0.8 + prng() * 0.35, c: '#ffffff' });
       }
-      const bank = new THREE.Mesh(new THREE.ShapeGeometry(shape), S.material('#6fb3a4'));
-      bank.rotation.x = -Math.PI / 2;
-      bank.scale.setScalar(1.08);
-      bank.position.set(p.x, 0.018, p.z);
-      const water = new THREE.Mesh(new THREE.ShapeGeometry(shape), S.material('#3f8fa6'));
-      water.rotation.x = -Math.PI / 2;
-      water.scale.setScalar(0.92);
-      water.position.set(p.x, 0.022, p.z);
-      bank.receiveShadow = water.receiveShadow = true;
-      bank.layers.set(1);
-      water.layers.set(1);
-      root.add(bank, water);
+      // Pebbles on the front and side banks.
+      for (let i = 0; i < 3; i++) {
+        const a = back + Math.PI + (i - 1) * 0.9 + (prng() - 0.5) * 0.4;
+        const d = p.r * (1.0 + prng() * 0.06);
+        pebbles.push({ x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, rot: prng() * 6.3, s: 0.9 + prng() * 0.4, c: '#ffffff' });
+      }
     }
+    layer('reeds', reedGeometry(prng), foliageMat({ sway: 0.12, bend: 0.6, flatten: 1, ao: 0.8, vertexColors: true, fade: true }), reeds);
+    layer('pebbles', pebbleGeometry(prng), foliageMat({ sway: 0, bend: 0, flatten: 0, ao: 1, drop: false, vertexColors: true }), pebbles, { renderOrder: 1, depthWrite: true });
     const pads = [];
     const blooms = [[], []];
     for (const p of ponds) {
@@ -400,7 +407,9 @@ export function createFoliage(scene, S, opts) {
     layer('vines', vineGeometry(rng, FP), mat, items, { renderOrder: 2 });
   }
 
-  const ambient = createAmbient(root, S, field, FP, U, rng, flowerSpots);
+  const ambient = createAmbient(root, S, field, FP, U, rng, flowerSpots, flowerPts);
+  const petals = createPetals(root, S, U, flowerPts, seed + 303);
+  const critters = createCritters(root, S, U, { R, isFree: (x, z) => !field.blocked(x, z, 0.8) && !inPond(x, z, 0.4), seed: seed + 404 });
 
   // ---- Runtime state ----------------------------------------------------------
   const movers = [];
@@ -420,18 +429,25 @@ export function createFoliage(scene, S, opts) {
       for (const m of L.meshes) m.count = Math.ceil(m.userData.full * k);
     }
     ambient.setDensity(f);
+    pondLife?.setDensity(f);
+    petals.setDensity(f);
+    critters.setDensity(f);
   }
   setDensity(level);
 
   function impulse(x, z, radius = 2.5) {
     U.uImpulses.value[impulseIdx].set(x, z, U.uTime.value, radius);
     impulseIdx = (impulseIdx + 1) % MAX_IMPULSES;
+    // Slams, charged-shot impacts and charged-arrow trails throw up petals.
+    petals.burst(x, z, Math.min(1.6, radius * 0.6), Math.round(Math.min(10, 2 + radius * 2)), 1 + radius * 0.25);
+    critters.startle(x, z, 2 + radius * 2);
   }
 
   return {
     root,
     field,
     ponds,
+    critters,
     uniforms: U,
     levels: Object.keys(FOLIAGE_LEVELS),
     get level() {
@@ -479,6 +495,9 @@ export function createFoliage(scene, S, opts) {
         U.uCamDir.value.copy(camDir);
       }
       ambient.update(dt, t, movers, wd.x, wd.y, gust);
+      pondLife?.update(dt, t, movers);
+      petals.update(dt, t, movers, wd.x, wd.y, gust);
+      critters.update(dt, t, movers);
     },
     stats() {
       return Object.fromEntries(layers.map((L) => [L.name, L.meshes.reduce((n, m) => n + m.count, 0)]));
