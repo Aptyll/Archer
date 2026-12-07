@@ -216,6 +216,32 @@ kbd {
 #gameover.won .eyebrow { color: var(--player); }
 #gameover.won .card { border-color: rgba(191, 248, 255, 0.5); box-shadow: 0 0 40px rgba(191, 248, 255, 0.12), 0 10px 40px rgba(0, 0, 0, 0.5); }
 
+/* ---- What the run earned (end card) ---- */
+.rewards { margin: 0 0 12px; padding: 10px 12px 9px; border: 1px solid var(--edge-hi); border-radius: 6px; background: rgba(216, 180, 106, 0.06); }
+.rewards:empty { display: none; }
+.rewards > .lbl { color: var(--gold); }
+.rewards .pieces { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 2px; }
+.rewards .piece { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px 4px 6px; border: 1px solid var(--edge); border-radius: 4px; background: rgba(241, 234, 217, 0.05); font-size: 13px; }
+.rewards .piece i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(241, 234, 217, 0.35); }
+.rewards .piece i.shape { border-radius: 2px; transform: rotate(45deg); background: var(--gold); border-color: var(--gold-hi); }
+.rewards .piece b { font-weight: 700; color: var(--text); }
+.rewards .piece em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--muted); }
+.rewards .piece.more { padding-left: 9px; color: var(--muted); font-weight: 600; }
+.rewards .next { font-size: 13px; color: var(--text); }
+.rewards .next .lbl { margin-right: 6px; }
+.rewards .next b { color: var(--gold-hi); }
+.rewards .pieces + .next { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--rule); }
+
+/* Short windows: tighten the end card so the buttons stay on screen. */
+#gameover { overflow-y: auto; align-items: safe center; }
+@media (max-height: 840px) {
+  #gameover .card { padding-top: 14px; padding-bottom: 12px; }
+  #gameover h1 { margin-bottom: 10px; }
+  #gameover .summary { margin-bottom: 9px; }
+  #gameover .summary td { padding: 3px 0; }
+  #gameover .rewards, #gameover .tier { margin-bottom: 8px; padding-top: 7px; padding-bottom: 6px; }
+}
+
 /* ---- Trial tier picker (end card and pause menu) ---- */
 .tier { margin: 0 0 12px; padding: 10px 12px 9px; border: 1px solid var(--edge); border-radius: 6px; background: rgba(241, 234, 217, 0.04); }
 .tier:empty { display: none; }

@@ -22,7 +22,8 @@ import { store } from './store.js';
 import { createCamZoom } from './camzoom.js';
 import { edgeGui } from './edge-arrows.js';
 import { createWardrobe } from './wardrobe.js';
-import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
+import { onLoadoutChange, resolveLoadout } from './loadout.js';
+import { RunRewards } from './rewards.js';
 import { createParty, PARTY } from './party.js';
 import { Kit, chestRoll } from './gear.js';
 import { createGearUI } from './gearui.js';
@@ -376,6 +377,8 @@ const state = {
 // The trial: ten waves, a ladder of tiers, personal bests per tier (see trial.js).
 // ?tier=N and ?wave=N jump straight to a tier or wave for testing.
 const records = new Records();
+// What this run unlocked for the wardrobe, shown on the end card.
+const rewards = new RunRewards();
 const trial = { tier: 1, next: records.tier, mods: modsFor(1), queue: [], startWave: 0 };
 {
   const t = parseInt(params.get('tier'), 10);
@@ -540,6 +543,7 @@ if (params.get('dev') === '1' || store.get('archer-dev') === '1') document.body.
 // Restart in place: no page reload, so a retry costs a fraction of a second.
 function restart() {
   state.runId++;
+  rewards.reset();
   for (const e of enemies) {
     e.bar.dispose(scene);
     e.dispose?.();
@@ -1148,6 +1152,7 @@ function showEnd(won, bonus = 0) {
       return tr;
     })
   );
+  $('go-rewards').innerHTML = rewards.html();
   $('restart').firstChild.textContent = won ? 'Enter the trial again ' : 'Try again ';
   renderTierPick();
   const run = state.runId;
@@ -1831,7 +1836,7 @@ function frame() {
   const realDt = timer.getDelta();
   // The wardrobe takes over the renderer while it is open; the run waits.
   if (wardrobe.active) return wardrobe.frame(realDt);
-  noteWave(state.wave);
+  rewards.note(state.wave);
   hud.frame(realDt);
   let dt = Math.min(realDt, 1 / 30);
   if (state.paused || gearUI.open) dt = 0;
