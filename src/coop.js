@@ -237,14 +237,14 @@ export function createCoop(g) {
     if (!on) return;
     // Player 2's draw ring rides at their aim point: the same ring as the cursor's.
     const h = second;
-    const hide = state.over || state.paused || h.downed;
+    const hide = !!(state.over || state.paused || h.downed);
     ringEl.classList.toggle('hidden', hide);
     if (hide) return;
     v.copy(h.aimPoint).project(camera);
     ringEl.style.transform = `translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((0.5 - v.y * 0.5) * innerHeight).toFixed(1)}px)`;
     const dr = h.drawing ? h.draw : 0;
     ringDraw.style.strokeDashoffset = `${RING_LEN * (1 - (dr > 0 ? Math.max(0, Math.min(1, g.drawFill(dr))) : 0))}`;
-    ringEl.classList.toggle('drawing', h.drawing);
+    ringEl.classList.toggle('drawing', !!h.drawing);
     ringEl.classList.toggle('full', dr >= 1);
     ringEl.classList.toggle('perfect', h.drawing && h.act.isPerfect());
   }
