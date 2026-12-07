@@ -12,7 +12,7 @@
 //  - Human touches: pings, emotes, short chat lines (can be turned off).
 import * as THREE from 'three';
 import { store } from './store.js';
-import { HpBar } from './fx.js';
+import { HpBar, HP_SEG } from './fx.js';
 
 export const PARTY = {
   enemyHpMul: 1.5, // non-slime creatures are tougher in a party
@@ -238,7 +238,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       hp: C.hp, maxHp: C.hp, down: false, out: false, downT: 0, invuln: 0, shield: 0, hot: 0, hotT: 0,
       react, think: Math.random() * 0.2, goal: new THREE.Vector3(), target: null,
       cd: { atk: 0, taunt: 0, roar: 2, heal: 0, ring: 4, bolt: 1 }, chatT: 0, swing: 0, emoteAnim: 0, revive: null,
-      bar: new HpBar(scene, { width: 0.95, height: 0.09, color: '#7fe0d2' }),
+      bar: new HpBar(scene, { width: 0.95, height: 0.09, color: '#7fe0d2', seg: 'hunter', max: C.hp }),
     };
     return m;
   }
@@ -287,7 +287,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   function renderFrames() {
     framesEl.innerHTML = members.map((m, i) => {
       const C = CLASSES[m.cls];
-      return `<div class="pf" data-i="${i}"><div class="pf-top"><span class="pt-role ${m.role}"></span><b>${m.name}</b><i>${C.name} · ${PERSONALITIES[m.pers].name}</i></div><div class="pf-bar"><div class="pf-fill"></div><div class="pf-shield"></div></div><div class="pf-state"></div></div>`;
+      return `<div class="pf" data-i="${i}"><div class="pf-top"><span class="pt-role ${m.role}"></span><b>${m.name}</b><i>${C.name} · ${PERSONALITIES[m.pers].name}</i></div><div class="pf-bar"><div class="pf-fill"></div><div class="pf-shield"></div><div class="hp-ticks" style="--seg: ${(HP_SEG.hunter / C.hp) * 100}%"></div></div><div class="pf-state"></div></div>`;
     }).join('');
     members.forEach((m, i) => {
       const el = framesEl.children[i];
