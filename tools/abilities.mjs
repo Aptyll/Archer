@@ -792,7 +792,47 @@ if (out.results) {
     check('End card: R pressed as the run ends does not restart it; R once the card has been up does, with every ability ready', died && noCard && a1 && stamped && a2 && restarted && end.presses === 3 && end.cds === '0,0,0' && end.zones === 0, `run ended: ${died}; R before the card is up: still over ${a1}; the card records when it went up: ${stamped}; R as it appears: still over ${a2}; R a second later: restarted ${restarted}; cooldowns ${end.cds}`);
     await ep.context().close();
 
-    // The warm-up: abilities are locked and their icons hidden until it is done.
+    // No cast builds a shader: everything an ability draws was built behind the opening
+    // veil (src/prewarm.js; `?warm=1` forces that frame here), so the first cast of a
+    // run does not hitch. The glade is first made to draw what a fight draws anyway.
+    const sp = await open('test=1&seed=7&warm=1', { viewport: { width: 480, height: 300 } });
+    await sp.mouse.move(330, 110);
+    const frames = (n) => sp.evaluate((n) => new Promise((res) => {
+      const go = () => (n-- > 0 ? requestAnimationFrame(go) : res());
+      go();
+    }), n);
+    await sp.evaluate(() => {
+      const g = window.__g;
+      g.clear();
+      g.player.invuln = 1e9;
+      const P = g.player.pos;
+      for (let i = 0; i < 4; i++) Object.assign(g.spawn(i ? 'big' : 'golem', P.x + g.camRight.x * (3 + i * 0.9) + g.camFwd.x * (i - 1.5), P.z + g.camRight.z * (3 + i * 0.9) + g.camFwd.z * (i - 1.5)), { stun: 600, hp: 1e6 });
+      g.fire(1, true, g.camRight.x, g.camRight.z);
+      g.fire(0.5, false, g.camRight.x, g.camRight.z);
+      // Aim at the second creature (the mouse does not move again in this page).
+      const e = g.enemies[1];
+      const v = new g.THREE.Vector3(e.pos.x, g.ARROW.height, e.pos.z).project(g.camera);
+      g.mouse.set(v.x, v.y);
+    });
+    await frames(12);
+    const built0 = await sp.evaluate(() => window.__renderer.info.programs.length);
+    for (const a of await sp.evaluate(() => window.__g.abilities.POOL.map((a) => [a.id, a.slot]))) {
+      await sp.evaluate(([id, slot]) => {
+        const g = window.__g;
+        const i = slot === 'ult' ? 2 : 0;
+        g.state.phase = 'intermission';
+        if (i === 0 && g.abilities.kit[1] === id) g.abilities.equip(1, g.abilities.kit[0]);
+        g.abilities.equip(i, id);
+        g.player.abil.cd.fill(0);
+        g.player.rollAge = -1;
+        g.abilities.press(i, g.player);
+      }, a);
+      await frames(a[0] === 'rain' ? 14 : 8);
+    }
+    const built = await sp.evaluate((n) => ({ now: window.__renderer.info.programs.length, added: window.__renderer.info.programs.slice(n).map((p) => p.name), cast: Object.keys(window.__g.state.tally || {}).filter((k) => k.startsWith('ability:')).length, warm: !!window.__warm }), built0);
+    check('No cast builds a shader: every ability effect was built behind the opening veil', built.warm && built.cast === 14 && built.now === built0, `${built.cast} of 14 abilities cast; shaders ${built0} before, ${built.now} after${built.added.length ? ` (new: ${built.added.join(', ')})` : ''}`);
+    await sp.context().close();
+
     const wp = await open('test=1&warmup=1');
     await wp.mouse.move(900, 300);
     await wp.waitForTimeout(300);
