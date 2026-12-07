@@ -20,8 +20,10 @@ import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { createOpening, OPENING } from './opening.js';
 import { store } from './store.js';
-import { createCamZoom } from './camzoom.js';
+import { createCamZoom, ZOOM_TUNE } from './camzoom.js';
 import { input } from './input.js';
+import { createTouch, MOBILE, TOUCH } from './touch.js';
+import { QUALITY } from './quality.js';
 import { createGamepads } from './gamepad.js';
 import { edgeGui } from './edge-arrows.js';
 import { createWardrobe } from './wardrobe.js';
@@ -104,7 +106,8 @@ if (LAB_BUILD || params.has('lab')) toggleLabPanel(true);
 // Renderer, scene, camera
 // ---------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-const DPR = Math.min(window.devicePixelRatio || 1, 2);
+// Desktop: device pixels up to 2x, as before. Phones render fewer (src/quality.js).
+let DPR = QUALITY.dpr(innerWidth, innerHeight);
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -145,12 +148,15 @@ function resize() {
   camera.top = v;
   camera.bottom = -v;
   camera.updateProjectionMatrix();
+  if (QUALITY.adaptive) renderer.setPixelRatio((DPR = QUALITY.dpr(w, h)));
   renderer.setSize(w, h);
   post.setSize(w, h, DPR);
 }
 addEventListener('resize', resize);
 resize();
-camZoom = createCamZoom({ isBlocked: () => state.paused || state.over || opening.active });
+// A phone starts with a closer view, so the hunter is readable on a small screen.
+if (MOBILE) ZOOM_TUNE.min = Math.min(ZOOM_TUNE.min, TOUCH.zoomMin);
+camZoom = createCamZoom({ isBlocked: () => state.paused || state.over || opening.active, initial: MOBILE ? TOUCH.zoomStart : 1 });
 resize();
 
 // ---------------------------------------------------------------------------
@@ -533,12 +539,7 @@ addEventListener('keydown', (e) => {
   if ((k === 'q' || k === 'e') && (state.over || state.paused)) stepTier(k === 'e' ? 1 : -1);
   if (k === ']') devSkipWave();
   if ((k === '1' || k === '2' || k === '3') && !state.over && !state.paused && !gearUI.open) party.order(+k, aimPoint, enemies, player);
-  if (k === 'i' && !gearUI.open && GEAR_ON) {
-    gearUI.toggleScreen();
-    mouseDown = false;
-    player.drawing = false;
-    player.draw = 0;
-  }
+  if (k === 'i') openGear();
   if (k === 'f3') {
     e.preventDefault();
     setDev(!document.body.classList.contains('dev'));
@@ -576,6 +577,23 @@ input.on('roll', (slot) => hunterOf(slot) && (hunterOf(slot).rollBuf = TUNE.roll
 input.on('slide', (slot) => hunterOf(slot) && (hunterOf(slot).slideBuf = TUNE.rollBuffer));
 input.on('pause', () => !state.over && !opening.active && setPaused(!state.paused));
 input.on('confirm', () => flow.skip());
+// Sticks and buttons on touch screens (src/touch.js). Does nothing on desktop.
+const touch = createTouch({
+  canvas: renderer.domElement,
+  zoomBy: (m) => camZoom.zoomBy(m),
+  blocked: () => state.paused || state.over || opening.active || wardrobe.active || gearUI.open,
+  rollReady: () => player.dashCd <= 0,
+  orders: () => party.active,
+});
+// The gear screen (I, or the bag button on touch).
+function openGear() {
+  if (gearUI.open || !GEAR_ON) return;
+  gearUI.toggleScreen();
+  mouseDown = false;
+  player.drawing = false;
+  player.draw = 0;
+}
+if (GEAR_ON) input.on('gear', openGear);
 // Party orders and the tier picker, for devices without the 1 2 3 and Q E keys.
 for (const n of [1, 2, 3])
   input.on(`order${n}`, (slot) => {
@@ -763,6 +781,7 @@ async function toggleGui() {
   atmo.gui(gui);
   camZoom.gui(gui);
   coop.gui(gui);
+  touch.gui(gui);
   pads.gui(gui);
   edgeGui(gui);
   vision.gui(gui);
@@ -1993,6 +2012,7 @@ function frame() {
   pads.frame(realDt); // before anything returns: pads work in every screen
   // The wardrobe takes over the renderer while it is open; the run waits.
   if (wardrobe.active) return wardrobe.frame(realDt);
+  if (QUALITY.watch(realDt)) resize(); // phones: resolution follows the frame rate
   rewards.note(state.wave);
   hud.frame(realDt);
   let dt = Math.min(realDt, 1 / 30);

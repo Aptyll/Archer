@@ -54,7 +54,8 @@ const frameCost = () =>
       })
   );
 
-await page.goto(`${base}?test=1`, { waitUntil: 'load' });
+// QUERY adds URL hooks, for example QUERY=quality=mobile for the phone preset.
+await page.goto(`${base}?test=1${process.env.QUERY ? `&${process.env.QUERY}` : ''}`, { waitUntil: 'load' });
 await page.waitForFunction(() => typeof window.__sim === 'function');
 await page.waitForTimeout(500);
 const rows = [];

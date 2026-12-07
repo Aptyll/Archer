@@ -15,6 +15,7 @@ npm run perf     # draw calls and triangles per frame (not frame rate)
 npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
 npm run trial    # the whole trial from wave one to the win card (structure, not difficulty)
 npm run launch   # a fresh visit with no test hook reaches wave 1 (title, warm-up, first wave)
+npm run touch    # touch controls on an emulated phone: sticks, draw and release, buttons, pinch
 npm run gamepad  # a simulated controller plays through every controller rule
 npm run layout   # checks the hand-placed cover against its rules, scores it, draws it top-down
 npm run coop     # two hunters on one device: join, own input, down and pick-up, shared camera, whole run
@@ -57,6 +58,12 @@ announces wave 1. It is the only check that sees what a first visit shows (a tit
 warm-up), so anything that is skipped under `?test` is covered here and nowhere else.
 If you change how a run begins, keep Enter working as "begin" and "skip", or update
 `tools/launch.mjs` in the same change. It runs on every pull request and gates the deploy.
+
+`npm run touch` plays the touch controls on an emulated phone with real multi-touch
+events: the move stick, hold and drag to draw and fire, the cancel, Roll, Slide, pinch
+zoom, and that a desktop visit gets no touch controls or phone settings. It runs on
+every pull request. It cannot judge feel or frame rate on a real phone.
+`QUERY=quality=mobile node tools/perf.mjs` reports render cost under the phone preset.
 
 `npm run gamepad` puts a fake standard gamepad behind `navigator.getGamepads` and drives
 the real game with it: analog run, stick aim (screen direction, camera pitch taken
@@ -104,6 +111,11 @@ no controller. It runs on every pull request and gates the deploy.
   line. The checks above are what let many things land without breaking the live game.
 - Art style is toon with ink outlines. Competitive desktop game: precise mouse and
   keyboard, tight timings, dense but clean HUD. Not mobile-style.
+- Phones and tablets are a second input and quality path (`src/touch.js`,
+  `src/quality.js`), never a redesign: desktop stays the primary experience and nothing
+  done for touch may change what a desktop visit sees, draws or how it controls.
+- Devices report through `src/input.js` (touch, gamepads, a second player). Do not add
+  key or pointer handling for a new device to `src/main.js`; register a source.
 - Orange-red is reserved for danger (enemy shots, telegraphs, enemy eyes and cores).
   Player effects are cool white, cyan and white-gold. Foliage stays in muted cool greens.
 - Fog of war (Noah, 6 December): only ground the hunter can see is shown, and tall
@@ -134,6 +146,10 @@ no controller. It runs on every pull request and gates the deploy.
 | `src/combat.js` | Decided core combat rules: nock beat, guard and opening (chip values, open ring), creatures lead their aim, slime lunge, where creatures appear (`spawnSpot`: out of sight, 14 to 17 m from the archer) and pack spawns, bodies fly |
 | `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
 | `tools/bots.mjs`, `tools/scenarios.mjs` | Strategy bots and single-mechanic probes for balance numbers |
+| `src/camzoom.js` | Mouse wheel zoom (and pinch zoom through `zoomBy`): scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
+| `src/input.js` | The one device layer: sources with player slots, a merged read per frame (move and aim as ground vectors, held draw and slide), edge presses (`roll`, `slide`, `pause`, `confirm`, `cancelDraw`, `order1` to `order3`, `tierPrev`, `tierNext`), `input.cursor` for the draw ring, a feedback bus for rumble. Keyboard and mouse stay in main.js and are folded in by `readInput` |
+| `src/touch.js`, `src/touch.css` | Touch controls (twin stick): left side moves, hold and drag on the right draws and aims, lift fires, thumb back to the start cancels; Roll, Slide, orders, pause and full screen buttons; two fingers on one side pinch to zoom; the phone layout of menus, cards and the party frames. Values in `TOUCH` (panel: Touch controls). `MOBILE` is true on phones and tablets |
+| `src/quality.js` | Render quality presets: `high` (desktop, unchanged) and `mobile` (lower resolution with a pixel budget, resolution that follows the frame rate, 2048 shadow map with 6 taps, no bloom, low foliage on a first visit) |
 | `src/camzoom.js` | Mouse wheel zoom: scales the ortho view between `ZOOM_TUNE.min` and `max` (never `camera.zoom`, which the title owns), eased, remembered in `archer.zoom` |
 | `src/gamepad.js` | Controllers (Gamepad API, standard mapping): one source of `src/input.js` per physical pad. Left stick moves, right stick aims, RT or RB draws, LB or A rolls, LT or B slides, Start pauses, d-pad up and down zoom, R3 and d-pad left and right give party orders. Light aim assist for the stick only (`assistPull`), rumble, and in menus a button sends the key that screen already listens for (`MENU`). Values in `PAD` (panel: Controller) |
 | `src/padui.js` | What a controller changes on screen: `<kbd>` key hints show the pad's buttons while a pad is in use (`RULES` maps a key to a button), and screens made of buttons get a highlight the d-pad moves and A presses |
@@ -154,6 +170,7 @@ no controller. It runs on every pull request and gates the deploy.
 | `tools/trial.mjs` | Full-run check: wave one to the win card |
 | `tools/layout.mjs` | Checks the layout rules, scores the cover for the plays it offers and draws it top-down (no browser needed for the numbers) |
 | `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
+| `tools/touch.mjs` | Touch check: real multi-touch on an emulated phone; `--shot file.png` saves a picture |
 | `tools/gamepad.mjs` | Controller check: a simulated pad through the real Gamepad API path |
 | `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, and the whole trial with two hunters |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
@@ -163,6 +180,8 @@ no controller. It runs on every pull request and gates the deploy.
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
 `?hud=0` hides the HUD, `?fog=0` turns the fog of war off and `?sight=N` sets its radius
 in metres, `?atmo=cloudShade:0` removes cloud shadows (use both for clean model stills),
+`?touch=1` forces the touch controls and phone settings on and `?touch=0` off,
+`?quality=mobile` or `?quality=high` forces a render preset,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
 still, `?coop=1` starts with a second hunter (no controller needed; nothing drives it). There is one art style (toon); the old `?style` switch is gone.
 

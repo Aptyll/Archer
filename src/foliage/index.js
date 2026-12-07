@@ -7,6 +7,7 @@ import { createFoliageUniforms, patchFoliageMaterial, MAX_MOVERS, MAX_IMPULSES }
 import { lilyGeometry, lilyPadGeometry, waterBloomGeometry, tuftGeometry, fernGeometry, bushGeometry, flowerGeometry, cloverGeometry, mushroomGeometry, vineGeometry, leafGeometry } from './geometry.js';
 import { poisson, gauss, shuffle, smooth } from './noise.js';
 import { createAmbient } from './ambient.js';
+import { QUALITY } from '../quality.js';
 
 // Which layers exist. Noah (12/6): grassy floor, decor is flowers (and lilies,
 // still to be designed). Bushes, ferns, mushrooms, clover, litter and vines are off.
@@ -17,7 +18,8 @@ const STORE = 'archer-foliage';
 
 export function savedFoliageLevel() {
   const q = new URLSearchParams(location.search).get('foliage');
-  const v = q || localStorage.getItem(STORE) || 'high';
+  // A first visit starts at the device's preset (high on desktop, low on phones).
+  const v = q || localStorage.getItem(STORE) || QUALITY.foliage;
   return FOLIAGE_LEVELS[v] ? v : 'high';
 }
 

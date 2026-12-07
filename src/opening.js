@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { input } from './input.js';
 
 // The first ten seconds: title shot, reveal, and a HUD that arrives in stages.
 //   Title  : the page fades in from black on the live glade. A low, close camera drifts
@@ -86,6 +87,7 @@ export function createOpening({ params, camera, playPitch, playYaw, dist, cutWid
   const el = document.createElement('div');
   el.id = 'title';
   el.innerHTML = TITLE_HTML;
+  if (input.device === 'touch') el.querySelector('.title-prompt span').textContent = 'Tap to begin';
   body.appendChild(el);
   body.classList.add('title', 'hud-wait-vitals', 'hud-wait-trial');
   if (hold) {

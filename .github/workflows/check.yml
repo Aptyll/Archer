@@ -39,6 +39,8 @@ jobs:
         run: node tools/trial.mjs
       - name: Launch check
         run: node tools/launch.mjs
+      - name: Touch check
+        run: node tools/touch.mjs
       - name: Controller check
         run: node tools/gamepad.mjs
       - name: Two-hunter check
