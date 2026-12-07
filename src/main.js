@@ -805,6 +805,7 @@ async function toggleGui() {
   atmo.gui(gui);
   camZoom.gui(gui);
   coop.gui(gui);
+  party.gui(gui);
   touch.gui(gui);
   pads.gui(gui);
   soundscape.gui(gui);
@@ -1648,6 +1649,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
 
   player.hurtT = Math.max(0, player.hurtT - dt * 3.5);
   if (player.deadT >= 0) player.deadT += dt;
+  player.fallT = player.downed ? Math.max(0, player.fallT || 0) + dt : -1; // down in a party: lie there until picked up
   const spd = rolling() ? 0 : Math.hypot(player.vel.x, player.vel.z);
   const stepped = archer.animate(dt, {
     speed: spd,
@@ -1656,7 +1658,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     roll: rolling() ? player.rollAge / TUNE.rollTime : -1,
     slide: sliding(),
     hurt: player.hurtT,
-    dead: player.deadT,
+    dead: player.deadT >= 0 ? player.deadT : player.fallT,
     t: state.time,
   });
   if (stepped && !sliding()) sfx.footstep(Math.min(1, spd / TUNE.topSpeed), player.drawing);
