@@ -9,7 +9,8 @@
 // What it checks: the title shows and the veil lifts, the run waits behind the title,
 // Enter begins without leaking into the game (the warm-up is not skipped by the same
 // key press), health arrives before the trial plaque, the plaque arrives with wave 1,
-// the camera lands back on the play view, a restart does not replay the title, and
+// the camera lands back on the play view, every shader is built behind the veil and none
+// between the title and the first creature, a restart does not replay the title, and
 // nothing throws. It says nothing about how the title looks. It takes about half a
 // minute (software rendering runs at about 3 frames per second), so it is run by hand
 // before a push that touches the opening; tools/launch.mjs is the gate for "a new
@@ -62,6 +63,9 @@ try {
   check((await hidden('.hud-bc')) && (await hidden('.hud-tl')) && (await hidden('.hud-tr')) && (await hidden('#reticle')), 'no HUD on the title');
   check((await hidden('#warmup')) && (await hidden('#hint')), 'the warm-up panel and hint chip wait behind the title');
   check(await page.evaluate(() => !!document.querySelector('.party-ui') && getComputedStyle(document.querySelector('.party-ui')).visibility === 'hidden'), 'the party frames wait behind the title');
+  // Every shader is built behind the veil (src/prewarm.js), none on the frames after it.
+  const warm = await page.evaluate(() => ({ ...(window.__warm || {}), guests: 0, now: window.__renderer.info.programs.length }));
+  check(warm.programs > 0 && warm.now === warm.programs, `the warm-up frame built every shader behind the veil (${warm.programs} shaders, ${Math.round(warm.ms)} ms here)`);
   const before = await page.evaluate(() => ({ wave: window.__g.state.wave, phaseT: window.__g.state.phaseT, zoom: window.__g.camera.zoom }));
   await page.waitForTimeout(700);
   const after = await page.evaluate(() => ({ wave: window.__g.state.wave, phaseT: window.__g.state.phaseT, zoom: window.__g.camera.zoom, time: window.__g.state.time }));
@@ -84,6 +88,11 @@ try {
   await page.keyboard.press('Enter'); // skip the warm-up
   check(await until(() => window.__g.state.wave >= 1), 'wave 1 starts');
   check(await until(() => !document.body.classList.contains('hud-wait-trial'), null, 5000), 'the trial plaque arrives with wave 1');
+  // The first creature walks in without a new shader: nothing was left to build mid-play.
+  check(await until(() => window.__g.enemies.length > 0), 'the first creature of wave 1 arrives');
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+  const built = await page.evaluate(() => window.__renderer.info.programs.length);
+  check(built === warm.programs, `no shader is built between the title and the first creature (${built - warm.programs} new)`);
   // Sections come and go with HUD redesigns: check the ones this build has.
   const full = (sels) => sels.every((s) => !document.querySelector(s) || +getComputedStyle(document.querySelector(s)).opacity > 0.99);
   check(await until(full, ['.hud-tl', '.hud-tr', '.hud-bc'], 10000), 'the staged HUD sections are fully shown in play');
