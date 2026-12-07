@@ -458,3 +458,68 @@ export function waterBloomGeometry(petalHex, centerHex) {
   for (let i = 0; i < 6; i++) B.tri(c0, cr[(i + 1) % 6], cr[i]);
   return B.build(true);
 }
+
+// Reeds for a pond bank: tall narrow blades and two or three cattails.
+export function reedGeometry(rng) {
+  const B = new Builder();
+  const greens = ['#4f9a63', '#5aa86c', '#68b377'].map(rgb);
+  const maxH = 1.5;
+  for (let i = 0; i < 9; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng()) * 0.16;
+    const h = 0.8 + rng() * 0.65;
+    blade(B, rng, { ox: Math.cos(a) * r, oz: Math.sin(a) * r, a: a + (rng() - 0.5) * 0.6, h, w: 0.05 + rng() * 0.02, lean: 0.08 + rng() * 0.12, maxH, segs: 4, col: greens[i % 3] });
+  }
+  const stemC = rgb('#5c9a62');
+  const headC = rgb('#7a5a3f');
+  const n = 2 + Math.floor(rng() * 2);
+  for (let i = 0; i < n; i++) {
+    const a = rng() * Math.PI * 2;
+    const ox = Math.cos(a) * 0.08;
+    const oz = Math.sin(a) * 0.08;
+    const h = 1.15 + rng() * 0.3;
+    // Thin stem (a narrow blade) with a brown head near the top.
+    blade(B, rng, { ox, oz, a, h: h + 0.12, w: 0.022, lean: 0.03, maxH, segs: 3, col: stemC });
+    const y0 = h - 0.24;
+    const rr = 0.032;
+    const ring = (y) => Array.from({ length: 6 }, (_, k) => {
+      const t = (k / 6) * Math.PI * 2;
+      return B.v(ox + 0.01 + Math.cos(t) * rr, y, oz + Math.sin(t) * rr, y / maxH, Math.cos(t), 0, Math.sin(t), headC);
+    });
+    const lo = ring(y0);
+    const hi = ring(y0 + 0.22);
+    for (let k = 0; k < 6; k++) {
+      const k2 = (k + 1) % 6;
+      B.tri(lo[k], hi[k2], hi[k]);
+      B.tri(lo[k], lo[k2], hi[k2]);
+    }
+    const top = B.v(ox + 0.01, y0 + 0.26, oz, (y0 + 0.26) / maxH, 0, 1, 0, headC);
+    for (let k = 0; k < 6; k++) B.tri(hi[k], hi[(k + 1) % 6], top);
+  }
+  return B.build(true);
+}
+
+// A few smooth, flattened pebbles in cool greys.
+export function pebbleGeometry(rng) {
+  const parts = [];
+  const greys = ['#9aa2b5', '#8a93a8', '#b3b9c8'];
+  const n = 3 + Math.floor(rng() * 3);
+  for (let i = 0; i < n; i++) {
+    const g = new THREE.IcosahedronGeometry(1, 0);
+    const s = 0.06 + rng() * 0.07;
+    g.scale(s * (1 + rng() * 0.5), s * 0.5, s);
+    g.rotateY(rng() * 6.3);
+    g.translate((rng() - 0.5) * 0.4, s * 0.2, (rng() - 0.5) * 0.4);
+    const ng = g;
+    ng.deleteAttribute('uv');
+    const c = new THREE.Color(greys[i % 3]);
+    const cnt = ng.attributes.position.count;
+    const col = new Float32Array(cnt * 3);
+    for (let k = 0; k < cnt; k++) col.set([c.r, c.g, c.b], k * 3);
+    ng.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    ng.setAttribute('aTip', new THREE.BufferAttribute(new Float32Array(cnt), 1));
+    ng.computeVertexNormals();
+    parts.push(ng);
+  }
+  return mergeGeometries(parts);
+}

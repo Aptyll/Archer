@@ -22,6 +22,7 @@
     "sound": "vite build && node tools/sound.mjs",
     "samelook": "vite build && node tools/samelook.mjs",
     "rules": "vite build && node tools/rules.mjs",
+    "perks": "vite build && node tools/perks.mjs",
     "heroes": "vite build && node tools/heroes.mjs"
   },
   "dependencies": {

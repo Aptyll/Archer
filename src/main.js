@@ -35,6 +35,7 @@ import { RunRewards } from './rewards.js';
 import { createParty, PARTY } from './party.js';
 import { Kit, chestRoll } from './gear.js';
 import { createGearUI } from './gearui.js';
+import { Perks, createPerkUI, PERKS } from './perks.js';
 import { createCoop } from './coop.js';
 import { settings, gameSettings, OPTIONS } from './settings.js';
 
@@ -259,6 +260,8 @@ function resetHunter(h, x = 0, z = 0) {
 // scripted checks see the solo game; ?party=1 and ?gear=1 turn them on there.
 const PARTY_ON = params.get('party') !== '0' && (!params.has('test') || params.has('party'));
 const GEAR_ON = !params.has('test') || params.has('gear');
+// Perks: pick 1 of 3 after each cleared wave (src/perks.js). Off under ?test=1 unless ?perks=1.
+const PERKS_ON = !params.has('test') || params.has('perks');
 const party = createParty({ scene, S, camera, hudEl: document.body, active: PARTY_ON });
 const kit = new Kit();
 const NO_GEAR = { dmgMul: 1, drawMul: 1, perfectAdd: 0, hpAdd: 0, rollMul: 1, crit: 0, fx: new Set() };
@@ -273,22 +276,40 @@ const gearUI = createGearUI({
   onChange: () => applyGear(true),
   onLoot: (it) => sfx.loot([0, 1, 1, 2, 3][it.rarity] ?? 0),
 });
+const perks = new Perks();
+let perkB = perks.bonuses();
+const perkUI = createPerkUI({
+  perks,
+  onPick: (id, level) => {
+    applyGear(true);
+    if (id === 'heart') for (const h of hunters) healPlayer(20, h);
+    sfx.loot(Math.min(3, level));
+    for (const h of hunters) fx.burst(tmp.set(h.pos.x, 0.4, h.pos.z), '#bff8ff', 18, { speed: 3.5, up: 3, size: 0.09, life: 0.6, gravity: -1 });
+    hud.banner(`${PERKS[id].name}${PERKS[id].max > 1 ? ` ${['', 'I', 'II', 'III'][level]}` : ''}<small>${PERKS[id].desc(level)}</small>`, 1.6);
+    if (state.phase === 'intermission') state.phaseT = Math.max(state.phaseT, 1.6);
+  },
+});
+// A screen that stops the run: the gear screen, a chest, or the perk pick.
+const menuUp = () => gearUI.open || perkUI.open;
 // Stats from gear: multipliers on the tuned values, undone and redone on every change so
 // the tuning panel's numbers stay the base.
 function applyGear(live = false) {
   gearB = GEAR_ON ? kit.bonuses() : NO_GEAR;
+  perkB = perks.bonuses();
   const prevMax = TUNE.maxHp;
-  TUNE.maxHp = trial.mods.maxHp + gearB.hpAdd;
+  TUNE.maxHp = trial.mods.maxHp + gearB.hpAdd + perkB.hpAdd;
   if (live) for (const h of hunters) h.hp = Math.min(TUNE.maxHp, h.hp + Math.max(0, TUNE.maxHp - prevMax));
-  TUNE.drawTime = (TUNE.drawTime / gearApplied.drawMul) * gearB.drawMul;
-  gearApplied.drawMul = gearB.drawMul;
+  const drawMul = gearB.drawMul * perkB.drawMul;
+  TUNE.drawTime = (TUNE.drawTime / gearApplied.drawMul) * drawMul;
+  gearApplied.drawMul = drawMul;
   const light = gearB.fx.has('lightfeet') ? 0.15 : 0;
-  TUNE.rollCooldown = Math.max(0.2, ((TUNE.rollCooldown + gearApplied.light) / gearApplied.rollMul) * gearB.rollMul - light);
-  gearApplied.rollMul = gearB.rollMul;
+  const rollMul = gearB.rollMul * perkB.rollMul;
+  TUNE.rollCooldown = Math.max(0.2, ((TUNE.rollCooldown + gearApplied.light) / gearApplied.rollMul) * rollMul - light);
+  gearApplied.rollMul = rollMul;
   gearApplied.light = light;
   ARROW.perfectWindow = ARROW.perfectWindow - gearApplied.perfectAdd + gearB.perfectAdd;
   gearApplied.perfectAdd = gearB.perfectAdd;
-  const stride = gearB.fx.has('stride') ? 1.08 : 1;
+  const stride = (gearB.fx.has('stride') ? 1.08 : 1) * perkB.speedMul;
   TUNE.topSpeed = (TUNE.topSpeed / gearApplied.stride) * stride;
   gearApplied.stride = stride;
   if (live) for (const h of hunters) h.bar.set(h.hp / TUNE.maxHp);
@@ -560,7 +581,7 @@ addEventListener('keydown', (e) => {
   if (k === 'enter') flow.skip();
   if ((k === 'q' || k === 'e') && (state.over || state.paused)) stepTier(k === 'e' ? 1 : -1);
   if (k === ']') devSkipWave();
-  if ((k === '1' || k === '2' || k === '3') && !state.over && !state.paused && !gearUI.open) party.order(+k, aimPoint, enemies, player);
+  if ((k === '1' || k === '2' || k === '3') && !state.over && !state.paused && !menuUp()) party.order(+k, aimPoint, enemies, player);
   if (k === 'i') openGear();
   if (k === 'f3') {
     e.preventDefault();
@@ -603,13 +624,13 @@ input.on('confirm', () => flow.skip());
 const touch = createTouch({
   canvas: renderer.domElement,
   zoomBy: (m) => camZoom.zoomBy(m),
-  blocked: () => state.paused || state.over || opening.active || wardrobe.active || gearUI.open,
+  blocked: () => state.paused || state.over || opening.active || wardrobe.active || menuUp(),
   rollReady: () => player.dashCd <= 0,
   orders: () => party.active,
 });
 // The gear screen (I, or the bag button on touch).
 function openGear() {
-  if (gearUI.open || !GEAR_ON) return;
+  if (gearUI.open || perkUI.open || !GEAR_ON) return;
   gearUI.toggleScreen();
   mouseDown = false;
   player.drawing = false;
@@ -620,7 +641,7 @@ if (GEAR_ON) input.on('gear', openGear);
 for (const n of [1, 2, 3])
   input.on(`order${n}`, (slot) => {
     const h = hunterOf(slot) || player; // either hunter can give the order, at their own aim
-    if (!state.over && !state.paused && !gearUI.open) party.order(n, h.aimPoint, enemies, h);
+    if (!state.over && !state.paused && !menuUp()) party.order(n, h.aimPoint, enemies, h);
   });
 input.on('tierPrev', () => (state.over || state.paused) && stepTier(-1));
 input.on('tierNext', () => (state.over || state.paused) && stepTier(1));
@@ -657,7 +678,7 @@ const pads = createGamepads({
   hunter: hunterOf, // the hunter a pad's slot drives: the second one after it joins
   targets: () => enemies,
   mode: () =>
-    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : gearUI.open ? 'gear' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
+    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : perkUI.open ? 'perks' : gearUI.open ? 'gear' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
   zoom: (n) => camZoom.nudge(n),
   notify: (html) => hud.banner(html, 1.2),
 });
@@ -713,6 +734,9 @@ function restart() {
   applyTier();
   party.reset(trial.tier);
   if (gearUI.open) gearUI.close();
+  perkUI.close();
+  perks.reset();
+  applyGear();
 
   hunters.forEach((h, i) => resetHunter(h, ...coop.startSpot(i)));
   mouseDown = false;
@@ -721,7 +745,7 @@ function restart() {
     score: 0, wave: trial.startWave, waveTotal: 0, kills: 0, shots: 0, hits: 0, damageTaken: 0, runTime: 0,
     focus: 0, focusT: 0, perfects: 0, waveHit: false, bestSkewer: 0, skewers: 0, chests: [], bulwark: 0,
     phase: 'intermission', phaseT: 1.2, waveT: 0, killedBy: '', toSpawn: 0, spawnT: 0,
-    over: false, paused: false, hitStop: 0, shake: 0,
+    over: false, paused: false, hitStop: 0, shake: 0, perkAt: 0,
   });
   state.tally = {};
   flow.reset();
@@ -941,6 +965,10 @@ function killEnemy(e, arrow, launch) {
   // Score now; the body inflates for a beat and then pops (see updateEnemies).
   e.dying = 0;
   onKillParty(e, arrow);
+  if (!e.practice) {
+    const sap = perks.onKill(e, { enemies, hit: (o, d) => allyHit(o, d, player), burst: (p, c, n, o) => fx.burst(p, c, n, o) });
+    if (sap) healPlayer(sap, arrow?.by || player);
+  }
   const pts = Math.round(e.type.score * FOCUS_MULT[state.focus]);
   state.score += pts;
   if (!e.practice) state.kills++;
@@ -1055,7 +1083,7 @@ function hitEnemy(e, arrow) {
     tag = 'weak';
     tally('weakHit');
   }
-  dmg *= gearB.dmgMul;
+  dmg *= gearB.dmgMul * perkB.dmgMul;
   if (tag === 'weak' && gearB.fx.has('hawkeye')) dmg *= 1.5;
   if (arrow.perfect && gearB.fx.has('widow')) dmg *= 1.5;
   if (gearB.crit && Math.random() < gearB.crit) {
@@ -1088,6 +1116,7 @@ function hitEnemy(e, arrow) {
   sfx.hit(tag, { open: tough && !guarded, pos: e.pos });
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow, guarded);
+  if (!e.practice) perks.onHit(e);
   if (e.hp <= 0) killEnemy(e, arrow);
   return 'hit';
 }
@@ -1363,6 +1392,11 @@ function fireArrow(player = hunters[0]) {
   a.by = player; // whose arrow: threat and on-hit gear effects go to that hunter
   if (perfect && gearB.fx.has('splitshot')) for (const sgn of [-1, 1]) arrows.fire(origin.clone(), dir.clone().applyAxisAngle(UP, sgn * 0.17), player.draw, true).by = player;
   if (!perfect && player.draw >= 1 && gearB.fx.has('razortusk')) a.pierce = true;
+  perks.onFire(a, {
+    power: player.draw, perfect, dir,
+    fire: (d) => Object.assign(arrows.fire(origin.clone(), d, player.draw, perfect), { by: player }),
+    rotate: (d, ang) => d.applyAxisAngle(UP, ang),
+  });
   tally(perfect ? 'shotPerfect' : player.draw >= 1 ? 'shotFull' : player.draw >= 0.5 ? 'shotHalf' : 'shotTap');
   // Nock beat: a short re-nock after every arrow. A short draw is short and soft by the
   // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
@@ -1866,7 +1900,7 @@ function updateWaves(dt) {
       state.waveHit = false;
       state.spawnT = 0.3;
       state.waveT = 0;
-      state.bulwark = gearB.fx.has('mossback') ? 2 : gearB.fx.has('bulwark') ? 1 : 0;
+      state.bulwark = (gearB.fx.has('mossback') ? 2 : gearB.fx.has('bulwark') ? 1 : 0) + perkB.ward;
       banner(`Wave ${state.wave}<small>${WAVES[state.wave - 1].line}</small>`);
     }
   } else {
@@ -1900,6 +1934,7 @@ function updateWaves(dt) {
         if (heal) hud.floater(new THREE.Vector3(h.pos.x, 2.2, h.pos.z), `+${heal}`, 'heal');
       }
       banner(`Wave cleared<small>${state.waveHit ? '' : 'Untouched. '}${heal ? `+${heal} health` : 'No rest on this trial'}</small>`, Math.min(2.2, state.phaseT));
+      if (PERKS_ON && !trial.practice) state.perkAt = state.time + 1.1; // after the clear has a beat to breathe
     }
   }
 }
@@ -2036,7 +2071,7 @@ const coop = createCoop({
   viewHalf: () => (innerWidth < innerHeight ? (VIEW * innerHeight) / innerWidth : VIEW) * camZoom.value,
   collide: collideCircle,
   drawFill: (d) => hudCtx.drawFill(d),
-  canJoin: () => !opening.active && !wardrobe.active && !gearUI.open,
+  canJoin: () => !opening.active && !wardrobe.active && !menuUp(),
 });
 onLoadoutChange(() => archer.setLoadout(resolveLoadout()));
 if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
@@ -2059,7 +2094,7 @@ if (opening.active) player.bar.group.visible = false;
 const soundscape = createSoundscape({
   sfx, music, state, enemies, hunters, camera,
   isTitle: () => opening.active,
-  isMenu: () => state.paused || gearUI.open || wardrobe.active,
+  isMenu: () => state.paused || menuUp() || wardrobe.active,
   chestOpen: () => gearUI.mode === 'chest',
   settings,
 });
@@ -2104,7 +2139,7 @@ function frame() {
   rewards.note(state.wave);
   hud.frame(realDt);
   let dt = Math.min(realDt, 1 / 30);
-  if (state.paused || gearUI.open) dt = 0;
+  if (state.paused || menuUp()) dt = 0;
   if (SHOT) dt = frames < 40 ? 1 / 60 : 0;
   frames++;
 
@@ -2171,6 +2206,18 @@ function step(dt) {
     const name = state.chests.shift();
     gearUI.openChest(chestRoll(trial.tier, name), 1, `${name} dropped a chest`);
   }
+  // The perk pick waits for any chest, then pauses the rest until a perk is chosen.
+  if (state.perkAt && state.time >= state.perkAt && !menuUp() && !state.over && state.phase === 'intermission') {
+    state.perkAt = 0;
+    if (perkUI.show(perks.offer(), state.wave)) {
+      mouseDown = false;
+      for (const h of hunters) {
+        h.drawing = false;
+        h.draw = 0;
+      }
+    }
+  }
+  perks.update(dt, { hit: (e, d) => allyHit(e, d, player), burst: (p, c, n, o) => fx.burst(p, c, n, o) });
   updateEnemies(dt);
   soundscape.step();
   updateOpenCue(dt);
@@ -2199,6 +2246,7 @@ function step(dt) {
 // Test hook: advance the simulation without rendering (used by tools/playtest.mjs).
 if (params.has('test') || params.has('perf')) {
   window.__foliage = world.foliage;
+  window.__perks = { perks, ui: perkUI, apply: () => applyGear(true) };
   window.__renderer = renderer;
 }
 if (params.has('test')) {

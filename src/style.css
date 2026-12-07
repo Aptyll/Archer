@@ -179,7 +179,7 @@ kbd {
    from HP_SEG in fx.js: a fixed amount of health per segment). */
 .hp-ticks { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, var(--ink) 0 1px, transparent 1px calc(var(--seg, 100%) - 1px), var(--ink) calc(var(--seg, 100%) - 1px) var(--seg, 100%)); }
 
-.vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 58%, rgba(255, 70, 20, 0.45)); opacity: 0; transition: opacity 0.2s; }
+.vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(150, 12, 40, 0.5) 85%, rgba(110, 6, 30, 0.7)); opacity: 0; pointer-events: none; }
 
 /* ---- Buttons ---- */
 .menu button, #restart {
