@@ -92,7 +92,7 @@ const view = (page) =>
       savedChat: localStorage.getItem('archer-botchat'),
     };
   });
-// How far the camera moves between two steps while the screen is told to shake. The
+// How far the camera strays from rest while the screen is told to shake. The
 // hunter stands still and the camera is given four seconds to come to rest first (it
 // eases toward the cursor), so what is left is the shake alone.
 const shakeMove = (page) =>
@@ -105,12 +105,17 @@ const shakeMove = (page) =>
       g.state.shake = 0;
       g.step(1 / 60);
     }
-    const at = () => {
+    // The shake is smooth noise, so it is measured as the farthest the camera strays from
+    // where it rests over a third of a second, not as a jump between two steps.
+    g.step(1 / 60);
+    const rest = g.camera.position.clone();
+    let far = 0;
+    for (let i = 0; i < 20; i++) {
       g.state.shake = 0.6;
       g.step(1 / 60);
-      return g.camera.position.clone();
-    };
-    return at().distanceTo(at());
+      far = Math.max(far, g.camera.position.distanceTo(rest));
+    }
+    return far;
   });
 
 try {

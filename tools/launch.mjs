@@ -57,6 +57,7 @@ const waveShown = () =>
   });
 let started = false;
 let hudText = '';
+let ringFrames = [];
 if (hasCanvas) {
   await page.mouse.click(240, 150);
   while (Date.now() - t0 < LIMIT_MS) {
@@ -67,6 +68,25 @@ if (hasCanvas) {
     await page.keyboard.press('Enter');
     await page.waitForTimeout(700);
   }
+  // The draw ring at the cursor must stay on screen frame after frame once play begins.
+  // On 7 December it was hidden on every other frame of a first run (state.paused was
+  // unset, and classList.toggle with undefined flips), which read as a flashing crosshair.
+  if (started) {
+    await page.mouse.move(300, 120);
+    ringFrames = await page.evaluate(
+      () =>
+        new Promise((done) => {
+          const r = document.getElementById('reticle');
+          const seen = [];
+          const tick = () => {
+            seen.push(!!r && getComputedStyle(r).display !== 'none');
+            if (seen.length < 30) requestAnimationFrame(tick);
+            else done(seen);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+  }
   hudText = await page.evaluate(() => (document.getElementById('hud')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160));
 }
 const seconds = ((Date.now() - t0) / 1000).toFixed(1);
@@ -76,6 +96,10 @@ if (server) await new Promise((res) => server.httpServer.close(res));
 const fails = [];
 if (!hasCanvas) fails.push('no canvas appeared within 30 seconds');
 else if (!started) fails.push(`wave 1 was not announced within ${LIMIT_MS / 1000} seconds of opening the page (HUD text: "${hudText}")`);
+else {
+  const hidden = ringFrames.filter((v) => !v).length;
+  if (hidden) fails.push(`the draw ring at the cursor was hidden on ${hidden} of ${ringFrames.length} frames during play (it flickers)`);
+}
 fails.push(...errors.slice(0, 5));
 if (fails.length) {
   console.error(`LAUNCH FAIL:\n  ${fails.join('\n  ')}`);
