@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bounceNormal } from './layout.js';
 
 // Core combat rules decided on 12/6 from the core-fun lab:
 //   - Nock beat: a short re-nock after every arrow; shots under half draw are snap
@@ -246,11 +247,7 @@ export class BankPreview {
     if (!hit) return -1;
     const px = origin.x + dir.x * hit.t;
     const pz = origin.z + dir.z * hit.t;
-    let nx = px - hit.c.x;
-    let nz = pz - hit.c.z;
-    const nl = Math.hypot(nx, nz) || 1;
-    nx /= nl;
-    nz /= nl;
+    const [nx, nz] = bounceNormal(hit.c, px, pz);
     const dot = dir.x * nx + dir.z * nz;
     const rx = dir.x - 2 * dot * nx;
     const rz = dir.z - 2 * dot * nz;

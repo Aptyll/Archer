@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { STYLES, matCache } from './styles.js';
 import { Post } from './post.js';
 import { buildWorld, PLAY_R } from './world.js';
+import { logDetour } from './layout.js';
 import { createArcher } from './archer.js';
 import { createEnemy, makeThornMesh, ENEMY_TYPES } from './enemies.js';
 import { GuardianBar } from './guardians.js';
@@ -539,6 +540,7 @@ const aimDir = new THREE.Vector3(0, 0, 1);
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 
+let lastCover = null; // the cover piece the last collideCircle call pushed against
 function collideCircle(pos, r) {
   let hitCover = false;
   for (const c of world.colliders) {
@@ -550,6 +552,7 @@ function collideCircle(pos, r) {
       pos.x = c.x + (dx / d) * min;
       pos.z = c.z + (dz / d) * min;
       hitCover = true;
+      lastCover = c;
     }
   }
   const d = Math.hypot(pos.x, pos.z);
@@ -1389,6 +1392,12 @@ function updateEnemies(dt) {
       }
     }
     const slammed = collideCircle(a.pos, a.r * 0.8);
+    // A walker held up by a fallen log goes around its nearer end instead of pushing.
+    const way = slammed && a.type.speed > 0 && !(a.stun > 0) && !(a.dying >= 0) && logDetour(lastCover, a.pos, player.pos);
+    if (way) {
+      a.pos.x += way[0] * a.type.speed * dt;
+      a.pos.z += way[1] * a.type.speed * dt;
+    }
     if (a.slamWatch > 0) {
       a.slamWatch -= dt;
       if (slammed && !(a.dying >= 0)) {

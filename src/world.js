@@ -5,7 +5,7 @@ import { hash3 } from './rng.js';
 import { createFoliage } from './foliage/index.js';
 import { applyCutaway } from './foliage/cutaway.js';
 import { rockGeometry } from './foliage/rocks.js';
-import { coverPieces } from './layout.js';
+import { coverPieces, LAYOUTS, COVER } from './layout.js';
 import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCrown } from './trees.js';
 
 export const GLADE_R = 17;
@@ -220,10 +220,27 @@ export function buildWorld(scene, S, M, rng) {
     }
     return shadowAll(g);
   };
+  // A fallen trunk lying along its axis: bark, two cut ends, and a broken branch stub.
+  const makeLog = (len, c) => {
+    const g = new THREE.Group();
+    const r = c.r;
+    const bark = new THREE.Mesh(jitter(new THREE.CylinderGeometry(r * 0.92, r, len, seg(12), 4), S.jitter * 0.35), [M(P.stump), M(P.stumpTop), M(P.stumpTop)]);
+    bark.rotation.z = Math.PI / 2;
+    bark.position.y = r * 0.9;
+    const stub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.22, r * 0.3, r * 1.3, seg(6)), [M(P.stump), M(P.stumpTop), M(P.stump)]);
+    stub.position.set(len * 0.18, r * 1.75, -r * 0.2);
+    stub.rotation.set(-0.5, 0, 0.3);
+    g.add(bark, stub);
+    // The mesh lies along local x; turn it onto the log's axis.
+    g.rotation.y = Math.atan2(-c.az, c.ax);
+    return shadowAll(g);
+  };
   const canopies = [];
   // Mossy boulders are vertex colored and merged into one mesh.
   const rockParts = [];
-  for (const c of coverPieces()) {
+  // ?layout=ring or ?layout=giant previews another candidate layout.
+  const layoutName = new URLSearchParams(location.search).get('layout');
+  for (const c of coverPieces(LAYOUTS[layoutName]?.cover || COVER)) {
     const { x, z, r, h, kind, size } = c;
     if (kind === 'tree') {
       const { g, crown } = makeCoverTree(S, c.species, size, x, z);
@@ -237,14 +254,21 @@ export function buildWorld(scene, S, M, rng) {
       const g = makeStump(size);
       g.position.set(x, 0, z);
       staticProps.add(g);
+    } else if (kind === 'log') {
+      const g = makeLog(size, c.circles[0]);
+      g.position.set(x, 0, z);
+      staticProps.add(g);
     } else {
       const g = rockGeometry(size, c.rot ?? 0, x * 1.37 + z * 0.71);
       g.translate(x, 0, z);
       rockParts.push(g);
     }
-    // `sight` marks the tall pieces that block the archer's view (fog of war).
-    colliders.push({ x, z, r, h, kind, sight: c.sight, id: c.id });
-    props.push({ x, z, r, kind, tree: c.species, scale: size });
+    // One circle for a round piece, a row of them for a log. `sight` marks the tall
+    // pieces that block the archer's view (fog of war).
+    colliders.push(...c.circles);
+    // Foliage grows around props: for a log, around its ends and its middle.
+    const n = c.circles.length;
+    for (const i of n > 1 ? [0, n >> 1, n - 1] : [0]) props.push({ x: c.circles[i].x, z: c.circles[i].z, r: c.circles[i].r, kind, tree: c.species, scale: size });
   }
   if (rockParts.length) {
     const rockMat = S.material('#ffffff');

@@ -1,15 +1,15 @@
 // Scores a cover layout for the plays it offers, and draws it top-down.
 //   node tools/layout.mjs [outDir=tools/out]      (npm run layout)
-// Checks the layout rules of src/layout.js (exits 1 when one is broken), prints one
-// row per measure for the old random layout and for the table, and writes
-// layout.svg (and layout.png when Playwright is installed).
+// Checks every layout in src/layout.js against the layout rules (exits 1 when one
+// is broken), prints one row per measure for the old random layout and for each
+// candidate, and writes layout-<name>.svg (and .png when Playwright is installed).
 //
 // The numbers are geometry only: no browser, no bots, the same on every machine.
 // They say how often a play is on offer from where an archer usually stands, not
 // how hard the game is. Use tools/bots.mjs for that.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { COVER, ZONES, SUN, TREE_SHAPE, coverPieces, stage } from '../src/layout.js';
+import { LAYOUTS, SUN, TREE_SHAPE, coverPieces, coverColliders, bounceNormal, stage } from '../src/layout.js';
 
 export const PLAY_R = 15.6;
 export const GLADE_R = 17;
@@ -163,6 +163,7 @@ export function score(cols) {
   let slamBeast = 0;
   let bankBack = 0;
   let bankFlank = 0;
+  let bankEasy = 0;
   let backDeg = 0;
   const STEP = 0.25; // degrees between test rays
   const RE = 0.6 + ARROW_R; // a beetle-sized hurtbox
@@ -181,14 +182,13 @@ export function score(cols) {
       if (!hit) continue;
       const hx = p.x + dx * t1;
       const hz = p.z + dz * t1;
-      const nx = (hx - hit.x) / hit.r;
-      const nz = (hz - hit.z) / hit.r;
+      const [nx, nz] = bounceNormal(hit, hx, hz);
       const dot = dx * nx + dz * nz;
       const rx = dx - 2 * dot * nx;
       const rz = dz - 2 * dot * nz;
       // A bank shot gets some reach back (see ArrowSystem in src/fx.js).
       let len = RANGE - Math.min(t1, RANGE * 0.4);
-      for (const c of cols) if (c !== hit) len = Math.min(len, rayCircle(hx, hz, rx, rz, c.x, c.z, c.r));
+      for (const c of cols) if (c !== hit && !(hit.kind === 'log' && c.id === hit.id)) len = Math.min(len, rayCircle(hx, hz, rx, rz, c.x, c.z, c.r));
       bounces.push({ dx, dz, t1, hx, hz, rx, rz, len });
     }
     for (const e of E) {
@@ -217,6 +217,7 @@ export function score(cols) {
       }
       // On offer means an aim window of at least 1.5 degrees: findable with the bounce preview.
       if (back * STEP >= 1.5) bankBack++;
+      if (back * STEP >= 4) bankEasy++;
       if (flank * STEP >= 1.5) bankFlank++;
       backDeg += back * STEP;
     }
@@ -225,6 +226,7 @@ export function score(cols) {
   m.slamBeast = slamBeast / pairs;
   m.bankBack = bankBack / pairs;
   m.bankFlank = bankFlank / pairs;
+  m.bankEasy = bankEasy / pairs;
   m.bankBackWindowDeg = backDeg / pairs;
 
   // Sight: how much of a 10 m view the tall pieces hide (for the fog of war).
@@ -241,14 +243,16 @@ export function score(cols) {
   m.sightHidden = hidden / (P.length * 180);
 
   // Gates: pairs of pieces a pack has to squeeze between (1.5 to 3.5 m of clear ground).
-  m.gates = 0;
+  const gatePairs = new Set();
   for (let i = 0; i < cols.length; i++) {
     for (let j = i + 1; j < cols.length; j++) {
+      if (cols[i].kind === 'log' && cols[j].id === cols[i].id) continue;
       const gap = Math.hypot(cols[i].x - cols[j].x, cols[i].z - cols[j].z) - cols[i].r - cols[j].r;
-      if (gap >= 1.5 && gap <= 3.5) m.gates++;
+      if (gap >= 1.5 && gap <= 3.5) gatePairs.add(`${cols[i].id ?? i}|${cols[j].id ?? j}`);
     }
   }
-  m.pieces = cols.length;
+  m.gates = gatePairs.size;
+  m.pieces = new Set(cols.map((c, i) => (c.kind === 'log' ? c.id : i))).size;
   return m;
 }
 
@@ -289,11 +293,13 @@ export function rules(cols) {
       if (near < 4.5) out.push(`${name(c, i)} throws its crown shadow on the stage (${Math.max(0, near).toFixed(1)} m from the center)`);
     }
     for (let j = i + 1; j < cols.length; j++) {
+      if (c.kind === 'log' && cols[j].id === c.id) continue;
       const gap = Math.hypot(c.x - cols[j].x, c.z - cols[j].z) - c.r - cols[j].r;
       if (gap < 1.7) out.push(`${name(c, i)} and ${name(cols[j], j)} are ${gap.toFixed(1)} m apart: too tight for a golem (1.7 m)`);
     }
   });
-  return out;
+  // A log reports each broken rule once, not once per circle.
+  return [...new Set(out.map((line) => line.replace(/ \([^)]*\)| are [\d.]+ m apart/, (m0) => m0)))];
 }
 
 export const ROWS = [
@@ -308,7 +314,8 @@ export const ROWS = [
   ['slamBeast', 'Wall slam on offer (boar, beetle)', pct],
   ['bankBack', 'Bank shot to the back on offer', pct],
   ['bankFlank', 'Bank shot around a shell on offer', pct],
-  ['bankBackWindowDeg', 'Aim window for a back bank', (v) => v.toFixed(2) + ' deg'],
+  ['bankEasy', 'Easy back bank on offer (4 degree window)', pct],
+  ['bankBackWindowDeg', 'Mean aim window for a back bank', (v) => v.toFixed(2) + ' deg'],
   ['gates', 'Squeeze gates between pieces', (v) => String(v)],
   ['sightHidden', 'View hidden by tall cover (10 m)', pct],
 ];
@@ -344,7 +351,17 @@ export function drawPlan(cols, { title = '', size = 760, labels = true, extras =
     const sh = crownShadow(c);
     out.push(`<line x1="${X(sh.a.u)}" y1="${Y(sh.a.v)}" x2="${X(sh.b.u)}" y2="${Y(sh.b.v)}" stroke="#12251a" stroke-opacity="0.38" stroke-width="${(sh.r * 2 * k).toFixed(1)}" stroke-linecap="round"/>`);
   }
-  const sorted = cols.map((c, i) => ({ ...c, n: i + 1, ...toStage(c.x, c.z) })).sort((a, b) => b.v - a.v);
+  // Number pieces, not circles: a log is one piece with its label on the middle circle.
+  const num = new Map();
+  const mid = new Map();
+  cols.forEach((c, i) => {
+    const key = c.kind === 'log' ? c.id : i;
+    if (!num.has(key)) num.set(key, num.size + 1);
+    if (c.kind === 'log' && (!mid.has(key) || Math.abs(c.t) < Math.abs(mid.get(key).t))) mid.set(key, c);
+  });
+  const sorted = cols
+    .map((c, i) => ({ ...c, n: num.get(c.kind === 'log' ? c.id : i), tag: c.kind !== 'log' || mid.get(c.id) === c, ...toStage(c.x, c.z) }))
+    .sort((a, b) => b.v - a.v);
   for (const c of sorted) {
     const cx = X(c.u);
     const cy = Y(c.v);
@@ -355,11 +372,13 @@ export function drawPlan(cols, { title = '', size = 760, labels = true, extras =
     } else if (c.kind === 'stump') {
       out.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="#a37a4e" stroke="#20160e" stroke-width="2"/>`);
       out.push(`<circle cx="${cx}" cy="${cy}" r="${(c.r * k * 0.55).toFixed(1)}" fill="none" stroke="#6b4a2e" stroke-width="1.2"/>`);
+    } else if (c.kind === 'log') {
+      out.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="#8a633c"/>`);
     } else {
       out.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="#8d979a" stroke="#1c2022" stroke-width="2"/>`);
       out.push(`<ellipse cx="${cx}" cy="${(+cy - c.r * k * 0.25).toFixed(1)}" rx="${(c.r * k * 0.6).toFixed(1)}" ry="${(c.r * k * 0.35).toFixed(1)}" fill="#6f9a5c" fill-opacity="0.8"/>`);
     }
-    if (labels) {
+    if (labels && c.tag) {
       const ly = +cy - Math.max(c.r * k, 8) - 7;
       out.push(`<circle cx="${cx}" cy="${ly.toFixed(1)}" r="10" fill="#f3ecd6" stroke="#20160e" stroke-width="1.2"/>`);
       out.push(`<text x="${cx}" y="${(ly + 4).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="#20160e">${c.n}</text>`);
@@ -391,48 +410,65 @@ export async function toPng(svgPath, pngPath, w, h) {
 }
 
 // ---- Command line ------------------------------------------------------------
+const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+// One layout as a picture: the plan, what each piece is for, and its scores.
+function sheet(layout, cols, pieces, s, size = 760) {
+  const rowH = 23;
+  const W = size;
+  const legendTop = size + 64;
+  const scoreTop = legendTop + pieces.length * rowH + 44;
+  const H = scoreTop + ROWS.length * rowH + 24;
+  const parts = [
+    `<rect width="${W}" height="${H}" fill="#16231c"/>`,
+    drawPlan(cols, { title: layout.name, size, zones: layout.zones || [] }),
+    `<text x="24" y="${size + 30}" font-size="17" font-weight="700" fill="#f3ecd6">What each piece is for</text>`,
+  ];
+  pieces.forEach((c, i) => {
+    const y = legendTop + i * rowH;
+    parts.push(`<circle cx="34" cy="${y - 5}" r="10" fill="#f3ecd6"/><text x="34" y="${y - 1}" text-anchor="middle" font-size="12" font-weight="700" fill="#20160e">${i + 1}</text>`);
+    let job = c.job.split('. ')[0].replace(/\.$/, '');
+    if (job.length > 78) job = job.slice(0, 76) + '…';
+    parts.push(`<text x="54" y="${y}" font-size="13.5" fill="#e6dfc8"><tspan font-weight="700">${esc(c.id)}</tspan>  ${esc(job)}</text>`);
+  });
+  parts.push(`<text x="24" y="${scoreTop - 26}" font-size="17" font-weight="700" fill="#f3ecd6">How often a play is on offer</text>`);
+  ROWS.forEach(([key, label, fmt], i) => {
+    const y = scoreTop + i * rowH;
+    parts.push(`<text x="24" y="${y}" font-size="13.5" fill="#e6dfc8">${esc(label)}</text>`);
+    parts.push(`<text x="${W - 30}" y="${y}" font-size="13.5" font-weight="700" fill="#f3ecd6" text-anchor="end">${fmt(s[key])}</text>`);
+  });
+  return { w: W, h: H, body: parts.join('\n') };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const out = process.argv[2] || 'tools/out';
   fs.mkdirSync(out, { recursive: true });
-  const now = coverPieces(COVER);
-  const { text } = table({ 'random (old)': LEGACY, 'hand placed': now });
+  const names = Object.keys(LAYOUTS);
+  const named = { 'random (old)': LEGACY };
+  for (const n of names) named[n] = coverColliders(LAYOUTS[n].cover);
+  const { text, scores } = table(named);
   console.log(text);
-  const broken = rules(now);
-  console.log(broken.length ? '\nRules broken:\n  ' + broken.join('\n  ') : '\nRules: all kept.');
-  if (broken.length) process.exitCode = 1;
-  console.log('\nPieces (stage u right, v up; world x, z; collider radius):');
-  now.forEach((c, i) => console.log(`${String(i + 1).padStart(2)}  ${c.id.padEnd(14)} ${c.kind.padEnd(6)} u ${c.u.toFixed(1).padStart(6)} v ${c.v.toFixed(1).padStart(6)}   x ${c.x.toFixed(2).padStart(6)} z ${c.z.toFixed(2).padStart(6)}   r ${c.r.toFixed(2)}  ${c.job}`));
+  let bad = false;
+  for (const n of names) {
+    const broken = rules(named[n]);
+    console.log(broken.length ? `\n${n}: rules broken:\n  ` + broken.join('\n  ') : `\n${n}: all rules kept.`);
+    if (broken.length) bad = true;
+  }
+  if (bad) process.exitCode = 1;
+  for (const [k, n] of names.entries()) {
+    const pieces = coverPieces(LAYOUTS[n].cover);
+    console.log(`\n${LAYOUTS[n].name} (stage u right, v up; collider radius):`);
+    pieces.forEach((c, i) => console.log(`${String(i + 1).padStart(2)}  ${c.id.padEnd(14)} ${c.kind.padEnd(6)} u ${c.u.toFixed(1).padStart(6)} v ${c.v.toFixed(1).padStart(6)}   r ${c.r.toFixed(2)}  ${c.job}`));
+    const sh = sheet(LAYOUTS[n], named[n], pieces, scores[k + 1]);
+    const svgPath = `${out}/layout-${n}.svg`;
+    fs.writeFileSync(svgPath, svgDoc(sh.w, sh.h, sh.body));
+    await toPng(fs.realpathSync(svgPath), `${out}/layout-${n}.png`, sh.w, sh.h);
+  }
+  // The old random scatter, for comparison.
   const size = 760;
-  const { scores } = table({ a: LEGACY, b: now });
-  const W = size * 2;
-  const rowH = 24;
-  const legendH = Math.max(now.length, ROWS.length + 1) * rowH + 70;
-  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const parts = [
-    `<rect width="${W}" height="${size + legendH}" fill="#16231c"/>`,
-    `<g>${drawPlan(LEGACY, { title: 'Before: random scatter', size })}</g>`,
-    `<g transform="translate(${size} 0)">${drawPlan(now, { title: 'Now: placed by hand', size, zones: ZONES })}</g>`,
-    `<text x="30" y="${size + 34}" font-size="18" font-weight="700" fill="#f3ecd6">What each piece is for</text>`,
-    `<text x="${size + 190}" y="${size + 34}" font-size="18" font-weight="700" fill="#f3ecd6">How often a play is on offer</text>`,
-    `<text x="${W - 190}" y="${size + 34}" font-size="14" fill="#b9c7b0" text-anchor="end">before</text>`,
-    `<text x="${W - 60}" y="${size + 34}" font-size="14" fill="#b9c7b0" text-anchor="end">now</text>`,
-  ];
-  now.forEach((c, i) => {
-    const y = size + 64 + i * rowH;
-    parts.push(`<circle cx="40" cy="${y - 5}" r="10" fill="#f3ecd6"/><text x="40" y="${y - 1}" text-anchor="middle" font-size="12" font-weight="700" fill="#20160e">${i + 1}</text>`);
-    parts.push(`<text x="60" y="${y}" font-size="14" fill="#e6dfc8"><tspan font-weight="700">${esc(c.id)}</tspan>  ${esc(c.job.split('. ')[0].replace(/\.$/, ''))}</text>`);
-  });
-  ROWS.forEach(([key, label, fmt], i) => {
-    const y = size + 64 + i * rowH;
-    parts.push(`<text x="${size + 190}" y="${y}" font-size="14" fill="#e6dfc8">${esc(label)}</text>`);
-    parts.push(`<text x="${W - 190}" y="${y}" font-size="14" fill="#b9c7b0" text-anchor="end">${fmt(scores[0][key])}</text>`);
-    parts.push(`<text x="${W - 60}" y="${y}" font-size="14" font-weight="700" fill="#f3ecd6" text-anchor="end">${fmt(scores[1][key])}</text>`);
-  });
-  const body = parts.join('\n');
-  const svgPath = `${out}/layout.svg`;
-  fs.writeFileSync(svgPath, svgDoc(W, size + legendH, body));
-  const ok = await toPng(fs.realpathSync(svgPath), `${out}/layout.png`, W, size + legendH);
-  console.log(`\nWrote ${svgPath}${ok ? ` and ${out}/layout.png` : ' (no Playwright here, so no PNG)'}`);
+  fs.writeFileSync(`${out}/layout-old.svg`, svgDoc(size, size, drawPlan(LEGACY, { title: 'Before: random scatter', size })));
+  const ok = await toPng(fs.realpathSync(`${out}/layout-old.svg`), `${out}/layout-old.png`, size, size);
+  console.log(`\nWrote ${out}/layout-<name>.svg${ok ? ' and .png' : ' (no Playwright here, so no PNG)'} for: ${names.join(', ')}, old`);
 }
 
 export { stage };
