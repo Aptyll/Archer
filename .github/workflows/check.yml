@@ -1,8 +1,9 @@
 name: Check
 
 # Runs the checks on every pull request: build the game, boot it in a headless
-# browser, let a bot play 60 simulated seconds, check every combat mechanic, and
-# play the whole trial through to the win card. Fails on any error.
+# browser, let a bot play 60 simulated seconds, check every combat mechanic, play
+# the whole trial through to the win card, and drive it with a simulated controller.
+# Fails on any error.
 
 on:
   pull_request:
@@ -38,5 +39,7 @@ jobs:
         run: node tools/trial.mjs
       - name: Launch check
         run: node tools/launch.mjs
+      - name: Controller check
+        run: node tools/gamepad.mjs
       - name: Two-hunter check
         run: node tools/coop.mjs

@@ -21,8 +21,9 @@ import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spaw
 import { createOpening, OPENING } from './opening.js';
 import { store } from './store.js';
 import { createCamZoom } from './camzoom.js';
-import { edgeGui } from './edge-arrows.js';
 import { input } from './input.js';
+import { createGamepads } from './gamepad.js';
+import { edgeGui } from './edge-arrows.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout } from './loadout.js';
 import { RunRewards } from './rewards.js';
@@ -575,6 +576,14 @@ input.on('roll', (slot) => hunterOf(slot) && (hunterOf(slot).rollBuf = TUNE.roll
 input.on('slide', (slot) => hunterOf(slot) && (hunterOf(slot).slideBuf = TUNE.rollBuffer));
 input.on('pause', () => !state.over && !opening.active && setPaused(!state.paused));
 input.on('confirm', () => flow.skip());
+// Party orders and the tier picker, for devices without the 1 2 3 and Q E keys.
+for (const n of [1, 2, 3])
+  input.on(`order${n}`, (slot) => {
+    const h = hunterOf(slot) || player; // either hunter can give the order, at their own aim
+    if (!state.over && !state.paused && !gearUI.open) party.order(n, h.aimPoint, enemies, h);
+  });
+input.on('tierPrev', () => (state.over || state.paused) && stepTier(-1));
+input.on('tierNext', () => (state.over || state.paused) && stepTier(1));
 // A draw let go on purpose (thumb slid back to the middle): no arrow.
 input.on('cancelDraw', (slot) => {
   const h = hunterOf(slot);
@@ -599,6 +608,19 @@ function readInput(slot = 0) {
   inp.slideHeld ||= keys.has('shift');
   return inp;
 }
+
+// Controllers (src/gamepad.js): each pad is a source of the input layer. In a menu a
+// button sends that screen's key, so `mode` says which screen is up. The end card
+// only counts once it is shown, so a late roll press cannot restart the run.
+const pads = createGamepads({
+  input,
+  hunter: hunterOf, // the hunter a pad's slot drives: the second one after it joins
+  targets: () => enemies,
+  mode: () =>
+    wardrobe.active ? 'wardrobe' : opening.active ? 'title' : gearUI.open ? 'gear' : state.over ? (document.getElementById('gameover').classList.contains('hidden') ? 'wait' : 'over') : state.paused ? 'paused' : 'play',
+  zoom: (n) => camZoom.nudge(n),
+  notify: (html) => hud.banner(html, 1.2),
+});
 
 document.getElementById('restart').addEventListener('click', () => restart());
 function setPaused(p) {
@@ -741,6 +763,7 @@ async function toggleGui() {
   atmo.gui(gui);
   camZoom.gui(gui);
   coop.gui(gui);
+  pads.gui(gui);
   edgeGui(gui);
   vision.gui(gui);
   const wf = gui.addFolder('Wind');
@@ -1117,6 +1140,7 @@ function damagePlayer(amount, from, by = '', player = hunters[0]) {
   state.waveHit = true;
   player.hp = Math.max(0, player.hp - amount);
   player.invuln = TUNE.invuln;
+  input.feedback('hurt', 1, player.slot);
   player.bar.set(player.hp / TUNE.maxHp);
   hud.floater(new THREE.Vector3(player.pos.x, 2.2, player.pos.z), `-${amount}`, 'hurt');
   tmp.set(player.pos.x - from.x, 0, player.pos.z - from.z).normalize();
@@ -1278,6 +1302,7 @@ function fireArrow(player = hunters[0]) {
   // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
   player.nockT = COMBAT.nockTime * (gearB.fx.has('quick') ? 0.6 : 1);
   sfx.release(player.draw, perfect);
+  input.feedback('release', perfect ? 1 : 0.35 + 0.4 * player.draw, player.slot);
   state.shots++;
   flow.onShot();
   archer.release();
@@ -1379,6 +1404,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     }
     fx.burst(tmp.set(player.pos.x, 0.15, player.pos.z), P.dust, 9, { speed: 2.6, up: 1.4, size: 0.13, life: 0.45 });
     sfx.roll();
+    input.feedback('roll', 1, player.slot);
     world.foliage.kick(player.pos.x, player.pos.z, player.rollDir.x, player.rollDir.z);
   }
 
@@ -1530,6 +1556,7 @@ function updateHunter(dt, player, archer, aimDir, aimPoint, { rolling, sliding, 
     if (player.draw >= 1) player.fullAge += dt;
     if (player.draw >= 1 && !player.fullFlash) {
       player.fullFlash = true;
+      input.feedback('perfect', 1, player.slot);
       player.fullAge = 0;
     }
     // Glint while the perfect window is open.
@@ -1963,6 +1990,7 @@ function frame() {
   requestAnimationFrame(frame);
   timer.update();
   const realDt = timer.getDelta();
+  pads.frame(realDt); // before anything returns: pads work in every screen
   // The wardrobe takes over the renderer while it is open; the run waits.
   if (wardrobe.active) return wardrobe.frame(realDt);
   rewards.note(state.wave);
@@ -2021,6 +2049,7 @@ function step(dt) {
   }
   if (!state.over && state.wave > 0) state.runTime += dt;
   world.update(state.time);
+  pads.step(dt); // once per step, before any hunter reads its input
   for (const h of hunters) {
     updatePlayer(dt, h);
     if (h.gloopT > 0) {
@@ -2113,6 +2142,7 @@ if (params.has('test')) {
       state.phaseT = 1e9;
     },
   };
+  Object.assign(window.__g, { input, pads }); // tools/gamepad.mjs
   window.__sim = (seconds) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       state.time += 1 / 60;

@@ -362,10 +362,177 @@ function wholeRun() {
   return { hunters: hunters.length, won: !!state.won, wave: maxWave, spawned, minutes: Math.round((ticks * DT) / 6) / 10 };
 }
 
+// Runs before the page's own scripts: two fake standard gamepads behind the real
+// Gamepad API, so the whole path from a button to a hunter is the game's own.
+function fakePads() {
+  const make = (index) => ({ index, connected: false, id: `Fake Controller ${index + 1} (STANDARD GAMEPAD)`, mapping: 'standard', axes: [0, 0, 0, 0], buttons: new Array(17).fill(0), rumbles: [] });
+  const pads = (window.__pads = [make(0), make(1)]);
+  const snapshot = (pad) => ({
+    id: pad.id,
+    index: pad.index,
+    connected: true,
+    mapping: pad.mapping,
+    timestamp: performance.now(),
+    axes: pad.axes.slice(),
+    buttons: pad.buttons.map((v) => ({ pressed: v > 0.5, touched: v > 0, value: v })),
+    vibrationActuator: { playEffect: (type, o) => (pad.rumbles.push({ type, ...o }), Promise.resolve('complete')) },
+  });
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pads[0].connected ? snapshot(pads[0]) : null, pads[1].connected ? snapshot(pads[1]) : null, null, null] });
+}
+
+// Real controllers (src/gamepad.js): the two set-ups Noah asked for.
+function controllers() {
+  const g = window.__g;
+  if (!g || !g.pads || !g.coop) return null;
+  const { THREE, keys, player, enemies, state, TUNE, arrows, hunters, coop, input, pads } = g;
+  const [padA, padB] = window.__pads;
+  const DT = 1 / 60;
+  const VIEW = 8;
+  const RT = 7;
+  const results = [];
+  const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail });
+  const round = (x, n = 2) => Math.round(x * 10 ** n) / 10 ** n;
+  const tick = (n = 1) => {
+    for (let i = 0; i < n; i++) {
+      state.time += DT;
+      g.step(DT);
+    }
+  };
+  const tap = (pad, b) => {
+    pad.buttons[b] = 1;
+    tick(2);
+    pad.buttons[b] = 0;
+    tick(2);
+  };
+  const calm = () => {
+    if (g.flow && g.flow.holding) g.flow.skip();
+    for (const e of enemies) e.dead = true;
+    state.phase = 'intermission';
+    state.phaseT = 1e9;
+    state.toSpawn = 0;
+    for (const pad of [padA, padB]) {
+      pad.axes = [0, 0, 0, 0];
+      pad.buttons.fill(0);
+    }
+    keys.clear();
+    g.setMouseDown(false);
+    hunters.forEach((h, i) => {
+      h.pos.set(i ? 1.5 : -1.5, 0, 0);
+      h.vel.set(0, 0, 0);
+      h.hp = TUNE.maxHp;
+      h.invuln = 1e9;
+    });
+    tick(20);
+  };
+  const srcOf = (pad) => input.sources.find((s) => s.kind === 'pad' && s.id === pad.index);
+
+  // ---- One controller, and keyboard and mouse ----
+  calm();
+  padB.connected = true;
+  pads.frame(DT);
+  // The friend picks the controller up and wiggles a stick before joining.
+  padB.axes[2] = 1;
+  tick(5);
+  padB.axes[2] = 0;
+  tick(5);
+  tap(padB, VIEW);
+  const joined = hunters.length === 2 && srcOf(padB)?.slot === 1;
+  const p2 = hunters[1];
+  check('Keyboard and mouse with one controller: View on the controller brings in player 2', joined && !input.read(0).aiming, `hunters: ${hunters.length}, the controller's slot: ${srcOf(padB)?.slot}, the mouse aims for player 1: ${!input.read(0).aiming}`);
+  if (joined) {
+    calm();
+    const a0 = player.pos.clone();
+    const b0 = p2.pos.clone();
+    padB.axes[1] = -1; // left stick up
+    tick(40);
+    padB.axes[1] = 0;
+    const padMoved = [player.pos.distanceTo(a0), p2.pos.distanceTo(b0)];
+    tick(20);
+    const a1 = player.pos.clone();
+    const b1 = p2.pos.clone();
+    keys.add('d');
+    tick(40);
+    keys.delete('d');
+    const keyMoved = [player.pos.distanceTo(a1), p2.pos.distanceTo(b1)];
+    check('The controller moves player 2 and the keys move player 1, never the other', padMoved[1] > 2 && padMoved[0] < 0.05 && keyMoved[0] > 2 && keyMoved[1] < 0.3, `stick: player 1 ${round(padMoved[0])} m, player 2 ${round(padMoved[1])} m; keys: player 1 ${round(keyMoved[0])} m, player 2 ${round(keyMoved[1])} m`);
+
+    // Player 2 aims with the right stick and shoots with the trigger; player 1 clicks.
+    calm();
+    const n0 = arrows.list.length;
+    padB.axes[2] = 1; // right stick to screen right
+    tick(10);
+    padB.buttons[RT] = 1;
+    tick(Math.ceil((TUNE.drawTime + 0.4) / DT));
+    const p1Drew = player.drawing;
+    padB.buttons[RT] = 0;
+    tick(3);
+    const shot = arrows.list[arrows.list.length - 1];
+    const dir = shot ? new THREE.Vector3(shot.vel.x, 0, shot.vel.z).normalize() : null;
+    const along = dir ? dir.dot(g.camRight) : 0;
+    padB.axes[2] = 0;
+    check("Right stick and trigger: player 2's arrow flies where their stick points", arrows.list.length === n0 + 1 && shot.by === p2 && along > 0.95 && !p1Drew, `arrows: ${arrows.list.length - n0}, player 2's: ${shot?.by === p2}, along screen right: ${round(along)}, player 1 drew too: ${p1Drew}`);
+    check("Only player 2's controller shakes for player 2's shot", padB.rumbles.length > 0 && padA.rumbles.length === 0, `player 2's controller: ${padB.rumbles.length} effect(s), the other: ${padA.rumbles.length}`);
+    calm();
+    const n1 = arrows.list.length;
+    g.setMouseDown(true);
+    tick(Math.ceil((TUNE.drawTime + 0.4) / DT));
+    const p2Drew = p2.drawing;
+    g.setMouseDown(false);
+    tick(3);
+    const mine = arrows.list[arrows.list.length - 1];
+    check("The mouse button shoots player 1's bow only", arrows.list.length === n1 + 1 && mine.by === player && !p2Drew, `arrows: ${arrows.list.length - n1}, player 1's: ${mine?.by === player}, player 2 drew too: ${p2Drew}`);
+
+    tap(padB, VIEW);
+    check('View again on that controller takes player 2 out', hunters.length === 1 && srcOf(padB)?.slot === 0, `hunters: ${hunters.length}, the controller's slot: ${srcOf(padB)?.slot}`);
+  }
+
+  // ---- Two controllers ----
+  calm();
+  padA.connected = true;
+  pads.frame(DT);
+  padA.axes[0] = 1; // player 1 is playing on the first controller
+  tick(10);
+  padA.axes[0] = 0;
+  tick(5);
+  tap(padB, VIEW);
+  const two = hunters.length === 2 && srcOf(padB)?.slot === 1 && srcOf(padA)?.slot === 0;
+  check('Two controllers: View on the second one brings in player 2, the first stays with player 1', two, `hunters: ${hunters.length}, slots: first ${srcOf(padA)?.slot}, second ${srcOf(padB)?.slot}`);
+  if (two) {
+    const q2 = hunters[1];
+    calm();
+    const a0 = player.pos.clone();
+    const b0 = q2.pos.clone();
+    padA.axes[0] = 1; // first controller right
+    padB.axes[0] = -1; // second controller left
+    tick(40);
+    padA.axes[0] = padB.axes[0] = 0;
+    const dxA = player.pos.clone().sub(a0).dot(g.camRight);
+    const dxB = q2.pos.clone().sub(b0).dot(g.camRight);
+    check('Each controller moves its own hunter', dxA > 2 && dxB < -2, `first controller right: player 1 ${round(dxA)} m; second controller left: player 2 ${round(dxB)} m`);
+    // Both aim at once, in opposite directions.
+    calm();
+    padA.axes[2] = -1;
+    padB.axes[2] = 1;
+    tick(15);
+    const aimA = player.aimDir.dot(g.camRight);
+    const aimB = q2.aimDir.dot(g.camRight);
+    padA.axes[2] = padB.axes[2] = 0;
+    check('Each controller aims its own hunter', aimA < -0.95 && aimB > 0.95, `player 1 aims ${round(aimA)} along screen right, player 2 ${round(aimB)}`);
+    // Unplug player 2's controller.
+    padB.connected = false;
+    tick(3);
+    if (state.paused) input.press('pause'); // a controller that goes away mid-run pauses the game
+    tick(3);
+    check("Unplugging player 2's controller takes their hunter out and leaves player 1 playing", hunters.length === 1 && !coop.active && !!srcOf(padA), `hunters: ${hunters.length}, player 1's controller still there: ${!!srcOf(padA)}`);
+  }
+  return results;
+}
+
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 async function open(query) {
   const page = await browser.newPage({ viewport: { width: 480, height: 300 }, deviceScaleFactor: 1 });
+  await page.addInitScript(fakePads);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto(`${base}?${query}`, { waitUntil: 'load' });
@@ -375,6 +542,7 @@ async function open(query) {
 let out;
 let slot = null;
 let run = null;
+let padChecks = null;
 try {
   // One page at a time: the software renderer is slow, and idle pages still draw.
   const on = async (query, fn) => {
@@ -385,6 +553,7 @@ try {
   };
   out = await on('test=1&seed=7', suite);
   if (!out.skipped) slot = await on('test=1&seed=7&party=1', partySlot);
+  if (!out.skipped) padChecks = await on('test=1&seed=7', controllers);
   if (!out.skipped) run = await on('test=1&seed=7&coop=1', wholeRun);
 } catch (e) {
   out = { crashed: e.message.split('\n')[0] };
@@ -407,6 +576,7 @@ if (slot) {
     detail: `bots alone: ${slot.solo}, after the join: ${slot.duo}, next run: ${slot.duoNewRun} (${slot.role}), alone again: ${slot.soloAgain}`,
   });
 }
+if (padChecks) out.results.push(...padChecks);
 if (run) {
   out.results.push({
     name: 'Two hunters can play the whole trial from wave one to the win',
