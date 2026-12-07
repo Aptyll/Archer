@@ -47,7 +47,7 @@ await run('bow curve', new Function('arg', sim + `
   const out = [];
   for (const p of [0.12, 0.25, 0.5, 0.75, 1]) {
     g.clear(); tick(0.1);
-    const e = g.spawn('golem', g.player.pos.x, g.player.pos.z + 3); e.stun = 30;
+    const e = g.spawn('golem', g.player.pos.x, g.player.pos.z + 3); e.stun = 30; e.yaw = Math.PI; // facing the archer
     tick(0.05);
     const a = g.fire(p, false, 0, 1); tick(0.5);
     out.push({ draw: p, reach: +a.range.toFixed(1), damage: +(e.type.hp - e.hp).toFixed(2) });
