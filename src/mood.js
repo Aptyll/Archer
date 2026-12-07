@@ -101,7 +101,11 @@ function colorOf(hex) {
  * @param ctx.atmo      createAtmosphere's result
  * @param ctx.state     the run: wave, phase ('fight' or 'intermission'), over, won
  * @param ctx.enemies   live creatures; a guardian has `guardian` set
- * @param ctx.waves     the wave table; a guardian wave has `guardian: true`
+ * @param ctx.waves     the wave table of one world; a guardian wave has `guardian: true`
+ * @param ctx.hunters   the hunters: the run is lost when all of them are down
+ * @param ctx.stageOf   optional: a level's place in its world, 1 to waves.length (default: it wraps)
+ * @param ctx.waveAt    optional: a level's entry in its own world's table (default: `waves` by stage)
+ * @param ctx.worldKey  optional: something that changes when another world is loaded; a new day begins then
  * @param ctx.isTitle   true while the title shot shows
  * @param ctx.still     true for a staged still: nothing follows the run, and
  *                      ?hour=0.5, ?hush=1 (still), ?hush=2 (guardian alive) and ?calm=1 stage a moment
@@ -133,14 +137,30 @@ export function createMood(ctx) {
   let bossSeen = false;
   let first = true;
 
-  const guardianWave = (n) => !!(waves[n - 1] && waves[n - 1].guardian);
+  // One day per world. The run may go on past the last wave of the table (endless
+  // worlds): level 11 is the first morning of the next world.
+  const stageOf = ctx.stageOf || ((n) => ((Math.max(1, n) - 1) % waves.length) + 1);
+  const waveAt = ctx.waveAt || ((n) => waves[stageOf(n) - 1]);
+  const guardianWave = (n) => !!(n > 0 && waveAt(n) && waveAt(n).guardian);
+  const hourOf = (n) => clamp01((stageOf(n) - 1) / Math.max(1, waves.length - 1));
+  // A new world was loaded (under a loading screen): it is morning there, whatever
+  // the level counter says, until the run moves on.
+  let morning = false;
+  let morningPhase = '';
+  let worldKey = ctx.worldKey ? ctx.worldKey() : undefined;
+  let jump = false;
 
   function targetHour() {
     if (MOOD.hour >= 0) return clamp01(MOOD.hour);
-    if (ctx.still || ctx.isTitle() || state.wave <= 0) return 0;
+    if (ctx.still || ctx.isTitle() || state.wave <= 0 || morning) return 0;
     // During the rest the sun already moves on to the next wave's hour.
     const n = state.phase === 'intermission' && !state.over ? state.wave + 1 : state.wave;
-    return clamp01((n - 1) / Math.max(1, waves.length - 1));
+    return hourOf(n);
+  }
+  function newDay() {
+    morning = true;
+    morningPhase = state.phase;
+    jump = true;
   }
 
   // The values of one field at this hour: between the keys on either side.
@@ -220,6 +240,9 @@ export function createMood(ctx) {
     get calm() {
       return calm;
     },
+    hourOf,
+    // Another world is in place (call it under the loading screen): the day starts over there.
+    newDay,
     // Once per frame, before the wind is updated.
     update(dt) {
       let boss = false;
@@ -234,6 +257,14 @@ export function createMood(ctx) {
         bossSeen = false;
       }
       if (boss) bossSeen = true;
+      if (ctx.worldKey) {
+        const key = ctx.worldKey();
+        if (key !== worldKey) newDay();
+        worldKey = key;
+      }
+      if (morning && state.phase !== morningPhase) morning = false;
+      if (jump) snap = true;
+      jump = false;
 
       let darkT = 0;
       let quietT = 0;
@@ -246,9 +277,10 @@ export function createMood(ctx) {
         const before = !fight && !state.over && state.wave > 0 && guardianWave(state.wave + 1);
         const during = fight && !state.over && guardianWave(state.wave) && (!bossSeen || boss);
         if (state.over) {
-          // The trial is passed: the light stays. The hunter fell: the forest closes over.
-          if (state.won) calmT = 1;
-          else darkT = quietT = 0.7;
+          // The trial is passed: the light stays. The hunters fell: the forest closes over.
+          const lost = ctx.hunters ? ctx.hunters.every((h) => h.downed || h.hp <= 0) : !state.won;
+          if (lost) darkT = quietT = 0.7;
+          else calmT = 1;
         } else if (before || during) {
           darkT = 1;
           quietT = boss ? 0 : 1;
@@ -268,6 +300,8 @@ export function createMood(ctx) {
       wasFight = fight;
 
       const hourT = targetHour();
+      // The sun never runs backwards: a day that starts over starts at once.
+      if (hourT < hour - 0.5) snap = true;
       if (snap || !MOOD.on) {
         hour = hourT;
         hourV.v = 0;

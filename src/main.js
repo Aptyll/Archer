@@ -2100,7 +2100,7 @@ const soundscape = createSoundscape({
   settings,
 });
 // The forest answers the trial: a day passes over the waves, a hush for guardians, a calm after a wave (src/mood.js).
-const mood = createMood({ atmo, state, enemies, waves: WAVES, isTitle: () => opening.active, still: !!SHOT });
+const mood = createMood({ atmo, state, enemies, hunters, waves: WAVES, isTitle: () => opening.active, still: !!SHOT, worldKey: () => world.def });
 // The glade is alive behind the title: wind, fireflies, the ranger standing idle.
 function titleFrame(dt, openDt) {
   opening.update(openDt, 0);

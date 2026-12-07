@@ -77,11 +77,19 @@ function playThrough() {
     g.step(DT);
   }
   const end = { hour: mood.hour, calm: mood.calm, over: state.over, won: !!state.won };
+  // Endless worlds: a level past the table is a stage of the next world's day, and a
+  // newly loaded world begins in the morning at once.
+  const n = g.WAVES.length;
+  const loop = { first: mood.hourOf(1), last: mood.hourOf(n), next: mood.hourOf(n + 1), nextLast: mood.hourOf(2 * n), mid: mood.hourOf(n + 4) - mood.hourOf(4) };
+  mood.newDay();
+  state.time += DT;
+  g.step(DT);
+  loop.afterNewDay = mood.hour;
   mood.tune.on = false;
   g.step(DT);
   const off = { plain: mood.shown === mood.base, wind: mood.wind.strength, gust: mood.wind.gust };
   mood.tune.on = true;
-  return { fights, rests, end, off, baseCover: mood.base.cloudCover, guardians: g.WAVES.map((w, i) => (w.guardian ? i + 1 : 0)).filter(Boolean), count: g.WAVES.length };
+  return { fights, rests, end, off, loop, baseCover: mood.base.cloudCover, guardians: g.WAVES.map((w, i) => (w.guardian ? i + 1 : 0)).filter(Boolean), count: g.WAVES.length };
 }
 
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -161,6 +169,11 @@ check(
   'The light comes back when a guardian falls',
   fell.length > 0 && fell.every((w) => rests[w].calm > 0.6) && out.end.calm > 0.6,
   `calm after waves ${fell.join(', ')}: ${fell.map((w) => n2(rests[w].calm)).join(', ')}; after the win: ${n2(out.end.calm)}`
+);
+check(
+  'One day per world: the level after the last is a morning, and a new world starts its day at once',
+  out.loop.first === 0 && out.loop.last === 1 && out.loop.next === 0 && out.loop.nextLast === 1 && out.loop.mid === 0 && out.loop.afterNewDay < 0.01,
+  `hour of level 1, ${count}, ${count + 1}, ${count * 2}: ${n2(out.loop.first)}, ${n2(out.loop.last)}, ${n2(out.loop.next)}, ${n2(out.loop.nextLast)}; right after a new world: ${n2(out.loop.afterNewDay)}`
 );
 check('With the mood off the light is the panel\'s and the wind is untouched', out.off.plain && out.off.wind === 1 && out.off.gust === 1, `plain ${out.off.plain}, wind ${out.off.wind}, gusts ${out.off.gust}`);
 check('No page errors', errors.length === 0, errors.slice(0, 3).join(' | ') || 'none');
