@@ -50,6 +50,15 @@ body.shot #touch { display: none; }
 .t-btn.hide { display: none; }
 .t-roll { width: 86px; height: 86px; right: calc(var(--safe-r) + 26px); bottom: calc(var(--safe-b) + 34px); }
 .t-roll.wait { opacity: 0.45; }
+/* The three abilities, in an arc above Roll. Skills are cyan, the ultimate white-gold. */
+.t-abil { width: 54px; height: 54px; color: var(--player); }
+.t-abil.ult { color: var(--perfect); border-color: rgba(240, 211, 145, 0.6); }
+.t-abil1 { right: calc(var(--safe-r) + 136px); bottom: calc(var(--safe-b) + 84px); }
+.t-abil2 { right: calc(var(--safe-r) + 99px); bottom: calc(var(--safe-b) + 142px); }
+.t-abil3 { right: calc(var(--safe-r) + 34px); bottom: calc(var(--safe-b) + 150px); }
+.t-abil .ic svg { width: 30px; height: 30px; display: block; }
+.t-abil .cd { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent calc((1 - var(--cd, 0)) * 360deg), rgba(4, 6, 4, 0.72) 0); pointer-events: none; }
+.t-abil.wait .ic { opacity: 0.4; }
 .t-slide { width: 64px; height: 64px; right: calc(var(--safe-r) + 122px); bottom: calc(var(--safe-b) + 12px); }
 .t-top { position: absolute; top: calc(var(--safe-t) + 12px); display: flex; gap: 10px; }
 .t-top.hide { display: none; }

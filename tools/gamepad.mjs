@@ -213,8 +213,16 @@ function suite() {
     check('RT held to full and released fires a perfect arrow along the aim', full.a && full.perfect && Math.abs(wrap(dir - groundAngle())) * DEG < 0.5, full.a ? `draw ${round(full.draw)}, perfect ${full.perfect}, arrow ${round(Math.abs(wrap(dir - groundAngle())) * DEG, 2)} deg off the aim` : 'no arrow');
     const halfShot = shoot(B.RT, () => player.draw >= 0.5);
     check('RT released at half draw fires a half arrow', halfShot.a && halfShot.draw >= 0.5 && halfShot.draw < 0.6, halfShot.a ? `draw ${round(halfShot.draw)}` : 'no arrow');
-    const bumper = shoot(B.RB, () => player.draw >= 0.5);
-    check('RB draws and releases too', !!bumper.a, bumper.a ? `draw ${round(bumper.draw)}` : 'no arrow');
+    // RB is an ability button (the E slot), so it no longer draws the bow.
+    reset();
+    right(0, 1);
+    tick(3);
+    pad.buttons[B.RB] = 1;
+    tick(20);
+    const rbDraw = player.draw;
+    pad.buttons[B.RB] = 0;
+    tick(2);
+    check('RB does not draw the bow (it is an ability button)', !(rbDraw > 0), `draw ${round(rbDraw)} after holding RB for 20 steps`);
     // Hair release: the trigger has only come back part of the way, still past "pressed".
     const back = 1 - PAD.hairRelease - 0.02;
     const hair = shoot(B.RT, () => player.draw >= 1 && player.fullAge >= 0, back);
@@ -392,6 +400,71 @@ function suite() {
     tick(2);
     PAD.rumble = keep;
     check('rumble 0 is silent', pad.rumbles.length === 0, `${pad.rumbles.length} effects`);
+  }
+
+  // ---- Abilities: X, RB and Y cast what sits on Q, E and R ------------------
+  if (g.abilities) {
+    const ab = g.abilities;
+    reset();
+    for (const [i, id] of [[0, 'gust'], [1, 'bark'], [0, 'volley'], [1, 'pin'], [2, 'nova']]) ab.equip(i, id);
+    player.abil.cd.fill(0);
+    stickToward(1, 0);
+    tick(5);
+    const press = (btn) => {
+      const was = { ...(state.tally || {}) };
+      pad.buttons[btn] = 1;
+      tick(2);
+      pad.buttons[btn] = 0;
+      tick(2);
+      return Object.keys(state.tally || {}).filter((k) => k.startsWith('ability:') && state.tally[k] !== (was[k] || 0)).map((k) => k.slice(8)).join();
+    };
+    const x = press(B.X);
+    const mid = arrows.list.filter((a) => a.ability === 'volley')[2];
+    const off = mid ? Math.abs(wrap(Math.atan2(mid.vel.x, mid.vel.z) - groundAngle())) * DEG : 99;
+    const rb = press(B.RB);
+    const y = press(B.Y);
+    check('X, RB and Y cast the abilities on Q, E and R, along the stick aim', x === 'volley' && rb === 'pin' && y === 'nova' && off < 0.5, `X cast ${x || 'nothing'}, RB ${rb || 'nothing'}, Y ${y || 'nothing'}; the volley flew ${round(off, 2)} deg off the aim`);
+    const held = press(B.X);
+    check('a button on cooldown casts nothing', held === '' && ab.cooldown(0) > 0, `X again cast ${held || 'nothing'}, cooldown ${round(ab.cooldown(0), 1)} s`);
+    frame(2);
+    const hint = [...document.querySelectorAll('.abil-bar .abil-slot kbd')].filter((k) => !('padHide' in k.dataset)).map((k) => k.textContent).join(' ');
+    check('the ability icons name the pad buttons while the pad is in use', hint === 'X RB Y', `icons show "${hint}"`);
+    // X no longer opens the gear screen during play (it does from the pause menu).
+    check('X during play does not open the gear screen', !document.querySelector('.gear-ui:not(.hidden)') && !state.paused, `paused ${!!state.paused}`);
+
+    // The skill book: R3 from the pause menu, the d-pad moves, A picks, B goes back.
+    reset();
+    for (const [i, id] of [[0, 'gust'], [1, 'bark'], [0, 'volley'], [1, 'pin'], [2, 'rain']]) ab.equip(i, id);
+    const tap = (btn, n = 1) => {
+      pad.buttons[btn] = 1;
+      frame(1);
+      pad.buttons[btn] = 0;
+      frame(n);
+    };
+    tap(B.START, 2);
+    const paused = state.paused;
+    tap(B.R3, 2);
+    const open = g.skillBook.open;
+    const first = pads.focus.current ? pads.focus.current.className : '';
+    // Walk the highlight to the Chain Shot card and press A: it goes to the chosen slot (Q).
+    let found = false;
+    const walk = (id) => {
+      for (const dir of [B.DOWN, B.RIGHT, B.DOWN, B.LEFT]) {
+        for (let n = 0; n < 12; n++) {
+          if (pads.focus.current && pads.focus.current.dataset.id === id) return true;
+          tap(dir);
+        }
+      }
+      return !!(pads.focus.current && pads.focus.current.dataset.id === id);
+    };
+    found = walk('chain');
+    tap(B.A, 2);
+    const kit = ab.kit.join();
+    tap(B.B, 2);
+    const back = !g.skillBook.open && state.paused;
+    tap(B.B, 2);
+    check('R3 in the pause menu opens the skill book; the d-pad and A pick an ability; B returns', paused && open && /sb-slot/.test(first) && found && kit === 'chain,pin,rain' && back && !state.paused, `paused ${paused}, book open ${open}, highlight starts on "${first}", reached the Chain Shot card ${found}, kit ${kit}, B went back to the pause menu ${back}, then resumed ${!state.paused}`);
+    for (const [i, id] of [[0, 'gust'], [1, 'bark'], [0, 'volley'], [1, 'pin'], [2, 'rain']]) ab.equip(i, id);
   }
 
   // ---- Zoom on the d-pad ------------------------------------------------
