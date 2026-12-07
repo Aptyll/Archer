@@ -263,7 +263,7 @@ function makeSpitter(S, M) {
       if (e.wind <= 0) {
         const from = head.getWorldPosition(new THREE.Vector3());
         from.y = 1.0;
-        // Lab: the thorn aims at where the archer will be when it lands.
+        // The thorn aims at where the archer will be when it lands.
         const ahead = ctx.lead > 0 ? (Math.hypot(dx, dz) / 8.5) * ctx.lead : 0;
         const dir = new THREE.Vector3(dx + ctx.player.vel.x * ahead, 0, dz + ctx.player.vel.z * ahead).normalize();
         ctx.spawnThorn(from.addScaledVector(dir, 0.4), dir);

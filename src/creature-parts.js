@@ -264,3 +264,207 @@ export function spitterLook(S) {
   lookCache.set(key, out);
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Shared pieces for the round beasts and guardians
+// ---------------------------------------------------------------------------
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+
+// A round-ended limb from a to b (radius r0 at a, r1 at b).
+function limb(color, a, b, r0, r1 = r0) {
+  _a.set(a[0], a[1], a[2]);
+  _b.set(b[0], b[1], b[2]);
+  const len = _a.distanceTo(_b);
+  const tube = new THREE.CylinderGeometry(r1, r0, len, 12, 1, true);
+  tube.applyQuaternion(_q.setFromUnitVectors(_up, _p.copy(_b).sub(_a).normalize()));
+  tube.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  return [paint(tube, color), ball(r0, color, { p: a }, 12, 8), ball(r1, color, { p: b }, 12, 8)];
+}
+
+// A cap of a sphere sitting just proud of a ball (moss, armor). `xf` is the
+// ball's own transform; `tilt` leans the cap before that transform.
+function capOn(color, r, angle, xf, tilt = [0, 0, 0]) {
+  return paint(place(place(new THREE.SphereGeometry(r, 24, 8, 0, Math.PI * 2, 0, angle), { r: tilt }), xf), color);
+}
+
+// Two slime-style dot eyes on a ball centered at c with radius r, looking along
+// dir (mirrored in x). With `shine` each eye gets the slimes' small white glint.
+function dotEyes(c, r, dir, size, color, shine = false) {
+  const out = [];
+  for (const sx of [-1, 1]) {
+    _a.set(dir[0] * sx, dir[1], dir[2]).normalize();
+    const p = [c[0] + _a.x * r, c[1] + _a.y * r, c[2] + _a.z * r];
+    out.push(ball(size, color, { p, r: [-Math.asin(_a.y), Math.atan2(_a.x, _a.z), 0], s: [1, 1.3, 0.6], order: 'YXZ' }, 10, 8));
+    if (shine) out.push(ball(size * 0.36, [1, 1, 1], { p: [p[0] + _a.x * size * 0.5 + size * 0.3, p[1] + _a.y * size * 0.5 + size * 0.5, p[2] + _a.z * size * 0.5] }, 8, 6));
+  }
+  return out;
+}
+
+const mossTone = (P) => {
+  const pm = rgb(P.moss);
+  return [pm[0] * 0.5, pm[1] * 0.66, pm[2] * 0.82]; // the golem's moss: darker and cooler than grass
+};
+
+// ---------------------------------------------------------------------------
+// Tusk boar (and Razortusk)
+// ---------------------------------------------------------------------------
+// A fat pig-ball with a mohawk. { body, head, eyes, leg, eyeMat }: body in ground
+// space, head and eyes around the head pivot (0, 0.68, 0.72), leg hanging from a
+// hip pivot at y 0.5. kind 'razortusk' gets oversized tusks and a pale mohawk,
+// and its eyes come back white so the caller can light them in the danger color.
+export function boarLook(S, kind = 'boar') {
+  const key = kind + '|' + S.id;
+  if (lookCache.has(key)) return lookCache.get(key);
+  const P = S.palette;
+  const lord = kind === 'razortusk';
+  const hide = rgb(P.boots);
+  const mane = rgb(lord ? P.dirt : P.wood);
+  const ivory = rgb(P.mushStem);
+  const tusk = lord ? 1.7 : 1;
+
+  const body = merge([
+    ball(0.62, hide, { p: [0, 0.74, 0], s: [1, 0.86, 1.22] }, 22, 16),
+    ...[[0.36, 1.12, 0.19], [0, 1.18, 0.22], [-0.36, 1.1, 0.18]].map(([z, y, r]) => ball(r, mane, { p: [0, y, z], s: [0.55, 1, 1] }, 12, 10)), // mohawk
+    ball(0.09, hide, { p: [0, 0.92, -0.78] }, 10, 8), // tail
+  ]);
+  const H = [0, 0.02, 0.06];
+  const head = [
+    ball(0.42, hide, { p: H, s: [1.02, 0.94, 1] }, 20, 14),
+    ball(0.23, rgb(P.skin), { p: [0, -0.08, 0.4], s: [1.15, 0.85, 0.62] }, 16, 10), // snout
+  ];
+  for (const sx of [-1, 1]) {
+    head.push(ball(0.035, rgb(P.skin, 0.55), { p: [sx * 0.09, -0.05, 0.54], s: [1, 1.3, 0.5] }, 8, 6)); // nostril
+    head.push(paint(place(new THREE.ConeGeometry(0.085 * (0.8 + tusk * 0.2), 0.42 * tusk, 12), { p: [sx * (0.3 + (tusk - 1) * 0.04), -0.1 + 0.13 * tusk, 0.38], r: [0.3, 0, sx * -0.55] }), ivory));
+    head.push(ball(0.13, mane, { p: [sx * 0.3, 0.36, -0.06], r: [0, 0, sx * -0.4], s: [1, 1.1, 0.5] }, 12, 8)); // ear
+  }
+  const eyes = merge(lord ? dotEyes(H, 0.41, [0.46, 0.62, 0.64], 0.062, [1, 1, 1]) : dotEyes(H, 0.41, [0.46, 0.62, 0.64], 0.062, rgb(P.eye), true));
+  const leg = merge([ball(0.17, rgb(P.boots, 0.8), { p: [0, -0.33, 0], s: [1, 1.15, 1.1] }, 14, 10)]);
+  const out = { body, head: merge(head), eyes, leg, eyeMat: detailMaterial(S) };
+  lookCache.set(key, out);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Bark beetle
+// ---------------------------------------------------------------------------
+// A round bark shell in front and a pale soft rear: the two shapes are the rule
+// (the shell deflects, the rear does not). { shell, soft, head, eyes, pincer,
+// legs: [left, right], eyeMat }: shell and soft in ground space, head and eyes
+// around the head pivot (0, 0.36, 0.72), each leg from its hip pivot.
+export function beetleLook(S) {
+  const key = 'beetle|' + S.id;
+  if (lookCache.has(key)) return lookCache.get(key);
+  const P = S.palette;
+  const dark = rgb(P.boots, 0.8);
+  const xf = { p: [0, 0.46, 0.14], s: [1, 0.82, 1] };
+  const shell = merge([ball(0.66, rgb(P.stump), xf, 22, 16), capOn(mossTone(P), 0.675, Math.PI * 0.19, xf, [0.15, 0, 0])]);
+  const soft = merge([ball(0.45, rgb(P.stumpTop), { p: [0, 0.4, -0.36], s: [1, 0.72, 1.05] }, 18, 12)]);
+  const H = [0, -0.04, 0.08];
+  const head = merge([ball(0.21, dark, { p: H, s: [1.2, 0.85, 1] }, 16, 10)]);
+  const eyes = merge([...dotEyes(H, 0.2, [0.55, 0.62, 0.56], 0.06, rgb(P.mushStem)), ...dotEyes(H, 0.235, [0.55, 0.58, 0.6], 0.028, rgb(P.eye))]);
+  const pincer = new THREE.ConeGeometry(0.06, 0.3, 10);
+  const legs = [-1, 1].map((sx) => merge(limb(dark, [sx * 0.08, -0.13, 0], [sx * 0.38, -0.3, 0], 0.055, 0.045)));
+  const out = { shell, soft, head, eyes, pincer, legs, eyeMat: detailMaterial(S) };
+  lookCache.set(key, out);
+  return out;
+}
+
+// Point a +y geometry (a cone) along dir and move it to p.
+function aim(geo, dir, p) {
+  geo.applyQuaternion(_q.setFromUnitVectors(_up, _a.set(dir[0], dir[1], dir[2]).normalize()));
+  return geo.translate(p[0], p[1], p[2]);
+}
+
+// ---------------------------------------------------------------------------
+// Old Mossback
+// ---------------------------------------------------------------------------
+// A boulder tortoise, the golem's elder: same rock, same dark moss cap, mushrooms.
+// { body, head, eyes, leg, boulder }: body in ground space, head and eyes around
+// the head pivot (0, 0.7, 1.55), leg and boulder around their own centers. Eyes
+// are white for the caller's danger material.
+export function mossbackLook(S) {
+  const key = 'mossback|' + S.id;
+  if (lookCache.has(key)) return lookCache.get(key);
+  const P = S.palette;
+  const rock = rgb(P.rock);
+  const dark = rgb(P.rock, 0.72);
+  const moss = mossTone(P);
+  const xf = { p: [0, 0.45, 0], s: [1, 0.74, 1.15] };
+  const body = merge([
+    ball(1.5, dark, { p: [0, 0.45, 0], s: [1, 0.2, 1.15] }, 26, 10), // rounded lip of the shell
+    ball(1.45, rock, xf, 28, 18), // dome (a whole ball, so nothing is open when he rears)
+    capOn(moss, 1.475, Math.PI * 0.21, xf, [0.1, 0, 0]), // moss cap, clear of the core
+    place(mushroom(P, 2.6), { p: [0.45, 1.45, 0.2], r: [0, 0, -0.2] }),
+    place(mushroom(P, 1.8), { p: [-0.3, 1.49, -0.1], r: [0, 0, 0.15] }),
+  ]);
+  const H = [0, 0.02, 0];
+  const head = merge([
+    ball(0.5, rock, { p: H, s: [1, 0.88, 1.08] }, 20, 14),
+    ball(0.3, moss, { p: [0, -0.34, 0.23], s: [1.1, 0.7, 0.8] }, 14, 10), // moss beard
+  ]);
+  const eyes = merge(dotEyes(H, 0.49, [0.5, 0.5, 0.72], 0.085, [1, 1, 1]));
+  const leg = merge([ball(0.42, dark, { s: [1, 0.8, 1.05] }, 16, 12)]);
+  const boulder = merge([ball(0.55, rock, {}, 16, 12)]);
+  const out = { body, head, eyes, leg, boulder };
+  lookCache.set(key, out);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Briar Widow
+// ---------------------------------------------------------------------------
+// A plump spider with fat legs and five big thorns. { front, skull, eyes, abdomen,
+// fang, leg }: front (thorax) in body space, skull and eyes around the head pivot
+// (0, 0.8, 0.85), abdomen around its pivot (0, 1.0, -0.45), leg in hip space with
+// +z pointing away from the body. Eyes are white for the caller's danger material.
+export function widowLook(S) {
+  const key = 'widow|' + S.id;
+  if (lookCache.has(key)) return lookCache.get(key);
+  const P = S.palette;
+  const shell = rgb(P.spitterLip);
+  const front = merge([ball(0.5, shell, { p: [0, 0.85, 0.3], s: [1, 0.74, 1.05] }, 18, 12)]);
+  const H = [0, 0, 0.01];
+  const skull = merge([ball(0.32, shell, { p: H }, 16, 12)]);
+  const eyes = merge([...dotEyes(H, 0.31, [0.34, 0.55, 0.76], 0.07, [1, 1, 1]), ...dotEyes(H, 0.31, [0.72, 0.42, 0.55], 0.045, [1, 1, 1])]);
+  const C = [0, 0.02, -0.37];
+  const abdomen = [ball(0.76, shell, { p: C, s: [1, 0.86, 1.12] }, 22, 16)];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.3;
+    const d = _b.set(Math.cos(a) * 0.62, 0.78, Math.sin(a) * 0.62).normalize().toArray();
+    abdomen.push(paint(aim(new THREE.ConeGeometry(0.15, 0.42, 10), d, [C[0] + d[0] * 0.76, C[1] + d[1] * 0.76 * 0.86, C[2] + d[2] * 0.76 * 1.12]), rgb(P.leaf)));
+  }
+  const fang = new THREE.ConeGeometry(0.065, 0.26, 10);
+  const knee = [0, 0.47, 0.62];
+  const leg = merge([...limb(shell, [0, 0, 0], knee, 0.085), ...limb(shell, knee, [0, -0.79, 1.3], 0.085, 0.05)]);
+  const out = { front, skull, eyes, abdomen: merge(abdomen), fang, leg };
+  lookCache.set(key, out);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Ironbark
+// ---------------------------------------------------------------------------
+// A round tree: fat trunk, a canopy of balls like the glade's own trees, round
+// fists and one curved bark shield. { trunk, eyes, crown, armor, arm, foot }:
+// trunk, eyes and armor in body space, crown around its pivot at y 3.0, arm
+// hanging down -y from the shoulder pivot, foot around its own center. Eyes are
+// white for the caller's danger material.
+export function ironbarkLook(S) {
+  const key = 'ironbark|' + S.id;
+  if (lookCache.has(key)) return lookCache.get(key);
+  const P = S.palette;
+  const bark = rgb(P.wood);
+  const xf = { p: [0, 1.5, 0], s: [0.92, 1.45, 0.88] };
+  const trunk = merge([ball(1.0, bark, xf, 24, 18)]);
+  const eyes = merge(dotEyes([0, 2.3, 0.5], 0.3, [0.75, 0.25, 0.6], 0.1, [1, 1, 1]));
+  const crown = merge([[0, 0.45, 0, 1.05], [-0.75, 0.1, 0.2, 0.74], [0.75, 0.15, -0.1, 0.78], [0, 0.2, -0.65, 0.72]].map(([x, y, z, r]) => ball(r, rgb(P.leaf), { p: [x, y, z] }, 22, 16)));
+  // One curved plate over the chest, just proud of the trunk.
+  const armor = merge([paint(place(new THREE.SphereGeometry(1.05, 20, 10, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.36, Math.PI * 0.36), xf), rgb(P.rock))]);
+  const arm = merge([...limb(bark, [0, 0, 0], [0, -1.65, 0], 0.2, 0.24), ball(0.4, bark, { p: [0, -1.9, 0.05], s: [1, 0.95, 1.05] }, 16, 12)]);
+  const foot = merge([ball(0.46, rgb(P.wood, 0.75), { s: [1, 0.6, 1.15] }, 16, 10)]);
+  const out = { trunk, eyes, crown, armor, arm, foot };
+  lookCache.set(key, out);
+  return out;
+}

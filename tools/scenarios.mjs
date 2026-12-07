@@ -42,19 +42,20 @@ await run('focus across an empty glade', new Function('arg', sim + `
   tick(6);
   return { focusAfterPerfectKill: after, focusSixSecondsLater: g.state.focus };
 `), {});
-// Snap shot: reach and knockback of a shot under half draw.
-await run('snap shot', new Function('arg', sim + `
-  g.clear(); tick(0.1);
-  const near = g.spawn('purple', g.player.pos.x, g.player.pos.z + 6);
-  const far = g.spawn('purple', g.player.pos.x + 3, g.player.pos.z + 9);
-  tick(0.05);
-  const z0 = near.pos.z;
-  g.fire(0.3, false, 0, 1); tick(0.4);
-  g.fire(0.3, false, 3, 9); tick(0.6);
-  return { nearHp: near.hp, nearPushed: +(near.kb.length()).toFixed(2), farHp: far.hp, nock: g.TUNE ? undefined : undefined };
+// Bow curve: what a quarter, half, three-quarter and full draw do to a golem 3 m away.
+await run('bow curve', new Function('arg', sim + `
+  const out = [];
+  for (const p of [0.12, 0.25, 0.5, 0.75, 1]) {
+    g.clear(); tick(0.1);
+    const e = g.spawn('golem', g.player.pos.x, g.player.pos.z + 3); e.stun = 30; e.yaw = Math.PI; // facing the archer
+    tick(0.05);
+    const a = g.fire(p, false, 0, 1); tick(0.5);
+    out.push({ draw: p, reach: +a.range.toFixed(1), damage: +(e.type.hp - e.hp).toFixed(2) });
+  }
+  return out;
 `), {});
 // An archer who only runs in a steady circle: how much does one creature hurt it in 40 s?
-// Run with LABQ=lead to compare creatures that aim ahead.
+// Set COMBAT.lead to 0 in the tuning panel to compare with creatures that aim at the archer.
 for (const type of ['boar', 'spitter']) {
   await run(`circle runner, one ${type}`, new Function('arg', sim + `
     g.clear(); tick(0.1);

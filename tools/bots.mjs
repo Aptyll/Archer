@@ -1,5 +1,5 @@
 // Scripted bots that play the real simulation headlessly and report balance numbers.
-// node tools/bots.mjs <baseUrl> [bots=afk,turretTap,...] [runs=5] [maxSeconds=600] [extraQuery]
+// node tools/bots.mjs <baseUrl> [bots=afk,turretTap,...,carelessFull] [runs=5] [maxSeconds=600] [extraQuery]
 // A bot is a per-tick policy with direct input access through window.__g (?test=1).
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
@@ -8,10 +8,12 @@ const [base = 'http://localhost:4173/', botList = 'afk,turretTap,kiteTap,kiteHal
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
 // Runs inside the page.
-function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
+function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead }) {
   const g = window.__g;
   // A draft wave table for this run only: WAVES='[{"boar":1,"small":3}, ...]' replaces the first packs.
   if (waves && g.WAVES) waves.forEach((pack, i) => (g.WAVES[i].pack = pack));
+  // LEAD=0 compares against creatures that aim at the archer instead of ahead.
+  if (lead !== null && g.COMBAT) g.COMBAT.lead = lead;
   const { THREE, keys, mouse, player, enemies, thorns, state, camera, ARROW, camFwd, camRight } = g;
   if (g.flow && g.flow.holding) g.flow.skip();
   const v = new THREE.Vector3();
@@ -47,18 +49,21 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
     }
     return [best, bd];
   };
-  const kite = () => {
+  let lastHitAt = state.time;
+  let hitsSeen = state.hits;
+  // backOff: how close a creature gets before the bot gives ground. dodge: sidestep thorns.
+  const kite = (backOff = 9, dodge = true) => {
     let fx = 0;
     let fz = 0;
     for (const e of enemies) {
       const dx = player.pos.x - e.pos.x;
       const dz = player.pos.z - e.pos.z;
       const d = Math.max(0.3, Math.hypot(dx, dz));
-      if (d > 9 || e.typeId === 'spitter') continue;
+      if (d > backOff || e.typeId === 'spitter') continue;
       fx += dx / (d * d * d) * 4;
       fz += dz / (d * d * d) * 4;
     }
-    for (const t of thorns) {
+    for (const t of dodge ? thorns : []) {
       // Sidestep thorns on a collision course.
       const rx = player.pos.x - t.pos.x;
       const rz = player.pos.z - t.pos.z;
@@ -87,8 +92,12 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
     const rim = Math.pow(Math.max(0, r - 7) / 5, 2);
     fx -= (player.pos.x / (r + 0.01)) * rim * (threat + 0.2) * 3;
     fz -= (player.pos.z / (r + 0.01)) * rim * (threat + 0.2) * 3;
-    if (Math.hypot(fx, fz) < 0.03) keys.clear();
-    else moveDir(fx, fz);
+    if (Math.hypot(fx, fz) < 0.03) {
+      // Nothing to flee and no hit landed for 4 s: the target is behind cover, so walk round it.
+      const [e, d] = nearest();
+      if (e && state.time - lastHitAt > 4) moveDir(-(e.pos.z - player.pos.z) / d, (e.pos.x - player.pos.x) / d);
+      else keys.clear();
+    } else moveDir(fx, fz);
   };
 
   let hold = 0;
@@ -116,6 +125,8 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
     kiteHalf() { kite(); shoot('half'); },
     kiteFull() { kite(); shoot('full'); },
     kitePerfect() { kite(); shoot('perfect'); },
+    // A player who lets things get close and does not sidestep thorns (from the first-five thread).
+    carelessFull() { kite(4.5, false); shoot('full'); },
   };
   const policy = policies[bot];
   const wavesLog = [];
@@ -130,6 +141,7 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves }) {
   const carry = { had: 0, kept: 0 };
   while (t < maxS && !state.over && !state.won) {
     camera.updateMatrixWorld();
+    if (state.hits !== hitsSeen) { hitsSeen = state.hits; lastHitAt = state.time; }
     policy();
     state.time += 1 / 60;
     g.step(1 / 60);
@@ -162,7 +174,7 @@ for (const spec of botList.split(',')) {
     page.on('pageerror', (e) => console.log('pageerror', e.message));
     await page.goto(`${base}?test=1&seed=${i + 1}${extra ? '&' + extra : ''}`);
     await page.waitForFunction(() => !!window.__g);
-    res.push(await page.evaluate(runBot, { bot, maxS: +maxS, aimNoiseDeg: +(noiseStr || 0), timingNoise: +(process.env.TIMING || 0.04), tapRange: +(process.env.TAPRANGE || 99), waves: process.env.WAVES ? JSON.parse(process.env.WAVES) : null }));
+    res.push(await page.evaluate(runBot, { bot, maxS: +maxS, aimNoiseDeg: +(noiseStr || 0), timingNoise: +(process.env.TIMING || 0.04), tapRange: +(process.env.TAPRANGE || 99), waves: process.env.WAVES ? JSON.parse(process.env.WAVES) : null, lead: process.env.LEAD !== undefined ? +process.env.LEAD : null }));
     await page.close();
   }
   const row = {
@@ -177,6 +189,8 @@ for (const spec of botList.split(',')) {
     // Seconds until the first hit; a run that was never hit counts as later than any hit.
     firstHit: ((m) => (m > 1e8 ? 'never' : m))(med(res.map((r) => (r.firstHit < 0 ? 1e9 : r.firstHit)))),
     hitBy25s: res.filter((r) => r.firstHit >= 0 && r.firstHit < 25).length + '/' + res.length,
+    everHit: res.filter((r) => r.firstHit >= 0).length + '/' + res.length,
+    meanDmg: +(res.reduce((a, r) => a + r.dmg, 0) / res.length).toFixed(1),
     score: med(res.map((r) => r.score)),
     perfectRate: +med(res.map((r) => r.perfects / Math.max(1, r.shots))).toFixed(2),
     bestSkewer: med(res.map((r) => r.bestSkewer)),

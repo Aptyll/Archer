@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { segFor } from './styles.js';
+import { boarLook, beetleLook, creatureMaterial } from './creature-parts.js';
 
 // Second tier of trial creatures: the tusk boar and the bark beetle.
 // Same enemy shape as enemies.js:
@@ -33,13 +33,6 @@ export const BEETLE = {
   lungeDist: 2.4,
   cooldown: 1.8,
 };
-
-function own(S, color) {
-  const m = S.material(color);
-  m.emissive = new THREE.Color(0xffffff);
-  m.emissiveIntensity = 0;
-  return m;
-}
 
 function shadow(g) {
   g.traverse((o) => {
@@ -78,53 +71,33 @@ function hitsCover(pos, r, colliders) {
 // ---------------------------------------------------------------------------
 function makeBoar(S, M, cfg = BOAR) {
   const P = S.palette;
-  const seg = segFor(S);
   const type = { ...BEAST_TYPES.boar };
-  const hide = own(S, P.boots);
-  const mane = own(S, P.wood);
-  const snout = own(S, P.skin);
-  const tuskMat = M(P.mushStem);
+  // Looks come from creature-parts.js: one painted mesh per moving piece.
+  const look = boarLook(S, cfg.look);
+  const hide = creatureMaterial(S);
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
 
-  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.62, seg(16), seg(12)), hide);
-  torso.scale.set(0.95, 0.8, 1.25);
-  torso.position.y = 0.72;
-  const ridge = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.9, seg(6)), mane);
-  ridge.rotation.x = Math.PI / 2;
-  ridge.scale.set(1, 1, 0.45);
-  ridge.position.set(0, 1.18, -0.05);
   const head = new THREE.Group();
   head.position.set(0, 0.68, 0.72);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.36, seg(14), seg(10)), hide);
-  skull.scale.set(0.95, 0.9, 1.1);
-  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.2, seg(10)), snout);
-  nose.rotation.x = Math.PI / 2;
-  nose.position.set(0, -0.06, 0.38);
-  head.add(skull, nose);
-  for (const sx of [-1, 1]) {
-    const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.34, seg(6)), tuskMat);
-    tusk.position.set(sx * 0.17, -0.06, 0.36);
-    tusk.rotation.set(-0.9, 0, sx * -0.35);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, seg(8), seg(6)), M(P.eye));
-    eye.position.set(sx * 0.18, 0.1, 0.28);
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.22, seg(5)), mane);
-    ear.position.set(sx * 0.22, 0.3, -0.05);
-    ear.rotation.z = sx * -0.5;
-    head.add(tusk, eye, ear);
+  let eyeMat = look.eyeMat;
+  if (cfg.look === 'razortusk') {
+    eyeMat = S.material(P.danger);
+    eyeMat.emissive = new THREE.Color(P.danger);
+    eyeMat.emissiveIntensity = 1.6;
   }
+  const eyes = new THREE.Mesh(look.eyes, eyeMat);
+  head.add(new THREE.Mesh(look.head, hide), eyes);
   const legs = [];
   for (const [lx, lz] of [[-0.32, 0.42], [0.32, 0.42], [-0.32, -0.42], [0.32, -0.42]]) {
     const pivot = new THREE.Group();
     pivot.position.set(lx, 0.5, lz);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.5, seg(6)), hide);
-    leg.position.y = -0.25;
-    pivot.add(leg);
+    pivot.add(new THREE.Mesh(look.leg, hide));
     body.add(pivot);
     legs.push(pivot);
   }
-  body.add(torso, ridge, head);
+  body.add(new THREE.Mesh(look.body, hide), head);
 
   // Charge lane telegraph (danger color only), drawn in group space along +z.
   const laneMat = new THREE.MeshBasicMaterial({ color: P.danger, transparent: true, opacity: 0, depthWrite: false, fog: false });
@@ -146,9 +119,10 @@ function makeBoar(S, M, cfg = BOAR) {
   laneGroup.position.y = 0.05;
   group.add(laneGroup);
   shadow(group);
+  eyes.castShadow = false;
 
   const e = {
-    group, body, mats: [hide, mane, snout], type, typeId: 'boar', r: type.r, hp: type.hp,
+    group, body, mats: [hide], type, typeId: 'boar', r: type.r, hp: type.hp,
     pos: group.position, kb: new THREE.Vector3(), flash: 0, spawn: 0, dead: false, yaw: 0,
     state: 'trot', t: 0, cd: 1.2 + Math.random(), dir: new THREE.Vector3(), traveled: 0, walk: Math.random() * 6,
   };
@@ -179,9 +153,11 @@ function makeBoar(S, M, cfg = BOAR) {
     const dz = pl.z - e.pos.z;
     const dist = Math.hypot(dx, dz);
     let want = Math.atan2(dx, dz);
-    // Lab: while pawing, aim the lane at where the archer will be when the charge arrives.
-    if (ctx.lead > 0 && e.state === 'paw') {
-      const ahead = (cfg.lockAt + dist / cfg.speed) * ctx.lead;
+    // While pawing, aim the lane at where the archer will be when the charge arrives.
+    // A boar variant can set its own cfg.lead (0 aims straight at the archer).
+    const lead = cfg.lead ?? ctx.lead ?? 0;
+    if (lead > 0 && e.state === 'paw') {
+      const ahead = (cfg.lockAt + dist / cfg.speed) * lead;
       want = Math.atan2(dx + ctx.player.vel.x * ahead, dz + ctx.player.vel.z * ahead);
     }
     let gait = 0;
@@ -285,70 +261,40 @@ function makeBoar(S, M, cfg = BOAR) {
 // ---------------------------------------------------------------------------
 function makeBeetle(S, M) {
   const P = S.palette;
-  const seg = segFor(S);
   const type = { ...BEAST_TYPES.beetle };
-  const shellMat = own(S, P.stump);
-  const mossMat = own(S, P.moss);
-  const bellyMat = own(S, P.eye);
+  // Looks come from creature-parts.js. The shell and the soft rear keep their own
+  // materials: the shell flashes alone when it deflects a shot.
+  const look = beetleLook(S);
+  const shellMat = creatureMaterial(S);
+  const softMat = creatureMaterial(S);
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
 
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.5, seg(14), seg(10)), bellyMat);
-  belly.scale.set(1, 0.55, 1.15);
-  belly.position.y = 0.42;
-  // The shell: a bark dome over the front and top. Its open back shows the soft belly.
-  const shellGeo = new THREE.SphereGeometry(0.66, seg(18), seg(12), 0, Math.PI * 2, 0, Math.PI * 0.5);
-  const shell = new THREE.Mesh(shellGeo, shellMat);
-  shell.scale.set(1, 0.85, 1.1);
-  shell.position.set(0, 0.42, 0.12);
-  shell.rotation.x = 0.35; // tilted forward so the face is armored and the rear is open
-  const moss = new THREE.Mesh(new THREE.SphereGeometry(0.3, seg(10), seg(8)), mossMat);
-  moss.scale.set(1.1, 0.35, 1);
-  moss.position.set(0.05, 0.98, 0.15);
-  // Bark ridges.
-  for (let i = -1; i <= 1; i++) {
-    const r = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 1.0), mossMat);
-    r.position.set(i * 0.26, 0.86 - Math.abs(i) * 0.12, 0.12);
-    r.rotation.x = 0.35;
-    r.rotation.z = -i * 0.4;
-    body.add(r);
-  }
   const head = new THREE.Group();
   head.position.set(0, 0.36, 0.72);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.22, seg(12), seg(8)), shellMat);
-  skull.scale.set(1.2, 0.8, 1);
-  head.add(skull);
+  const eyes = new THREE.Mesh(look.eyes, look.eyeMat);
+  head.add(new THREE.Mesh(look.head, shellMat), eyes);
   const pincers = [];
   for (const sx of [-1, 1]) {
-    const p = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.36, seg(5)), M(P.mushStem));
-    p.position.set(sx * 0.14, -0.02, 0.24);
+    const p = new THREE.Mesh(look.pincer, M(P.mushStem));
+    p.position.set(sx * 0.14, -0.06, 0.26);
     p.rotation.set(Math.PI / 2, 0, sx * 0.5);
     head.add(p);
     pincers.push(p);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, seg(8), seg(6)), M(P.firefly));
-    eye.position.set(sx * 0.13, 0.08, 0.17);
-    head.add(eye);
   }
   const legs = [];
   for (let i = 0; i < 6; i++) {
     const sx = i < 3 ? -1 : 1;
-    const z = ((i % 3) - 1) * 0.32;
+    const z = ((i % 3) - 1) * 0.32 + 0.12;
     const pivot = new THREE.Group();
     pivot.position.set(sx * 0.42, 0.35, z);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.42, seg(5)), bellyMat);
-    leg.position.set(sx * 0.15, -0.14, 0);
-    leg.rotation.z = sx * 0.9;
-    pivot.add(leg);
+    pivot.add(new THREE.Mesh(look.legs[i < 3 ? 0 : 1], shellMat));
     body.add(pivot);
     legs.push(pivot);
   }
   // Soft rear abdomen: the light patch is where arrows get through.
-  const softMat = own(S, P.stumpTop);
-  const soft = new THREE.Mesh(new THREE.SphereGeometry(0.34, seg(12), seg(8)), softMat);
-  soft.scale.set(1.1, 0.75, 0.8);
-  soft.position.set(0, 0.5, -0.5);
-  body.add(belly, shell, moss, head, soft);
+  body.add(new THREE.Mesh(look.shell, shellMat), new THREE.Mesh(look.soft, softMat), head);
 
   const lungeMat = new THREE.MeshBasicMaterial({ color: P.danger, transparent: true, opacity: 0, depthWrite: false, fog: false });
   const lungeDecal = new THREE.Mesh(new THREE.PlaneGeometry(0.9, BEETLE.lungeDist + 0.6), lungeMat);
@@ -358,9 +304,10 @@ function makeBeetle(S, M) {
   lungeDecal.renderOrder = 4;
   group.add(lungeDecal);
   shadow(group);
+  eyes.castShadow = false;
 
   const e = {
-    group, body, mats: [shellMat, mossMat, softMat], type, typeId: 'beetle', r: type.r, hp: type.hp,
+    group, body, mats: [shellMat, softMat], type, typeId: 'beetle', r: type.r, hp: type.hp,
     pos: group.position, kb: new THREE.Vector3(), flash: 0, spawn: 0, dead: false, yaw: 0,
     state: 'crawl', t: 0, cd: 1, walk: Math.random() * 6,
   };
@@ -432,7 +379,6 @@ function makeBeetle(S, M) {
     group.scale.setScalar(Math.min(1, e.spawn * 2));
     e.flash = Math.max(0, e.flash - dt * 6);
     shellMat.emissiveIntensity = Math.max(e.flash * 0.9, (e.blockT = Math.max(0, (e.blockT || 0) - dt * 5)) * 0.8);
-    mossMat.emissiveIntensity = e.flash * 0.9;
     softMat.emissiveIntensity = e.flash * 0.9;
   };
   return e;

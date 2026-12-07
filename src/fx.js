@@ -236,16 +236,28 @@ export const ARROW = {
   speed(power) {
     return 16 + Math.pow(power, 0.85) * 26;
   },
+  // The bow curve: the longer the draw, the farther and the harder the arrow. One smooth
+  // curve from a short, soft tap to the full draw, with no steps. In the tuning panel.
+  rangeMin: 2.5, // reach of an arrow with no draw at all (a tap is a little above it)
+  rangeMax: 26, // reach at full draw: the width of the glade
+  rangeCurve: 1.3, // above 1 keeps short draws short; 1 is a straight line
+  damageMax: 3, // damage at full draw
+  damageCurve: 1, // 1: a third of a draw deals 1, two thirds deal 2
+  knockMax: 12, // shove at full draw, growing straight from 0
   range(power) {
-    return 7 + Math.pow(power, 0.85) * 19;
+    const p = Math.max(0, Math.min(1, power));
+    return ARROW.rangeMin + (ARROW.rangeMax - ARROW.rangeMin) * Math.pow(p, ARROW.rangeCurve);
   },
   perfectWindow: 0.12,
   perfectDamage: 6,
   damage(power, perfect = false) {
     if (perfect) return ARROW.perfectDamage;
-    if (power >= 1) return 3;
-    if (power >= 0.5) return 2;
-    return 1;
+    const p = Math.max(0, Math.min(1, power));
+    // Kept to two decimals so health never drifts by rounding dust.
+    return Math.round(ARROW.damageMax * Math.pow(p, ARROW.damageCurve) * 100) / 100;
+  },
+  knock(power) {
+    return ARROW.knockMax * Math.max(0, Math.min(1, power));
   },
 };
 

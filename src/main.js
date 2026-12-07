@@ -12,11 +12,13 @@ import { Particles, DrawIndicator, Arrows, ARROW, HpBar, segCircle } from './fx.
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
+import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, packPlan, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { store } from './store.js';
+import { createCamZoom } from './camzoom.js';
 import { createWardrobe } from './wardrobe.js';
 import { onLoadoutChange, resolveLoadout, noteWave } from './loadout.js';
 
@@ -109,6 +111,7 @@ if (S.fog) scene.fog = new THREE.Fog(S.fog[0], S.fog[1], S.fog[2]);
 
 const VIEW = 9.5 / ZOOM;
 let viewMul = 1;
+let camZoom = null;
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
 const PITCH = THREE.MathUtils.degToRad(55);
 const YAW = THREE.MathUtils.degToRad(45);
@@ -126,7 +129,7 @@ function resize() {
   const h = innerHeight;
   const aspect = w / h;
   // Keep the arena framed on portrait screens too.
-  const v = (aspect < 1 ? VIEW / aspect : VIEW) * viewMul;
+  const v = (aspect < 1 ? VIEW / aspect : VIEW) * viewMul * (camZoom?.value ?? 1);
   camera.left = -v * aspect;
   camera.right = v * aspect;
   camera.top = v;
@@ -137,12 +140,16 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+camZoom = createCamZoom({ isBlocked: () => state.paused || state.over });
+resize();
 
 // ---------------------------------------------------------------------------
 // World and actors
 // ---------------------------------------------------------------------------
 const M = matCache(S);
 const world = buildWorld(scene, S, M, mulberry32(1337));
+// Fog of war: what the hunter can see (src/vision.js). Post dims the rest.
+const vision = (post.vision = createVision({ colliders: world.colliders, half: PLAY_R + 11, dangerColor: P.danger }));
 const fx = new Particles(scene, S);
 const indicator = new DrawIndicator(scene, S);
 const bankPreview = new BankPreview(scene, '#fff1c1');
@@ -482,13 +489,19 @@ async function toggleGui() {
   f('Dodge roll', [['rollDist', 1, 8, 0.1], ['rollTime', 0.15, 0.8, 0.01], ['rollIframeStart', 0, 0.3, 0.01], ['rollIframeEnd', 0, 0.8, 0.01], ['rollCooldown', 0.1, 3, 0.05], ['rollBuffer', 0, 0.4, 0.01], ['rollEndLag', 0, 0.3, 0.01], ['rollExitSpeed', 0, 14, 0.1], ['rollCarry', 0, 1, 0.01]]).add(TUNE, 'rollKeepsDraw');
   f('Slide', [['slideBoost', 1, 1.6, 0.01], ['slideMaxSpeed', 4, 16, 0.1], ['slideMinSpeed', 0, 6, 0.1], ['slideFriction', 0, 5, 0.05], ['slideFloor', 0, 1.5, 0.01], ['slideEndSpeed', 0, 6, 0.1], ['slideMaxTime', 0.2, 2, 0.05], ['slideSteerK', 0, 15, 0.5], ['slideCooldown', 0, 2, 0.05]]);
   {
+    const b = gui.addFolder('Bow curve');
+    for (const [k, min, max, step] of [['rangeMin', 0.5, 10, 0.1], ['rangeMax', 10, 34, 0.5], ['rangeCurve', 0.5, 3, 0.05], ['damageMax', 1, 6, 0.1], ['damageCurve', 0.5, 3, 0.05], ['knockMax', 0, 24, 0.5], ['perfectDamage', 3, 12, 0.5], ['perfectWindow', 0.04, 0.3, 0.01]]) b.add(ARROW, k, min, max, step);
+  }
+  {
     const c = gui.addFolder('Combat rules');
-    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['snapRange', 3, 14, 0.5], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 1], ['guardChipPerfect', 0, 6, 1], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
   }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
+  camZoom.gui(gui);
+  vision.gui(gui);
   const wf = gui.addFolder('Wind');
   for (const [k, min, max, step] of [['strength', 0, 2.5, 0.05], ['gustiness', 0, 2.5, 0.05], ['bandSpeed', 1, 16, 0.1], ['sheen', 0, 1.5, 0.05]]) wf.add(WIND_TUNE, k, min, max, step);
   f('Camera', [['camFollowK', 1, 30, 0.5], ['camLook', 0, 0.5, 0.01], ['camLookFull', 0, 0.6, 0.01], ['camLookMax', 0, 6, 0.1], ['camWidenFull', 0, 0.2, 0.005]]);
@@ -556,6 +569,9 @@ function spawnEnemy(typeId, x, z) {
   typeId = e.typeId;
   if (trial.mods.slimeHop !== 1 && e.type.hop) e.type.hop /= trial.mods.slimeHop;
   e.pos.set(x, 0, z);
+  // Enemies ignore cast shadows: the 3x trees throw long shade across the glade,
+  // and danger has to read at full brightness inside it.
+  e.group.traverse((o) => o.isMesh && (o.receiveShadow = false));
   e.bar = new HpBar(scene, { width: Math.max(0.75, e.r * 1.5), height: 0.08, color: '#ece6dc', lagColor: '#d8b46a' });
   scene.add(e.group);
   enemies.push(e);
@@ -720,10 +736,11 @@ function hitEnemy(e, arrow) {
   }
   e.bar.set(Math.max(0, e.hp) / e.type.hp);
   tmp.copy(arrow.vel).setY(0).normalize();
-  const kb = arrow.snap ? 0 : arrow.perfect ? 22 : 4 + arrow.power * 8;
+  const kb = arrow.perfect ? 22 : ARROW.knock(arrow.power);
   e.kb.addScaledVector(tmp, kb / e.r / (e.type.kbResist || 1));
   if (arrow.perfect) e.slamWatch = 0.35; // knocked into cover soon = wall slam
-  hud.floater(at, tag === 'weak' ? `${dmg}!` : String(dmg), tag);
+  const shown = String(Math.round(dmg * 10) / 10);
+  hud.floater(at, tag === 'weak' ? `${shown}!` : shown, tag);
   sfx.hit(tag);
   fx.burst(arrow.pos, P[e.type.color], 6, { speed: 3, up: 2.5, size: 0.1, life: 0.45 });
   flow.onHit(e, arrow);
@@ -949,8 +966,8 @@ const axis = (pos, neg) => {
 };
 
 const FOCUS_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
-// How far an arrow released at this draw will reach: snap shots stop short.
-const shotRange = (draw) => (draw < 0.5 ? COMBAT.snapRange : ARROW.range(draw));
+// How far an arrow released at this draw will reach (the bow curve in fx.js).
+const shotRange = (draw) => ARROW.range(draw);
 const isPerfect = () => player.draw >= 1 && player.fullAge >= 0 && player.fullAge <= ARROW.perfectWindow;
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -962,13 +979,9 @@ function fireArrow() {
   const origin = new THREE.Vector3(player.pos.x, ARROW.height, player.pos.z).addScaledVector(dir, ARROW.muzzle);
   const a = arrows.fire(origin, dir, player.draw, perfect);
   tally(perfect ? 'shotPerfect' : player.draw >= 1 ? 'shotFull' : player.draw >= 0.5 ? 'shotHalf' : 'shotTap');
-  // Nock beat: a short re-nock after every arrow. Under half draw is a snap shot:
-  // short and soft, enough to interrupt a lunge, not enough to farm with.
+  // Nock beat: a short re-nock after every arrow. A short draw is short and soft by the
+  // bow curve: enough to interrupt a lunge or finish something hurt, not enough to farm with.
   player.nockT = COMBAT.nockTime;
-  if (player.draw < 0.5) {
-    a.snap = true;
-    a.range = COMBAT.snapRange;
-  }
   sfx.release(player.draw, perfect);
   state.shots++;
   flow.onShot();
@@ -1297,7 +1310,7 @@ const enemyCtx = {
 };
 function updateEnemies(dt) {
   enemyCtx.lungers.n = 0;
-  enemyCtx.lead = LAB.lead ? COMBAT.lead : 0;
+  enemyCtx.lead = COMBAT.lead;
   for (const e of enemies) if (e.lunge && e.lunge.phase < 2 && !(e.dying >= 0)) enemyCtx.lungers.n++;
   enemyCtx.lungers.max = 2 + Math.floor(state.wave / 4);
   for (let i = enemies.length - 1; i >= 0; i--) {
@@ -1460,10 +1473,11 @@ function updateCamera(dt) {
   camTarget.lerp(goal, expK(TUNE.camFollowK, dt));
 
   const wantView = 1 + TUNE.camWidenFull * (player.drawing ? player.draw : 0);
+  const zoomed = camZoom.update(dt);
   if (Math.abs(wantView - viewMul) > 1e-4) {
     viewMul += (wantView - viewMul) * expK(10, dt);
     resize();
-  }
+  } else if (zoomed) resize();
 
   state.shake = Math.max(0, state.shake - dt * 1.6);
   const sh = state.shake * state.shake;
@@ -1514,15 +1528,34 @@ function stageShot() {
 }
 
 // ---------------------------------------------------------------------------
+// Fog of war: creatures, their bars and their shots are only drawn in sight.
+// Attack warnings in the danger color stay drawn (vision.setHidden skips them).
+// ---------------------------------------------------------------------------
+function applySight() {
+  vision.update(player.pos.x, player.pos.z);
+  for (const e of enemies) {
+    // A creature winding up a shot gives itself away for a moment (its glowing
+    // core is the attack warning), and the warm-up's straw target is never hidden.
+    if (e.wind > 0) e.shownUntil = state.time + 0.7;
+    const seen = vision.seen(e, e.pos.x, e.pos.z, e.r) || e.practice || state.time < e.shownUntil;
+    vision.setHidden(e.group, !seen);
+    e.bar.group.visible = seen;
+  }
+  for (const th of thorns) th.mesh.visible = vision.seen(th, th.pos.x, th.pos.z, 0.3);
+}
+
+// ---------------------------------------------------------------------------
 // Foliage: everything that should push grass and bushes aside this frame.
 // ---------------------------------------------------------------------------
 function feedFoliage(dt, t = state.time) {
   const fol = world.foliage;
   updateWind(dt, t);
+  atmo.update(dt);
   fol.beginFrame();
   const fast = rolling() || sliding();
   fol.addMover(player.pos.x, player.pos.z, fast ? 1.3 : 0.95, fast ? 1.4 : 1);
-  for (const e of enemies) if (!e.dead) fol.addMover(e.pos.x, e.pos.z, e.r + 0.55, e.typeId === 'golem' ? 1.3 : 1);
+  // A creature hidden by the fog still parts the grass, but opens no canopy (under 0.9).
+  for (const e of enemies) if (!e.dead) fol.addMover(e.pos.x, e.pos.z, e.r + 0.55, e.group.userData.fogHidden ? 0.85 : e.typeId === 'golem' ? 1.3 : 1);
   for (const a of arrows.list) {
     if (a.stuck) continue;
     fol.addMover(a.pos.x, a.pos.z, a.pierce ? 1.0 : 0.6, a.pierce ? 0.85 : 0.7, a.pierce ? a : null); // under 0.9: no canopy cutaway
@@ -1541,7 +1574,7 @@ if (params.has('wardrobe')) wardrobe.open(params.get('wardrobe') || undefined);
 window.__wardrobe = wardrobe;
 
 const timer = new THREE.Timer();
-const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => ARROW.damage(d), perfect: () => isPerfect() };
+const hudCtx = { player, state, enemies, thorns, colliders: world.colliders, camera, tune: TUNE, drawTier: (d) => Math.min(3, Math.floor(ARROW.damage(d) + 1e-6)), perfect: () => isPerfect() };
 let frames = 0;
 applyTier();
 player.hp = TUNE.maxHp;
@@ -1584,13 +1617,14 @@ function frame() {
     updateCamera(1);
     hud.update(1 / 60, hudCtx);
     if (frames === 30) hud.floater(new THREE.Vector3(-5.4, 1.4, -1.2), '2', '');
-    post.render(scene, camera);
+    applySight();
+    post.render(scene, camera, true);
     if (frames > 45) window.__ready = true;
     return;
   }
 
   if (!state.paused) step(dt);
-  post.render(scene, camera);
+  post.render(scene, camera, true);
 }
 
 function step(dt) {
@@ -1617,6 +1651,7 @@ function step(dt) {
     hud.floater(new THREE.Vector3(player.pos.x, 2.6, player.pos.z), 'New best', 'crit');
   }
   updateThorns(dt);
+  applySight();
   updateShockwaves(dt);
   arrows.update(dt, { slimes: enemies, colliders: world.colliders, islandR: 999, fx, onHit: hitEnemy, P, onBounce: () => tally('bounce') });
   fx.update(dt);
@@ -1638,7 +1673,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (dashBufferT = TUNE.rollBuffer),
     slide: () => (slideBufferT = TUNE.rollBuffer),

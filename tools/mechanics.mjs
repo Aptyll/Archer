@@ -151,22 +151,54 @@ function suite() {
   })();
 
   // ---- 1. Shot tiers ------------------------------------------------------
+  // Builds with the bow curve: range and damage grow smoothly with the draw, no steps.
+  const curve = typeof ARROW.rangeMin === 'number';
   const tiers = {};
   let snapShots = false;
   for (const [kind, power, perfect] of [['tap', 0.2, false], ['half', 0.6, false], ['full', 1, false], ['perfect', 1, true]]) {
     reset();
-    // Stunned so it holds still, facing the player at the center.
-    const e = place('golem', lane.x * 5.5, lane.z * 5.5, { stun: 30, yaw: Math.atan2(-lane.x, -lane.z) });
-    aim = [lane.x * 5.5, lane.z * 5.5];
+    // Stunned so it holds still, facing the player at the center. Close enough for a tap.
+    const at = curve ? 3 : 5.5;
+    const e = place('golem', lane.x * at, lane.z * at, { stun: 30, yaw: Math.atan2(-lane.x, -lane.z) });
+    aim = [lane.x * at, lane.z * at];
     const a = shoot(kind);
     if (kind === 'tap' && a && a.snap) snapShots = true;
     fly(a);
-    const dealt = e.type.hp - e.hp;
+    const dealt = round(e.type.hp - e.hp);
     tiers[kind] = dealt;
-    const want = ARROW.damage(power, perfect);
-    check(`Shot tier: ${kind} shot`, a && dealt === want, `dealt ${dealt}, design says ${want}${a ? '' : ' (no arrow was fired)'}`);
+    // On the curve the design number is read at the draw the arrow really left with.
+    const want = curve && a ? ARROW.damage(a.power, a.perfect) : ARROW.damage(power, perfect);
+    check(`Shot tier: ${kind} shot`, a && Math.abs(dealt - want) < 0.011, `dealt ${dealt}, design says ${want}${a ? '' : ' (no arrow was fired)'}`);
   }
   check('Shot tiers rise with the draw', tiers.tap < tiers.half && tiers.half < tiers.full && tiers.full < tiers.perfect, JSON.stringify(tiers));
+
+  if (curve) {
+    // The curve's two ends are the design numbers: a full draw deals damageMax and reaches rangeMax.
+    check('Bow curve: a full draw deals damageMax and reaches rangeMax', ARROW.damage(1) === ARROW.damageMax && Math.abs(ARROW.range(1) - ARROW.rangeMax) < 1e-6 && ARROW.range(0) === ARROW.rangeMin, `full draw: ${ARROW.damage(1)} damage, ${round(ARROW.range(1))} m; no draw: ${round(ARROW.range(0))} m`);
+    let smooth = true;
+    for (let p = 0.05; p <= 1.0001; p += 0.05) if (!(ARROW.range(p) > ARROW.range(p - 0.05) && ARROW.damage(p) > ARROW.damage(p - 0.05))) smooth = false;
+    check('Bow curve: range and damage rise at every step of the draw', smooth, `range at 25/50/75/100%: ${[0.25, 0.5, 0.75, 1].map((p) => round(ARROW.range(p), 1)).join(' / ')} m; damage: ${[0.25, 0.5, 0.75, 1].map((p) => ARROW.damage(p)).join(' / ')}`);
+    // A tap is short: it does not reach 7 m. A half draw does.
+    reset();
+    const far = place('purple', lane.x * 7, lane.z * 7, { stun: 30 });
+    aim = [lane.x * 7, lane.z * 7];
+    const t1 = shoot('tap');
+    fly(t1);
+    const tapMissed = far.hp === far.type.hp;
+    const h1 = shoot('half');
+    fly(h1);
+    check('Bow curve: a tap stops short of 7 m, a half draw reaches it', tapMissed && far.hp < far.type.hp, `tap (reach ${t1 ? round(t1.range, 1) : '?'} m) dealt ${tapMissed ? 0 : 'damage'}; half draw (reach ${h1 ? round(h1.range, 1) : '?'} m) dealt ${round(far.type.hp - far.hp)}`);
+    // A tap does not pop a small slime in one arrow; a half draw does.
+    reset();
+    const sl = place('small', lane.x * 3, lane.z * 3, { stun: 30 });
+    aim = [lane.x * 3, lane.z * 3];
+    fly(shoot('tap'));
+    const survived = !gone(sl) && sl.hp < sl.type.hp;
+    while (player.nockT > 0) tick();
+    fly(shoot('half'));
+    tick(5);
+    check('Bow curve: a tap hurts a small slime, a half draw kills it', survived && gone(sl), `after the tap: ${survived ? 'hurt, alive' : 'not as designed'}; after the half draw: ${gone(sl) ? 'dead' : 'alive'}`);
+  }
 
   // Builds with snap shots: under half draw the arrow is short and does not shove.
   if (snapShots) {
@@ -241,12 +273,15 @@ function suite() {
   for (const kind of ['tap', 'full']) {
     reset();
     // Facing away and frozen in slam recovery, so the back stays toward the player.
-    const e = place('golem', 0, -6, { yaw: Math.PI, recover: 5 });
-    aim = [0, -6];
+    // On the bow curve a tap is short, so the golem stands closer.
+    const gz = curve ? -3.5 : -6;
+    const e = place('golem', 0, gz, { yaw: Math.PI, recover: 5 });
+    aim = [0, gz];
     const a = shoot(kind);
     fly(a);
-    const want = ARROW.damage(kind === 'tap' ? 0.2 : 1, false) * 3;
-    check(`Golem back core: ${kind} shot deals triple`, a && e.type.hp - e.hp === want, `dealt ${e.type.hp - e.hp}, design says ${want}`);
+    const want = round((curve && a ? ARROW.damage(a.power, false) : ARROW.damage(kind === 'tap' ? 0.2 : 1, false)) * 3);
+    const dealt = round(e.type.hp - e.hp);
+    check(`Golem back core: ${kind} shot deals triple`, a && Math.abs(dealt - want) < 0.011, `dealt ${dealt}, design says ${want}`);
   }
 
   // ---- 5. Spitter hood ------------------------------------------------------
@@ -396,9 +431,10 @@ function suite() {
       const a1 = place('small', 0, -6, { stun: 30 });
       const b1 = place('small', 0, -6.92, { stun: 30 });
       aim = [0, -6];
-      fly(shoot('tap'));
+      // On the bow curve a tap no longer kills, so the weak shot here is a half draw.
+      fly(shoot(curve ? 'half' : 'tap'));
       tick(20);
-      check('A weak tap into a clump kills only the slime it hits', gone(a1) && b1.hp === b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
+      check('A weak shot into a clump kills only the slime it hits', gone(a1) && b1.hp === b1.type.hp, `front slime killed=${gone(a1)}, touching slime took ${b1.type.hp - b1.hp} damage`);
     } else {
       reset();
       const a1 = place('small', 0, -6, { stun: 30 });
@@ -553,6 +589,70 @@ function suite() {
     note('Tusk boar checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
   }
 
+  // ---- 11b. Creatures lead their aim (builds where it is a default rule) -----------
+  if (g.COMBAT && g.COMBAT.lead > 0 && !(g.LAB && 'lead' in g.LAB)) {
+    const deg = (ax, az, bx, bz) => (Math.acos(Math.max(-1, Math.min(1, (ax * bx + az * bz) / ((Math.hypot(ax, az) || 1) * (Math.hypot(bx, bz) || 1))))) * 180) / Math.PI;
+    const f = g.camFwd;
+    try {
+      // Thorn: the archer runs across the spitter's view; the thorn is aimed ahead of them.
+      reset();
+      aim = null;
+      const sp = place('spitter', f.x * 8, f.z * 8, { cd: 0 });
+      keys.add('d');
+      let th = null;
+      let seen = null;
+      for (let i = 0; i < 240 && !th; i++) {
+        const before = { px: player.pos.x, pz: player.pos.z, vx: player.vel.x, vz: player.vel.z };
+        const n = thorns.length;
+        tick();
+        if (thorns.length > n) {
+          th = thorns[thorns.length - 1];
+          seen = before;
+        }
+      }
+      keys.clear();
+      if (!th) check('Thorn aims ahead of a running archer', false, 'the spitter never fired');
+      else {
+        const dx = seen.px - sp.pos.x;
+        const dz = seen.pz - sp.pos.z;
+        const ahead = (Math.hypot(dx, dz) / Math.hypot(th.vel.x, th.vel.z)) * g.COMBAT.lead;
+        const off = deg(th.vel.x, th.vel.z, dx + seen.vx * ahead, dz + seen.vz * ahead);
+        const lean = deg(th.vel.x, th.vel.z, dx, dz);
+        check('Thorn aims ahead of a running archer', off < 4 && lean > 5, `${round(lean, 1)} degrees ahead of the archer, ${round(off, 1)} degrees off the design aim (lead ${g.COMBAT.lead})`);
+      }
+      // Boar: the lane it locks points ahead of an archer who keeps running.
+      reset();
+      aim = null;
+      const b = place('boar', f.x * 8, f.z * 8, { yaw: Math.atan2(-f.x, -f.z), cd: 0 });
+      keys.add('d');
+      let charged = false;
+      for (let i = 0; i < 300 && !charged; i++) {
+        tick();
+        charged = b.state === 'charge';
+      }
+      const tx = player.pos.x - b.pos.x;
+      const tz = player.pos.z - b.pos.z;
+      const lean = deg(b.dir.x, b.dir.z, tx, tz);
+      // Ahead means the lane sits on the side the archer is running toward.
+      const side = (b.dir.x - tx / Math.hypot(tx, tz)) * player.vel.x + (b.dir.z - tz / Math.hypot(tx, tz)) * player.vel.z;
+      keys.clear();
+      check('Boar charge aims ahead of a running archer', charged && side > 0 && lean > 5, charged ? `lane points ${round(lean, 1)} degrees ${side > 0 ? 'ahead of' : 'behind'} the archer at the start of the charge` : 'the boar never charged');
+      // A standing archer still gets a lane straight at them.
+      reset();
+      const b2 = place('boar', f.x * 8, f.z * 8, { yaw: Math.atan2(-f.x, -f.z), cd: 0 });
+      let charged2 = false;
+      for (let i = 0; i < 300 && !charged2; i++) {
+        tick();
+        charged2 = b2.state === 'charge';
+      }
+      const still = deg(b2.dir.x, b2.dir.z, player.pos.x - b2.pos.x, player.pos.z - b2.pos.z);
+      check('Boar charge goes straight at a standing archer', charged2 && still < 3, charged2 ? `${round(still, 1)} degrees off the archer` : 'the boar never charged');
+    } catch (err) {
+      keys.clear();
+      note('Lead aim checks skipped', `could not run: ${String(err.message || err).slice(0, 120)}`);
+    }
+  }
+
   // ---- 12. Hit reactions never grow an enemy ----------------------------------
   // Noah saw Mother Gloop swell past the screen: the hit squash compounded on enemies
   // whose update does not reset their scale (guardians, anything stunned).
@@ -579,6 +679,44 @@ function suite() {
       if (peak > 1.35 || settled > 1.05) grown.push(`${type}: peak ${round(peak)}, after ${round(settled)}`);
     }
     check('Hit reactions never grow an enemy (20 s of hits)', grown.length === 0, grown.length ? grown.join('; ') : 'all guardians and a stunned slime stayed within 1.35x and settled back to 1x');
+  }
+
+  // ---- Fog of war: creatures are drawn only where the hunter can see ---------
+  if (g.vision) {
+    const hid = (e) => !!e.group.userData.fogHidden;
+    reset(0, 0);
+    const near = place('small', 4, 0);
+    const far = place('small', 14, 0);
+    tick(2);
+    check('Fog of war: a creature 4 m away is drawn', !hid(near) && near.bar.group.visible, `hidden=${hid(near)}, bar shown=${near.bar.group.visible}`);
+    check('Fog of war: a creature 14 m away is hidden, bar included', hid(far) && !far.bar.group.visible, `hidden=${hid(far)}, bar shown=${far.bar.group.visible}`);
+    const c = world.colliders.find((k) => (k.sight !== undefined ? k.sight : k.h > 0.9) && Math.hypot(k.x, k.z) < 11);
+    if (!c) check('Fog of war: tall cover blocks sight', false, 'no sight-blocking cover was found');
+    else {
+      // Hunter 3 m in front of the cover, one creature straight behind it, one beside it.
+      const n = Math.hypot(c.x, c.z) || 1;
+      const ux = c.x / n;
+      const uz = c.z / n;
+      reset(c.x - ux * (c.r + 3), c.z - uz * (c.r + 3));
+      const behind = place('small', c.x + ux * (c.r + 1.6), c.z + uz * (c.r + 1.6));
+      const beside = place('small', c.x - uz * (c.r + 2.5), c.z + ux * (c.r + 2.5));
+      tick(2);
+      check('Fog of war: tall cover hides what is behind it, not what is beside it', hid(behind) && !hid(beside), `behind hidden=${hid(behind)}, beside hidden=${hid(beside)} (cover radius ${round(c.r)})`);
+    }
+    // A hidden spitter shows itself while it winds up a shot, then hides again.
+    reset(0, 0);
+    const sp = place('spitter', 14, 0);
+    tick(2);
+    const before = hid(sp);
+    sp.cd = 0;
+    let shownInWind = false;
+    for (let i = 0; i < 40 && thorns.length === 0; i++) {
+      tick(1);
+      if (sp.wind > 0 && !hid(sp)) shownInWind = true;
+    }
+    sp.cd = 99;
+    tick(90);
+    check('Fog of war: a hidden spitter shows itself while it winds up, then hides again', before && shownInWind && hid(sp), `hidden before=${before}, shown during wind-up=${shownInWind}, hidden 1.5 s after=${hid(sp)}`);
   }
 
   // ---- Movement momentum: run, roll and slide chain without losing speed. ----
