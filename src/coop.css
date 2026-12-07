@@ -1,0 +1,29 @@
+/* Two hunters on one device (src/coop.js). Theme tokens come from style.css.
+   Player 2's color is white-gold; player 1 keeps the cyan of the cursor ring. */
+.coop-ui { position: absolute; inset: 0; pointer-events: none; --p2: #ffe6a3; }
+
+/* Player 2's draw ring: the cursor ring's shape, at their aim point. */
+.coop-ring { position: absolute; left: 0; top: 0; width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+.coop-ring.hidden { display: none; }
+.coop-ring svg { width: 48px; height: 48px; overflow: visible; }
+.coop-ring circle { fill: none; }
+.coop-ring .ink { stroke: rgba(0, 0, 0, 0.45); stroke-width: 4; }
+.coop-ring .ring { stroke: var(--p2); stroke-width: 1.5; opacity: 0.85; }
+.coop-ring .draw { stroke: var(--p2); stroke-width: 3; stroke-linecap: round; opacity: 0; }
+.coop-ring.drawing .draw { opacity: 1; }
+.coop-ring.full .draw { filter: drop-shadow(0 0 3px var(--p2)); }
+.coop-ring .dot { fill: var(--p2); stroke: rgba(0, 0, 0, 0.6); stroke-width: 1; paint-order: stroke; }
+/* The perfect window flashes white here, since the ring itself is already white-gold. */
+.coop-ring.perfect .draw { stroke: #fff; stroke-width: 3.6; filter: drop-shadow(0 0 5px #fff); }
+.coop-ring.perfect svg { animation: glint 0.12s ease-out; }
+
+/* Over a downed hunter: the word and how far the pick-up has come. */
+.coop-down { position: absolute; left: 0; top: 0; width: 84px; margin: -30px 0 0 -42px; text-align: center; opacity: 0; transition: opacity 0.15s; }
+.coop-down.show { opacity: 1; }
+.coop-down b { display: block; font: 700 13px var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--player); text-shadow: 0 1px 3px #000; }
+.coop-down.p2 b { color: var(--p2); }
+.coop-down span { display: block; height: 5px; margin-top: 3px; border-radius: 3px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
+.coop-down i { display: block; height: 100%; width: 0; background: var(--player); }
+.coop-down.p2 i { background: var(--p2); }
+
+body.nohud .coop-ui, body.shot .coop-ui { display: none; }

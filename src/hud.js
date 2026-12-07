@@ -139,6 +139,7 @@ export class Hud {
 
   setPaused(p) {
     this.el.pause.classList.toggle('hidden', !p);
+    document.body.classList.toggle('paused', !!p); // party tags and bubbles hide under the pause menu
   }
 
   // A new tier: the track gets one bead per wave. The tier's name is not shown during
@@ -156,6 +157,7 @@ export class Hud {
 
   // Back to a fresh run without rebuilding the HUD.
   reset() {
+    this.setPaused(false); // a restart from the pause menu leaves no pause state behind
     for (const f of this.floaters) f.d.remove();
     this.floaters.length = 0;
     this.bannerT = 0;

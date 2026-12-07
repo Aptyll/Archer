@@ -165,7 +165,7 @@ export function createGamepads({ input, hunter, targets, mode, zoom, notify, sen
   const g2 = { x: 0, z: 0 };
   const s2 = { x: 0, y: 0 };
   const focus = createPadFocus();
-  const hints = createPadHints({ input, active: () => latest() });
+  const hints = createPadHints({ input, active: () => latest(0) || latest() }); // the first player's pad names the buttons
   // The pad touched last, among all pads or among one slot's.
   const latest = (slot) => {
     let best = null;
