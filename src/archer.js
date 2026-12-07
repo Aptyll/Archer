@@ -483,6 +483,7 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
 
   return {
     root, setDraw, release, animate, setLoadout,
+    flick: (s) => R.cape.flick?.(s),
     get bow() { return R.bow; },
     get look() { return look; },
   };
