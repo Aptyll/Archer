@@ -30,6 +30,12 @@ export const PARTY = {
   reviveHp: 0.4,
   orderTime: 8,
   tauntTime: 4,
+  // Where a teammate may not stand and wait, measured from a hunter on the screen: closer
+  // than clearSide to its left or right while less than clearDepth in front of it or
+  // behind it. A body there, or the name and bar over it, lands on the hunter or on the
+  // hunter's own bar.
+  clearSide: 1.6,
+  clearDepth: 2.4,
 };
 
 const SLIMES = new Set(['small', 'purple', 'big']);
@@ -489,6 +495,25 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     return enemies.filter((e) => !e.dead && !(e.dying >= 0) && (e.spawn === undefined || e.spawn >= 0.6) && !e.practice);
   }
 
+  // A spot to stand and wait is moved sideways out of every hunter's column on the screen
+  // (the view looks along -x, -z, so screen right is (1, -1) and screen up is (-1, -1)).
+  // The tank keeps to the left and the healer to the right unless the spot is already
+  // well to one side. Spots to fight from or to pick someone up from are left alone.
+  function standClear(m, goal) {
+    for (const h of hunters) {
+      const dx = goal.x - h.pos.x;
+      const dz = goal.z - h.pos.z;
+      const r = (dx - dz) * Math.SQRT1_2;
+      const u = (-dx - dz) * Math.SQRT1_2;
+      if (Math.abs(u) >= PARTY.clearDepth || Math.abs(r) >= PARTY.clearSide) continue;
+      const side = r > 0.8 ? 1 : r < -0.8 ? -1 : m.role === 'tank' ? -1 : 1;
+      const push = (side * PARTY.clearSide - r) * Math.SQRT1_2;
+      goal.x += push;
+      goal.z -= push;
+    }
+    return goal;
+  }
+
   function thinkTank(m, ctx, foes) {
     const C = CLASSES[m.cls];
     const healer = members.find((x) => x.role === 'healer');
@@ -556,7 +581,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     } else {
       // Nothing to fight: stay a step ahead of the ranger toward the middle.
       const player = lead(m.pos, ctx.player);
-      m.goal.set(player.pos.x * 0.8 - 1.4, 0, player.pos.z * 0.8 - 1);
+      standClear(m, m.goal.set(player.pos.x * 0.8 - 1.4, 0, player.pos.z * 0.8 - 1));
     }
     void C;
   }
@@ -601,6 +626,8 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       // Nothing near: wait at the hunter's side (screen right, a step back), never between
       // the hunter and the camera, where the healer and its name tag would cover the hunter.
       else m.goal.set(anchor.x + 1.2, 0, anchor.z - 2);
+      // The anchor is not always the hunter, so either spot can still land on one.
+      standClear(m, m.goal);
     }
     // Heal whoever needs it most. Pre-heal anyone standing in a known telegraph.
     let worst = null;
@@ -779,9 +806,9 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         // Orders win over the plan, but never over a telegraph.
         if (regroupT > 0) {
           const on = regroupOn && !regroupOn.downed ? regroupOn : lead(m.pos, ctx.player);
-          m.goal.set(on.pos.x + (m.role === 'tank' ? -1.3 : 1.3), 0, on.pos.z + 1);
+          standClear(m, m.goal.set(on.pos.x + (m.role === 'tank' ? -1.3 : 1.3), 0, on.pos.z + 1));
         }
-        if (hold) m.goal.set(hold.pos.x + (m.role === 'tank' ? -0.8 : 0.8), 0, hold.pos.z);
+        if (hold) standClear(m, m.goal.set(hold.pos.x + (m.role === 'tank' ? -0.8 : 0.8), 0, hold.pos.z));
         const hit = threatZone(m, m.pos.x, m.pos.z);
         if (hit) escapeFrom(hit, m.pos.x, m.pos.z, m.goal);
         else {
