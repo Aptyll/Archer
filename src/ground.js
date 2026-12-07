@@ -40,70 +40,111 @@ export function groundAt(x, z) {
   return { kind: 'grass', speed: 1, slide: 1 };
 }
 
-// Flat decals just above the floor, merged into one mesh per kind (two draws a pass).
+// Flat decals just above the floor, feathered at the rim so they melt into the
+// grass: one merged mesh per kind (two draws a pass). Colors carry alpha per vertex.
+const LOOK = {
+  mud: { core: '#5a5638', rim: '#5a6a3c', alpha: 0.85, y: 0.018 },
+  glint: { core: '#cfe2dc', rim: '#8aa69a', alpha: 0.75, y: 0.02 },
+  moss: { core: '#8fe0a8', rim: '#74c690', alpha: 0.5, y: 0.014 },
+};
+// Rings from the center out: radius share and opacity share.
+const RINGS = [
+  [0, 1],
+  [0.45, 1],
+  [0.72, 0.8],
+  [0.88, 0.4],
+  [1.0, 0],
+];
+
+function patchGeo(m, look, scale = 1, du = 0, dv = 0) {
+  const c = stage(m.u + du, m.v + dv);
+  const ex = stage(1, 0);
+  const ey = stage(0, 1);
+  const seg = 32;
+  const core = new THREE.Color(look.core);
+  const rim = new THREE.Color(look.rim);
+  const pos = [];
+  const col = [];
+  const idx = [];
+  for (let r = 0; r < RINGS.length; r++) {
+    const [rr, aa] = RINGS[r];
+    const tint = core.clone().lerp(rim, rr);
+    const n = r === 0 ? 1 : seg;
+    for (let i = 0; i < n; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      // Wobble the outline a little so it reads as a puddle, not a disc.
+      const wob = 1 + 0.09 * Math.sin(a * 3 + m.u) + 0.05 * Math.sin(a * 5 + m.v);
+      const u = Math.cos(a) * m.ru * rr * wob * scale;
+      const v = Math.sin(a) * m.rv * rr * wob * scale;
+      pos.push(c.x + ex.x * u + ey.x * v, look.y, c.z + ex.z * u + ey.z * v);
+      col.push(tint.r, tint.g, tint.b, look.alpha * aa);
+    }
+  }
+  for (let i = 0; i < seg; i++) idx.push(0, 1 + ((i + 1) % seg), 1 + i);
+  for (let r = 1; r < RINGS.length - 1; r++) {
+    const o0 = 1 + (r - 1) * seg;
+    const o1 = 1 + r * seg;
+    for (let i = 0; i < seg; i++) {
+      const j = (i + 1) % seg;
+      idx.push(o0 + i, o0 + j, o1 + i, o0 + j, o1 + j, o1 + i);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill([0, 1, 0]).flat(), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  g.setIndex(idx);
+  return g;
+}
+
+function merge(geos) {
+  let n = 0;
+  for (const g of geos) n += g.attributes.position.count;
+  const out = new THREE.BufferGeometry();
+  const pos = new Float32Array(n * 3);
+  const nor = new Float32Array(n * 3);
+  const col = new Float32Array(n * 4);
+  const idx = [];
+  let o = 0;
+  for (const g of geos) {
+    pos.set(g.attributes.position.array, o * 3);
+    nor.set(g.attributes.normal.array, o * 3);
+    col.set(g.attributes.color.array, o * 4);
+    for (const i of g.index.array) idx.push(i + o);
+    o += g.attributes.position.count;
+  }
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  out.setIndex(idx);
+  return out;
+}
+
 export function createGround(scene, S) {
   const group = new THREE.Group();
   group.name = 'ground-types';
-  const mats = {
-    mud: S.material('#4b3a29'),
-    moss: S.material('#4f8a52'),
-  };
-  for (const m of Object.values(mats)) {
+  const mat = () => {
+    const m = S.material('#ffffff');
+    m.vertexColors = true;
+    m.transparent = true;
+    m.depthWrite = false;
+    m.side = THREE.DoubleSide; // the stage mapping flips winding; a flat decal is seen from above anyway
     m.polygonOffset = true;
     m.polygonOffsetFactor = -2;
     m.polygonOffsetUnits = -2;
-  }
-  const flat = (geo, y) => {
-    geo.rotateX(-Math.PI / 2);
-    geo.translate(0, y, 0);
-    return geo;
+    return m;
   };
-  const patch = (y) => (m) => {
-    const g = flat(new THREE.CircleGeometry(1, 28), y);
-    // Ellipse along the stage axes, then into place.
-    const c = stage(m.u, m.v);
-    const ex = stage(1, 0);
-    const ey = stage(0, 1);
-    const pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const lx = pos.getX(i);
-      const lz = -pos.getZ(i);
-      // Wobble the rim a little so it reads as a puddle, not a disc.
-      const a = Math.atan2(lz, lx);
-      const wob = 1 + 0.08 * Math.sin(a * 3 + m.u) + 0.05 * Math.sin(a * 5 + m.v);
-      const u = lx * m.ru * wob;
-      const v = lz * m.rv * wob;
-      pos.setX(i, c.x + ex.x * u + ey.x * v);
-      pos.setZ(i, c.z + ex.z * u + ey.z * v);
-    }
-    return g;
-  };
-  const mudGeos = MUD.map(patch(0.018));
-  const mossGeos = MOSS.map(patch(0.014));
-  const merge = (geos) => {
-    let n = 0;
-    for (const g of geos) n += g.attributes.position.count;
-    const out = new THREE.BufferGeometry();
-    const pos = new Float32Array(n * 3);
-    const nor = new Float32Array(n * 3);
-    const idx = [];
-    let o = 0;
-    for (const g of geos) {
-      const ng = g.index ? g : g;
-      pos.set(ng.attributes.position.array, o * 3);
-      nor.set(ng.attributes.normal.array, o * 3);
-      const ix = ng.index ? ng.index.array : [...Array(ng.attributes.position.count).keys()];
-      for (const i of ix) idx.push(i + o);
-      o += ng.attributes.position.count;
-    }
-    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-    out.setIndex(idx);
-    return out;
-  };
-  for (const [kind, geos] of [['mud', mudGeos], ['moss', mossGeos]]) {
-    const mesh = new THREE.Mesh(merge(geos), mats[kind]);
+  // Mud with two small wet glints in each patch; moss as a soft lighter tint.
+  const mud = MUD.map((m) => patchGeo(m, LOOK.mud));
+  const glints = MUD.flatMap((m) => [
+    patchGeo(m, LOOK.glint, 0.28, m.ru * 0.25, m.rv * 0.15),
+    patchGeo(m, LOOK.glint, 0.16, -m.ru * 0.3, -m.rv * 0.25),
+  ]);
+  const moss = MOSS.map((m) => patchGeo(m, LOOK.moss));
+  for (const [kind, geos, order] of [['moss', moss, 1], ['mud', [...mud, ...glints], 2]]) {
+    const mesh = new THREE.Mesh(merge(geos), mat());
     mesh.receiveShadow = true;
+    mesh.renderOrder = order;
     mesh.name = `ground-${kind}`;
     group.add(mesh);
   }
