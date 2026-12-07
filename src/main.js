@@ -2305,6 +2305,9 @@ if (CAPTURE) {
     state,
     enemies,
     tune: TUNE,
+    // Stills (tools/wallpaper.mjs): free camera, scene parts and the post chain.
+    camera, scene, post, world, vision, archer, hunters, party, coop, fx, arrows, atmo, THREE,
+    resize,
   };
 }
 

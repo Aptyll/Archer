@@ -243,6 +243,7 @@ For a measurement, `?rules=hurt:1,pickups:3` overrides rules under `?test=1`.
 | `tools/rules.mjs` | Trial rules check: each difficulty rule, turned by hand, with the AI teammates on |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 30 s, run by hand): title, begin, staged HUD, restart |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
+| `tools/wallpaper.mjs`, `tools/wallpaper-shots.mjs` | Showcase stills at 3840 x 2160 and 2560 x 1440 through `?capture=1`: a free camera (pitch, yaw, zoom, look point), near trees hidden for low angles, fireflies kept at their in-game size, the real post chain (rim shade, clouds, bars). `node tools/wallpaper.mjs <devUrl> <outDir> [shot,...]`, `DRAFT=1` for quick 1080p drafts. Shots are data in wallpaper-shots.mjs |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
 URL hooks: `?test=1` exposes `window.__sim(seconds)`, `?shot=1&zoom=N` stages a still,
