@@ -1,0 +1,40 @@
+/* The flight between worlds (src/journey.js): black bars while the bird is in the
+   picture, and the loading card that names the next world. Theme tokens from style.css. */
+#journey { position: fixed; inset: 0; z-index: 30; pointer-events: none; color: var(--text); visibility: hidden; }
+#journey.on { visibility: visible; }
+
+.jr-bar { position: absolute; left: 0; right: 0; height: 9vh; background: #060906; transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.jr-top { top: 0; transform: translateY(-101%); }
+.jr-bottom { bottom: 0; transform: translateY(101%); }
+#journey.on .jr-bar { transform: none; }
+
+.jr-skip { position: absolute; right: 26px; bottom: calc(9vh + 14px); font: 600 12px/1 var(--font); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted);
+  opacity: 0; transition: opacity 0.5s 0.8s; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+#journey.on .jr-skip { opacity: 0.9; pointer-events: auto; cursor: pointer; }
+#journey.loading .jr-skip { opacity: 0; transition-delay: 0s; pointer-events: none; }
+
+/* The loading screen: deep forest dark, one card in the middle. */
+.jr-load { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at 50% 45%, #16241a 0%, #0b120d 62%, #060906 100%);
+  opacity: 0; transition: opacity 0.55s ease; }
+#journey.loading .jr-load { opacity: 1; }
+.jr-card { text-align: center; transform: translateY(10px); opacity: 0; transition: opacity 0.6s 0.25s ease, transform 0.6s 0.25s ease; }
+#journey.loading .jr-card { transform: none; opacity: 1; }
+.jr-eyebrow { font: 700 clamp(11px, 1vw, 14px)/1 var(--font); letter-spacing: 0.42em; text-indent: 0.42em; text-transform: uppercase; color: var(--gold); }
+.jr-name { margin: 0.22em 0 0.12em; font: 700 clamp(40px, 5.6vw, 84px)/1.02 var(--display); letter-spacing: 0.08em; text-indent: 0.08em; color: var(--text); text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6); }
+.jr-levels { font: 600 clamp(13px, 1.25vw, 18px)/1 var(--font); letter-spacing: 0.26em; text-indent: 0.26em; text-transform: uppercase; color: var(--gold-hi); }
+.jr-goal { margin-top: 0.2em; font: 700 clamp(17px, 1.7vw, 24px)/1.2 var(--display); letter-spacing: 0.06em; color: var(--player); }
+.jr-how { margin-top: 0.5em; font: 500 clamp(13px, 1.1vw, 16px)/1.4 var(--font); letter-spacing: 0.03em; color: var(--muted); }
+
+/* A bird crossing from one mark to the next, over and over, while the world loads. */
+.jr-flight { position: relative; display: flex; align-items: center; justify-content: space-between; width: min(46vw, 420px); height: 46px; margin: 3.2vh auto 2.6vh; }
+.jr-flight::before { content: ''; position: absolute; left: 10px; right: 10px; top: 50%; border-top: 1px dashed var(--edge-hi); }
+.jr-dot { position: relative; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 3px rgba(216, 180, 106, 0.18); }
+.jr-wing { position: absolute; left: 0; top: 50%; width: 44px; height: 22px; margin: -15px 0 0 -22px; fill: var(--text); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+  animation: jr-cross 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite, jr-flap 0.42s ease-in-out infinite alternate; }
+@keyframes jr-cross { from { left: 0; } to { left: 100%; } }
+@keyframes jr-flap { from { transform: scaleY(1) translateY(0); } to { transform: scaleY(0.45) translateY(-3px); } }
+
+/* While the bird has the party the play HUD steps back: no reticle, no banner clutter. */
+body.travel #reticle, body.travel .party-ui, body.travel #edge, body.travel .touch-ui, body.travel #hint { opacity: 0 !important; transition: opacity 0.4s; }
+body.touch #journey .jr-skip kbd { display: none; }

@@ -720,6 +720,40 @@ export class Sound {
     this.duck(5, 0.25, 0.4);
   }
 
+  // The hatchet bites the elder tree: a dry knock and the crack of wood. The stroke
+  // that finishes a cut rings deeper, with a splintering tail.
+  chop(pos = null, last = false) {
+    if (!this.ready() || !this.voice('chop', 3, 0.12)) return;
+    const o = this.out({ pos, wet: 0.16, gain: 1.5, floor: 0.6 });
+    const f = this.vary(last ? 150 : 210, 0.08);
+    this.tone({ freq: f, to: f * 0.62, dur: 0.11, type: 'triangle', peak: 0.2, dest: o });
+    this.noiseBurst({ freq: 1700, sweepTo: 800, q: 1.4, dur: 0.05, peak: 0.26, attack: 0.001, dest: o });
+    this.noiseBurst({ t0: 0.012, freq: 3600, q: 3, dur: 0.03, peak: 0.07, dest: o });
+    if (last) {
+      this.tone({ t0: 0.03, freq: 92, to: 58, dur: 0.3, type: 'sine', peak: 0.17, dest: o });
+      for (let i = 0; i < 5; i++) this.noiseBurst({ t0: 0.06 + i * 0.045 + this.rand() * 0.02, freq: this.vary(1500, 0.4), q: 5, dur: 0.03, peak: 0.07, dest: o });
+    }
+  }
+
+  // The great bird (src/journey.js). Its call: two low, round hoots, the second higher.
+  birdCall() {
+    if (!this.ready() || !this.voice('birdCall', 1, 1)) return;
+    const o = this.out({ wet: 0.5, gain: 1.6 });
+    for (const [t0, f, dur] of [[0, 392, 0.34], [0.42, 494, 0.5]]) {
+      this.tone({ t0, freq: f * 0.94, to: f, dur, type: 'sine', peak: 0.2, attack: 0.05, dest: o });
+      this.tone({ t0, freq: f * 1.88, to: f * 2, dur: dur * 0.8, type: 'sine', peak: 0.035, attack: 0.06, dest: o });
+      this.noiseBurst({ t0, freq: f * 2.2, q: 2, dur: dur * 0.6, peak: 0.02, attack: 0.08, dest: o });
+    }
+  }
+
+  // One beat of its wings: a soft push of air.
+  wing(pos = null) {
+    if (!this.ready() || !this.voice('wing', 2, 0.2)) return;
+    const o = this.out({ pos, wet: 0.2, gain: 1.5, floor: 0.7 });
+    this.noiseBurst({ freq: 300, sweepTo: 150, q: 0.7, dur: 0.24, peak: 0.24, attack: 0.05, type: 'lowpass', dest: o });
+    this.noiseBurst({ t0: 0.02, freq: 900, sweepTo: 420, q: 0.9, dur: 0.16, peak: 0.06, attack: 0.04, dest: o });
+  }
+
   spit(pos = null) {
     if (!this.ready() || !this.voice('spit', 3, 0.15)) return;
     const o = this.out({ pos, gain: 1.8, floor: 0.55 });

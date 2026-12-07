@@ -6,8 +6,9 @@ import { createFoliage } from './foliage/index.js';
 import { applyCutaway } from './foliage/cutaway.js';
 import { rockGeometry } from './foliage/rocks.js';
 import { QUALITY } from './quality.js';
-import { coverPieces, LAYOUTS, COVER, GLADE_R, PLAY_R, CENTER_R } from './layout.js';
-import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCrown } from './trees.js';
+import { coverPieces, LAYOUTS, COVER, GLADE_R, PLAY_R, CENTER_R, stage as toWorld } from './layout.js';
+import { makeCoverTree, makeElderTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCrown } from './trees.js';
+import { mulberry32 } from './rng.js';
 
 // The arena's size lives with the layout (src/layout.js), which tools can read without a browser.
 export { GLADE_R, PLAY_R, CENTER_R };
@@ -98,7 +99,8 @@ function glowTexture() {
 const MUSH_CAP = '#d6cde6';
 const MUSH_DOT = '#f5f2fa';
 
-export function buildWorld(scene, S, M, rng) {
+// def: a world from src/worlds.js. Without one (or without `cover`) this is the glade.
+export function buildWorld(scene, S, M, rng, def = {}) {
   const P = S.palette;
   const seg = segFor(S);
   const colliders = [];
@@ -244,9 +246,21 @@ export function buildWorld(scene, S, M, rng) {
   const rockParts = [];
   // ?layout=ring or ?layout=giant previews another candidate layout.
   const layoutName = new URLSearchParams(location.search).get('layout');
-  for (const c of coverPieces(LAYOUTS[layoutName]?.cover || COVER)) {
+  let elder = null;
+  for (const c of coverPieces(def.cover || LAYOUTS[layoutName]?.cover || COVER)) {
     const { x, z, r, h, kind, size } = c;
-    if (kind === 'tree') {
+    if (kind === 'elder') {
+      // The elder tree: the whole of it cuts away around characters like a cover tree.
+      elder = makeElderTree(S);
+      elder.g.position.set(x, 0, z);
+      elder.x = x;
+      elder.z = z;
+      elder.r = r;
+      root.add(elder.g);
+      canopies.push(elder.g);
+      const crown = elder.crown;
+      animated.push((t) => swayCrown(crown, x, z, 1.7, t * 0.6));
+    } else if (kind === 'tree') {
       const { g, crown } = makeCoverTree(S, c.species, size, x, z);
       g.position.set(x, 0, z);
       g.rotation.y = c.rot ?? 0;
@@ -272,7 +286,7 @@ export function buildWorld(scene, S, M, rng) {
     colliders.push(...c.circles);
     // Foliage grows around props: for a log, around its ends and its middle.
     const n = c.circles.length;
-    for (const i of n > 1 ? [0, n >> 1, n - 1] : [0]) props.push({ x: c.circles[i].x, z: c.circles[i].z, r: c.circles[i].r, kind, tree: c.species, scale: size });
+    for (const i of n > 1 ? [0, n >> 1, n - 1] : [0]) props.push({ x: c.circles[i].x, z: c.circles[i].z, r: c.circles[i].r, kind: kind === 'elder' ? 'tree' : kind, tree: c.species, scale: size });
   }
   if (rockParts.length) {
     const rockMat = S.material('#ffffff');
@@ -286,7 +300,7 @@ export function buildWorld(scene, S, M, rng) {
 
   // ---- Foliage: ground, grass, flowers, ferns, bushes, vines, ambient life ----
   // Placement scales with GLADE_R, so a bigger arena only needs a new radius.
-  const foliage = createFoliage(scene, S, { R: GLADE_R, playR: PLAY_R, centerR: CENTER_R, colliders, props, seed: 11 });
+  const foliage = createFoliage(scene, S, { R: GLADE_R, playR: PLAY_R, centerR: def.centerR || CENTER_R, colliders, props, seed: def.seed || 11 });
   // Cover-tree crowns cut away wherever they would hide a character.
   for (const c of canopies) {
     applyCutaway(c, foliage.uniforms);
@@ -344,8 +358,56 @@ export function buildWorld(scene, S, M, rng) {
     colliders,
     props,
     foliage,
+    elder,
     update(t) {
       for (const f of animated) f(t);
     },
   };
+}
+
+// The place the run is in. The game holds one stage for its whole life: `colliders` is
+// one array that every system keeps a reference to, and `load(def)` swaps what stands
+// in it for another world (src/worlds.js). A world is built the first time it is
+// visited and kept, so flying back to one costs nothing.
+export function createStage(scene, S, M, first) {
+  const built = new Map();
+  let cur = null;
+  const stage = {
+    colliders: [],
+    foliage: null,
+    elder: null,
+    def: null,
+    start: { x: 0, z: 0 },
+    // True when `def` is not built yet: loading it will take a moment.
+    isNew: (def) => !built.has(def.id),
+    load(def) {
+      if (cur && stage.def === def) return stage;
+      let w = built.get(def.id);
+      if (!w) {
+        // The glade keeps the seed it always had, so its forest stays where players know it.
+        w = buildWorld(scene, S, M, mulberry32(def.seed || 1337), def);
+        built.set(def.id, w);
+      }
+      if (cur) {
+        cur.root.visible = false;
+        cur.foliage.root.visible = false;
+      }
+      cur = w;
+      w.root.visible = true;
+      w.foliage.root.visible = true;
+      stage.colliders.length = 0;
+      stage.colliders.push(...w.colliders);
+      stage.foliage = w.foliage;
+      stage.elder = w.elder;
+      stage.def = def;
+      const st = def.start ? toWorld(def.start.u, def.start.v) : { x: 0, z: 0 };
+      stage.start.x = st.x;
+      stage.start.z = st.z;
+      return stage;
+    },
+    update(t) {
+      cur.update(t);
+    },
+  };
+  return stage.load(first);
 }

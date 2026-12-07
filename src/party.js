@@ -862,7 +862,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         m.frame.fill.style.width = `${m.down ? 0 : (m.hp / m.maxHp) * 100}%`;
         m.frame.shield.style.width = `${Math.min(100, (m.shield / m.maxHp) * 100)}%`;
         m.frame.el.classList.toggle('down', m.down);
-        m.frame.state.textContent = m.down ? (m.out ? 'Out until the wave ends' : m.rez ? `Reviving ${Math.round((m.rez / PARTY.reviveTime) * 100)}%` : `Down ${Math.ceil(m.downT)} s, stand next to them`) : '';
+        m.frame.state.textContent = m.down ? (m.out ? 'Out until the level ends' : m.rez ? `Reviving ${Math.round((m.rez / PARTY.reviveTime) * 100)}%` : `Down ${Math.ceil(m.downT)} s, stand next to them`) : '';
       }
     }
   }

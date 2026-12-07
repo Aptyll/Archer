@@ -13,8 +13,8 @@ npm run build    # production build in dist/
 npm run smoke    # build, boot in a headless browser, bot plays 60 simulated seconds
 npm run perf     # draw calls and triangles per frame (not frame rate)
 npm run mechanics  # one scripted check per combat mechanic (needs the bot hook)
-npm run trial    # the whole trial from wave one to the win card (structure, not difficulty)
-npm run launch   # a fresh visit with no test hook reaches wave 1 (title, warm-up, first wave)
+npm run trial    # the first world from level one to its clear, and the bird comes (structure, not difficulty)
+npm run launch   # a fresh visit with no test hook reaches level 1 (title, warm-up, first level)
 npm run touch    # touch controls on an emulated phone: sticks, draw and release, buttons, pinch
 npm run gamepad  # a simulated controller plays through every controller rule
 npm run layout   # checks the hand-placed cover against its rules, scores it, draws it top-down
@@ -28,6 +28,7 @@ npm run perks    # pick 1 of 3 perks after each wave: the pick opens, pauses, an
 npm run firstlook  # pictures of what a new player sees, title to win card, on one sheet (a few minutes, run by hand, then look)
 npm run mood     # the light follows the run: morning to dusk over the waves, a hush for guardians, a calm after a wave
 npm run abilities # one scripted check per ability, the shared rules, choosing, the real keys and the skill book
+npm run worlds   # past level ten: the bird's flight, the world swap, the chop objective, levels 11 to 21
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -70,15 +71,16 @@ real draw-and-release input and compares the outcome with the design numbers. It
 or change a mechanic on purpose, update its check in `tools/mechanics.mjs` in the same
 change.
 
-`npm run trial` plays the whole run in about ten seconds: the player is kept unharmed
-and each wave is cleared with `window.__killAll`, so it proves that ten waves start in
-order, every pack spawns, a guardian arrives on waves 4, 6, 8 and 10, wave ten wins the
-run, the win card shows and the clear is saved. Run it before every merge. It says nothing about difficulty; `tools/bots.mjs`
+`npm run trial` plays the first world in about ten seconds: the player is kept unharmed
+and each level is cleared with `window.__killAll`, so it proves that ten levels start in
+order, every pack spawns, a guardian arrives on levels 4, 6, 8 and 10, level ten clears
+the trial, the clear is saved, and the run does not end there: the bird comes for the
+party. Run it before every merge. It says nothing about difficulty; `tools/bots.mjs`
 measures that.
 
 `npm run launch` opens the plain address in a fresh browser with no saved data and no
 `?test=1`, clicks, presses Enter like a new player, and waits in real time until the HUD
-announces wave 1. It is the only check that sees what a first visit shows (a title, the
+announces level 1. It is the only check that sees what a first visit shows (a title, the
 warm-up), so anything that is skipped under `?test` is covered here and nowhere else.
 If you change how a run begins, keep Enter working as "begin" and "skip", or update
 `tools/launch.mjs` in the same change. Run it before every merge.
@@ -174,12 +176,25 @@ is one per world: a level past the table is a stage of the next world's day, and
 loaded world begins in the morning at once (`worldKey`, or call `mood.newDay()` under
 the loading screen).
 
+`npm run worlds` follows the run past level ten in simulated time, in three scripted
+runs. The flight: the clear is saved, the bird flies every phase in order (`call, land,
+board, lift, load, arrive, alight, leave`), nothing can hurt the party on the way, the
+world is swapped under the loading screen, level 11 begins in the next world with the
+play view back, and a restart puts the first world back. Skipping: the real Enter key
+jumps to the loading screen and then to the ground. The elder tree: the axe works only
+at the trunk, drawing the bow or a hit rests it, creatures keep arriving, the cut ends
+the level, levels 11 to 20 pass with guardians on 14, 16, 18 and 20, the tree falls on
+level 20 and clears the grove, the bird returns to a deeper glade for level 21, and a
+fall there ends the run on the end card. Run it before every merge that touches
+`updateWaves`, `restart`, the end card, the camera or the fog of war. It checks rules,
+not how the flight looks or how chopping feels. A new world gets its own run here.
+
 ## Landing work
 
 - There is no CI (Noah, 7 December: he does not want it). GitHub only builds and deploys
   `main` to Pages (`.github/workflows/pages.yml`); it runs none of the checks. The checks
   in `tools/` are run by hand: the merging thread runs smoke, trial, mechanics, launch,
-  coop, gamepad, touch, warmup, settings, rules and abilities before every push to `main`. Do not add
+  coop, gamepad, touch, warmup, settings, rules, abilities and worlds before every push to `main`. Do not add
   a workflow that runs tests.
 - Run `npm run smoke` before you push. Nothing on GitHub checks it: a broken `main` deploys broken.
 - Keep changes small and rebase on the latest `main` right before you push. Several
@@ -205,6 +220,13 @@ the loading screen).
 - There is no finish line (Noah, 7 December): this is a hobby project, made for fun,
   and its scope is expected to grow. Do not hold, sequence or park work for a finish
   line. The checks above are what let many things land without breaking the live game.
+- The run is endless (Noah, 7 December; this replaces "ten waves with an ending"). Waves
+  are called levels. Ten levels make a world, each world has its own objective, and when
+  a world's tenth level is cleared a bird carries the party to the next one, so
+  `state.wave` keeps counting (11, 12, ...). The run ends only when the party falls.
+  Clearing level ten still clears the trial tier (record, unlock) on the spot. Never
+  assume `state.wave <= 10`: use `stageOf(level)` (1 to 10) and `worldIndex(level)` from
+  `src/worlds.js`, and `waveAt(level)` from `src/trial.js` for a level's table entry.
 - Art style is toon with ink outlines. Competitive desktop game: precise mouse and
   keyboard, tight timings, dense but clean HUD. Not mobile-style.
 - Phones and tablets are a second input and quality path (`src/touch.js`,
@@ -235,13 +257,17 @@ the loading screen).
 | `src/shadows.js` | Holds the sun's soft-shadow filter shader (`SHADOW.taps` is the sample count), and four experiments that draw the same shadows for less work, all OFF by default because they did not pay on a real card: a cover map so fragments in plain sun or deep shade skip the 12 filter samples, drawing only the casters the view can see, cheaper sample math, and drawing the shadow map ahead of the scene. `FAST` switches each (`?fast=1` turns all on). With `once` on, every light in the glade scene must be on layer 30 (createSunShadow does this for the lights that exist when it is called) |
 | `src/gpuclock.js` | `?gpu=1`: milliseconds on the graphics card per render pass, shown in a corner and in `window.__gpu`. `?gpu=4` renders each frame four times for steadier numbers on a strong card |
 | `src/vision.js` | Fog of war: what the hunter can see (a radius, minus sight shadows behind cover with `sight: true` or `h > 0.9`), which creatures, bars and shots are drawn, and the sight mask that post.js dims hidden ground with. Values in `FOG` (panel: Fog of war). `vision.fade = 0` lifts it for a title shot or cutscene |
-| `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies |
+| `src/world.js` | Glade, cover colliders, grass, mushrooms, fireflies. `createStage` holds one built world per id and swaps them: it shows one, hides the rest and refills the one shared `colliders` array in place, so every system keeps its reference. `world.def` is the world being played, `world.elder` its great tree if it has one |
+| `src/worlds.js` | Data only: the worlds a run passes through (`WORLDS`: the glade, the elder tree), each with its objective (`slay` or `chop`), its name and loading-card lines, its own level table and cover, plus `worldIndex`, `stageOf`, `firstLevel`, and `DEPTH`, how much harder each further world is (panel: Worlds). Worlds repeat in order once the list runs out. A new world is an entry here, cover for it, and its objective's module |
+| `src/elder.js` | The chop objective: a hunter standing at the elder tree's trunk chops by itself (not while drawing, rolling, sliding or running; a hit rests the axe), each level needs more strokes, the stroke ring on the ground, and the fall on the world's last level. Values in `CHOP` (panel: Worlds). The tree's model is `makeElderTree` in `src/trees.js` |
+| `src/journey.js`, `src/journey.css` | The flight between worlds, on game time: the bird calls, lands, everyone hops on, it lifts off, a loading card names the next world (the swap happens under it), it lands there, everyone hops off. Black bars, fog of war lifted, wider camera, nobody can be hurt. Enter or confirm skips. Values in `JOURNEY` (panel: Worlds). Presentation only: the game hands it actors and a `load()` |
+| `src/bird.js` | Looks and wing motion of the great bird: three candidate looks while Noah chooses (`owl`, the default, `jay`, `wren`; `?bird=`), seats on its back. View them at `/tools/bird.html` under `npm run dev` |
 | `src/layout.js` | The arena's size (`GLADE_R`, `PLAY_R`; never hard-code them) and the hand-placed cover table: where each tree, stump, boulder and fallen log stands and what it is for. Data only. Run `npm run layout` after editing it |
 | `src/archer.js` | Ranger model and animation, in the Storybook proportions Noah picked (7 December): a big head, a broad short body, short sturdy legs. Parts come from `src/ranger-parts.js`, the look from a loadout (`src/loadout.js`) |
 | `src/hero-parts.js` | Looks only for the six party classes (Shieldbearer, Thornknight, Stonefist, Hedge Druid, Songweaver, Herbalist), Storybook style: each hero is baked into one painted mesh for the body, one for the weapon arm and one unlit mesh for what glows. `heroLook(S, classId)`. View them at `/tools/heroes.html` under `npm run dev` |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
 | `src/creature-parts.js` | Looks only for every creature (slimes, golem, spitter, boar, beetle, guardians): merged, vertex painted meshes and their materials, all in the simple round style Noah chose. View them at `/tools/creatures.html` under `npm run dev` |
-| `src/trial.js` | Ten-wave trial (the wave table), how hard it is (`RULES`: creature damage and health, teammate healing, how well the tank holds creatures, pick-ups per run, healing between waves; panel: Trial rules), tiers that add one rule each, and per-tier bests. Trial I is meant to be a real challenge from the first wave (Noah, 7 December) |
+| `src/trial.js` | The first world's ten levels (the wave table; `waveAt(level)` reads any world's), how hard it is (`RULES`: creature damage and health, teammate healing, how well the tank holds creatures, pick-ups per run, healing between waves; panel: Trial rules), tiers that add one rule each, and per-tier bests. Trial I is meant to be a real challenge from the first wave (Noah, 7 December) |
 | `src/foliage/` | Ground layers, grass, flowers, ferns, vines, ambient life |
 | `src/combat.js` | Decided core combat rules: nock beat, guard and opening (chip values, open ring), creatures lead their aim, slime lunge, where creatures appear (`spawnSpot`: out of sight, 14 to 17 m from the archer), the order a wave arrives in (`arrivalPlan`: tough creatures first, then the slimes as one pack) and pack spawns, bodies fly |
 | `src/lab.js` | Core-fun lab switches (L panel), off by default. Decided experiments graduate to `src/combat.js` |
@@ -276,13 +302,14 @@ the loading screen).
 | `tools/smoke.mjs` | The smoke check |
 | `tools/perf.mjs` | Draw-call and triangle report, optional budget limits |
 | `tools/mechanics.mjs` | Scripted check per combat mechanic |
-| `tools/trial.mjs` | Full-run check: wave one to the win card |
+| `tools/trial.mjs` | Full-run check: level one to the trial's clear, and the bird comes |
+| `tools/worlds.mjs` | Worlds check: the flight, the world swap, the chop objective, levels 11 to 21, restart and the end card out there |
 | `tools/layout.mjs` | Checks the layout rules, scores the cover for the plays it offers and draws it top-down (no browser needed for the numbers) |
-| `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches wave 1 |
+| `tools/launch.mjs` | Launch check: a fresh visit without test hooks reaches level 1 |
 | `tools/firstlook.mjs` | First look (`npm run firstlook`, run by hand): a storyboard of what a new player sees, as pictures and one sheet |
 | `tools/touch.mjs` | Touch check: real multi-touch on an emulated phone; `--shot file.png` saves a picture |
 | `tools/gamepad.mjs` | Controller check: a simulated pad through the real Gamepad API path |
-| `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, and the whole trial with two hunters |
+| `tools/coop.mjs` | Two-hunter check: one scripted scenario per co-op rule, the whole trial with two hunters, and both riding the bird to level 11 |
 | `tools/warmup.mjs` | Warm-up check: the five first-run steps through real input, and Enter as skip |
 | `tools/settings.mjs` | Settings check: every row applies and persists; mouse, controller and phone |
 | `tools/sound.mjs` | Sound check: offline renders of every cue and music mood, measured; the live mood follows the game; `--clips <dir>` writes files to listen to |
@@ -308,7 +335,10 @@ hush before a guardian, `?hush=2` the dark while it lives and `?calm=1` the calm
 black where the soft-shadow samples are still paid, `?gpu=1` shows milliseconds per render pass,
 `?title=0` skips the title shot, `?title=1` forces it and `?title=hold` freezes it for a
 still, `?warm=1` forces the shader warm-up frame (src/prewarm.js) and `?warm=0` turns it off, `?coop=1` starts with a second hunter (no controller needed; nothing drives it),
-`?music=hearth`, `?music=still` or `?music=drums` picks the music style, `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`. There is one art style (toon); the old `?style` switch is gone.
+`?music=hearth`, `?music=still` or `?music=drums` picks the music style, `?rules=hurt:1,allyHeal:1` overrides the trial's difficulty rules under `?test=1`,
+`?wave=N` starts a practice run at level N (any level, so `?wave=20` is the tree's last
+cut) and `?world=N` at the first level of world N (`?world=2` is the elder tree),
+`?bird=owl`, `?bird=jay` or `?bird=wren` picks the bird's look. There is one art style (toon); the old `?style` switch is gone.
 
 ## Cloud workspace notes
 

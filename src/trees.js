@@ -19,6 +19,9 @@ const COL = {
   oak: { bark: '#7a6b5e', barkDark: '#473e38', moss: '#4aa279', leaf: ['#17573f', '#2b8158', '#56b076', '#a2dca6'] },
   birch: { bark: '#dfe0d4', barkDark: '#3f3d3c', moss: '#62a982', leaf: ['#22684d', '#3f946a', '#6dbb84', '#b0e2ae'] },
   pine: { bark: '#6e5a4c', barkDark: '#433831', moss: '#4aa279', leaf: ['#0f463d', '#1b6552', '#33896a', '#6fb894'] },
+  // The elder tree: paler bark than the oaks. Most of what the camera sees of it is its
+  // shaded side, and a dark bark goes to black there.
+  elder: { bark: '#b09a84', barkDark: '#7b6a5c', moss: '#62b48a', leaf: ['#17573f', '#2b8158', '#56b076', '#a2dca6'] },
 };
 
 // ---- Noise ----------------------------------------------------------------------
@@ -596,3 +599,242 @@ export function createTreeRing(S) {
     },
   };
 }
+
+// ---- The elder tree (src/elder.js, the second world) ----------------------------
+// One colossal oak, built in world units (no scale): a foot with buttress roots, a
+// band at chopping height that narrows as it is cut, and everything above the cut in
+// its own group so the tree can fall.
+// It is 50 m to the first limbs on purpose. The camera looks down at 55 degrees, so
+// anything h metres up is drawn 0.57 h metres up the screen: a crown lower than about
+// 45 m would hang over the back half of the grove. In play you see the trunk rise out
+// of the picture; the crown shows when the tree comes down.
+export const ELDER = { R: 2.0, H: 50, cutLo: 0.8, cutHi: 1.9, minWaist: 0.2, radial: 30 };
+
+// A column of rings (no tip): radius(y, a), center(y) -> [x, z], color(y, a, out).
+// `cap`: 1 closes the top with a flat face, -1 the bottom; capColor(r, out) paints it.
+function column(ys, radial, radius, center, color, cap = 0, capColor = null) {
+  const pos = [], col = [], idx = [];
+  for (const y of ys) {
+    const [cx, cz] = center(y);
+    for (let j = 0; j < radial; j++) {
+      const a = (j / radial) * Math.PI * 2;
+      const r = radius(y, a);
+      pos.push(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r);
+      color(y, a, tmpC);
+      col.push(tmpC.r, tmpC.g, tmpC.b);
+    }
+  }
+  for (let i = 0; i < ys.length - 1; i++) {
+    for (let j = 0; j < radial; j++) {
+      const a = i * radial + j, b = i * radial + ((j + 1) % radial);
+      idx.push(a, a + radial, b, b, a + radial, b + radial);
+    }
+  }
+  if (cap) {
+    // A flat face with its own vertices, so the rim stays a hard edge.
+    const y = cap > 0 ? ys[ys.length - 1] : ys[0];
+    const [cx, cz] = center(y);
+    const base = pos.length / 3;
+    for (let j = 0; j < radial; j++) {
+      const a = (j / radial) * Math.PI * 2;
+      const r = radius(y, a);
+      pos.push(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r);
+      capColor(1, tmpC);
+      col.push(tmpC.r, tmpC.g, tmpC.b);
+    }
+    pos.push(cx, y, cz);
+    capColor(0, tmpC);
+    col.push(tmpC.r, tmpC.g, tmpC.b);
+    const mid = base + radial;
+    for (let j = 0; j < radial; j++) {
+      const a = base + j, b = base + ((j + 1) % radial);
+      if (cap > 0) idx.push(a, mid, b);
+      else idx.push(a, b, mid);
+    }
+  }
+  return finish(pos, col, idx);
+}
+
+export function makeElderTree(S, seed = 4242) {
+  const E = ELDER;
+  const rnd = mulberry32(seed);
+  const q = QUALITY.hero;
+  const C = COL.elder;
+  const bark = barkColor(C, { mossSide: 2.4 });
+  const ph = rnd() * 6.28;
+  const s = rnd() * 40;
+  const vy = new THREE.Vector3();
+  // The trunk's radius by height and angle: buttresses at the foot, a slow taper, ridges.
+  const radius = (y, a) => {
+    const flare = 0.5 * Math.exp(-Math.max(0, y) * 0.8) * (0.62 + 0.38 * Math.cos(a * 6 + ph));
+    // Flutes run up the whole trunk and slowly twist, so it never reads as a plain pipe.
+    const flute = 0.075 * Math.cos(a * 6 + ph + y * 0.07) * (1 - 0.5 * Math.min(1, y / 30));
+    const ridge = 0.03 * Math.sin(a * 13 + noise3(y * 0.3, s, 0) * 3);
+    return E.R * (1 - 0.4 * Math.min(1, y / E.H)) * (1 + flare + flute + ridge);
+  };
+  // It leans a little as it climbs, so it does not read as a pillar.
+  const center = (y) => {
+    const k = Math.max(0, y - E.cutHi) / E.H;
+    return [Math.sin(y * 0.12 + 1) * 1.1 * k, Math.cos(y * 0.1 + 2) * 0.9 * k];
+  };
+  const color = (y, a, out) => {
+    // Dark in the grooves between flutes, lighter on their backs.
+    const groove = 0.5 - 0.5 * Math.cos(a * 6 + ph + y * 0.07);
+    const ridge = Math.min(1, 0.35 + 0.35 * Math.sin(a * 13 + noise3(y * 0.3, s, 0) * 3) + groove * 0.7);
+    bark(1 + Math.min(y * 0.35, 1), a, ridge, out, vy.set(0, y, 0)); // no dark foot: it stands in its own shade
+    // Moss climbs the shaded side in patches.
+    const moss = smooth(0.1, 0.6, noise3(Math.cos(a) * 1.3 + s, y * 0.22, Math.sin(a) * 1.3)) * smooth(18, 2, y) * (0.5 + 0.5 * Math.cos(a - 2.4));
+    out.lerp(tmpMoss.set(C.moss), moss * 0.6);
+    // The foot takes full sun (it receives no shadow, see below): paint it deeper so it
+    // sits with the shaded trunk above it, and so only the cut is pale.
+    return y < E.cutLo + 0.01 ? out.lerp(tmpMoss.set(C.barkDark), 0.6) : out;
+  };
+  // Fresh wood: pale enough to read as a cut even in the trunk's own shade.
+  const wood = new THREE.Color('#f6dfae');
+  const woodDark = wood.clone().multiplyScalar(0.8);
+  const ringsOf = (r, out) => out.copy(wood).lerp(woodDark, 0.5 + 0.5 * Math.sin(r * 22));
+  const steps = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
+  const mat = treeMaterial(S);
+  const mesh = (geo, m = mat) => {
+    const o = new THREE.Mesh(geo, m);
+    o.castShadow = o.receiveShadow = true;
+    return o;
+  };
+
+  // ---- The foot: what stays standing as a stump, and the roots -------------------
+  const foot = [column(steps(-0.2, E.cutLo, 5), E.radial, radius, center, color, 1, ringsOf)];
+  // Roots: one under each flute, thick where they leave the trunk, sinking into the
+  // ground a little way out.
+  const NR = 6;
+  for (let k = 0; k < NR; k++) {
+    const a = (k / NR) * 6.28 - ph / 6 + (rnd() - 0.5) * 0.25;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const reach = 3.5 + rnd() * 0.8;
+    const bend = (rnd() - 0.5) * 0.9;
+    const path = [
+      new THREE.Vector3(ca * 1.5, 1.3, sa * 1.5),
+      new THREE.Vector3(ca * 2.5, 0.7, sa * 2.5),
+      new THREE.Vector3(ca * (reach - 0.3) - sa * bend * 0.5, 0.12, sa * (reach - 0.3) + ca * bend * 0.5),
+      new THREE.Vector3(ca * (reach + 0.4) - sa * bend, -0.95, sa * (reach + 0.4) + ca * bend),
+    ];
+    // Fat and blunt: a root dives under the ground while it is still thick, so it ends
+    // in a round shoulder, not a spike.
+    const rr = 0.7 + rnd() * 0.14;
+    foot.push(tube(path, 10, 8, (u) => rr * (1 - u * 0.3), (u, ang, p, c) => bark(1.6, a, 0.6, c, p).lerp(tmpMoss.set(C.barkDark), 0.6)));
+  }
+  const stump = mesh(mergeGeometries(foot));
+  foot.forEach((g) => g.dispose());
+
+  // ---- The cut: a band that narrows to a waist as the axe works -------------------
+  // Five rings; setCut moves the middle three in and turns them to fresh wood.
+  const bandY = [E.cutLo, E.cutLo + 0.16, (E.cutLo + E.cutHi) / 2, E.cutHi - 0.16, E.cutHi];
+  const bandGeo = column(bandY, E.radial, radius, center, color);
+  const band = mesh(bandGeo);
+  const bandBase = bandGeo.attributes.position.array.slice();
+  const bandBark = bandGeo.attributes.color.array.slice();
+  let cut = -1;
+  function setCut(p) {
+    p = Math.min(1, Math.max(0, p));
+    if (Math.abs(p - cut) < 1e-4) return;
+    cut = p;
+    const P = bandGeo.attributes.position;
+    const Cc = bandGeo.attributes.color;
+    const fresh = smooth(0, 0.04, p);
+    for (let i = 0; i < bandY.length; i++) {
+      // How far in each ring goes: the edges stay, the lips a little, the middle most.
+      const depth = [0, 0.22, 1, 0.22, 0][i] * p * (1 - E.minWaist);
+      const tone = [0, 1, 1, 1, 0][i] * fresh;
+      for (let j = 0; j < E.radial; j++) {
+        const n = (i * E.radial + j) * 3;
+        const k = 1 - depth;
+        P.array[n] = bandBase[n] * k;
+        P.array[n + 2] = bandBase[n + 2] * k;
+        ringsOf(i === 2 ? 0.3 : 0.1 + j * 0.02, tmpC);
+        Cc.array[n] = bandBark[n] + (tmpC.r - bandBark[n]) * tone;
+        Cc.array[n + 1] = bandBark[n + 1] + (tmpC.g - bandBark[n + 1]) * tone;
+        Cc.array[n + 2] = bandBark[n + 2] + (tmpC.b - bandBark[n + 2]) * tone;
+      }
+    }
+    P.needsUpdate = true;
+    Cc.needsUpdate = true;
+    bandGeo.computeVertexNormals();
+  }
+  setCut(0);
+
+  // ---- Everything above the cut: it falls as one piece ------------------------------
+  const upper = new THREE.Group();
+  const top = [column([E.cutHi, 2.6, 3.6, 5, 7, 9.5, 12, 15, 18, 22, 26, 30, 35, 40, 45, E.H], E.radial, radius, center, color, -1, ringsOf)];
+  const [tx, tz] = center(E.H);
+  // Broken stubs low on the trunk, for the silhouette.
+  for (const [y, a, len] of [[7.5, 0.9, 2.4], [12, 3.6, 3.0], [17.5, 5.3, 2.6], [24, 2.2, 3.2]]) {
+    const [cx, cz] = center(y);
+    const from = new THREE.Vector3(cx + Math.cos(a) * 1.2, y, cz + Math.sin(a) * 1.2);
+    const to = from.clone().add(new THREE.Vector3(Math.cos(a) * len, len * 0.45, Math.sin(a) * len));
+    top.push(branch(from, to, 0.42, q, bark, 0.1));
+  }
+  // Shelf mushrooms climbing the trunk in a loose spiral: pale half discs, biggest low down.
+  const shelfTop = new THREE.Color('#efe6d0');
+  const shelfUnder = new THREE.Color('#b9a98a');
+  for (let i = 0; i < 9; i++) {
+    const y = 2.6 + i * 1.15 + rnd() * 0.5;
+    const a = 0.9 + i * 0.5 + rnd() * 0.3; // around the side the camera sees
+    const size = 0.62 - i * 0.035 + rnd() * 0.12;
+    const [cx, cz] = center(y);
+    const r = radius(y, a) - 0.08;
+    const cap = new THREE.SphereGeometry(size, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    cap.scale(1, 0.42, 1);
+    cap.rotateY(rnd() * 6);
+    cap.translate(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r);
+    const P = cap.attributes.position;
+    const col = new Float32Array(P.count * 3);
+    for (let v = 0; v < P.count; v++) {
+      tmpC.copy(shelfUnder).lerp(shelfTop, smooth(y, y + size * 0.3, P.getY(v)));
+      col[v * 3] = tmpC.r;
+      col[v * 3 + 1] = tmpC.g;
+      col[v * 3 + 2] = tmpC.b;
+    }
+    cap.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    cap.deleteAttribute('uv');
+    cap.computeVertexNormals();
+    top.push(cap);
+  }
+  // The crown: great limbs forking from the upper trunk into layered clumps.
+  const clumps = [];
+  const at = (a, d, y) => new THREE.Vector3(tx + Math.cos(a) * d, y, tz + Math.sin(a) * d);
+  clumps.push({ c: at(0, 0, E.H + 8), r: 6.4, lift: 1 });
+  const b0 = rnd() * 6.28;
+  for (let i = 0; i < 6; i++) clumps.push({ c: at(b0 + (i / 6) * 6.28 + (rnd() - 0.5) * 0.4, 5.5 + rnd() * 2, E.H + 3.5 + rnd() * 3), r: 4.4 + rnd() * 1.4, lift: 0.65 });
+  for (let i = 0; i < 5; i++) clumps.push({ c: at(b0 + 0.5 + (i / 5) * 6.28 + (rnd() - 0.5) * 0.5, 8 + rnd() * 2, E.H - 0.5 + rnd() * 2.5), r: 3.2 + rnd() * 1.1, lift: 0.25 });
+  const crownParts = [];
+  for (let i = 1; i < clumps.length; i++) {
+    const [cx, cz] = center(E.H - 4);
+    const from = new THREE.Vector3(cx, E.H - 5 + rnd() * 4, cz);
+    crownParts.push(branch(from, from.clone().lerp(clumps[i].c, 0.8), 0.8, q, bark, 0.2));
+  }
+  for (const k of clumps) crownParts.push(clump(k.c, k.r, q.detail, rnd, C.leaf, { lift: k.lift, others: clumps }));
+  const trunkTop = mesh(mergeGeometries(top));
+  top.forEach((g) => g.dispose());
+  const leaves = mesh(mergeGeometries(crownParts), treeMaterial(S, 'leaves'));
+  crownParts.forEach((g) => g.dispose());
+  leaves.userData.rustle = true;
+  const crown = new THREE.Group();
+  crown.add(leaves);
+  // The upper tree turns about the middle of the cut when it falls.
+  const hinge = (E.cutLo + E.cutHi) / 2;
+  upper.position.y = hinge;
+  trunkTop.position.y = -hinge;
+  crown.position.y = -hinge;
+  band.position.y = -hinge;
+  upper.add(trunkTop, crown, band);
+
+  // The sun stands behind the tree as the camera sees it, so the trunk's own shadow
+  // falls on the side of its foot that faces the player. Under a cast shadow the foot
+  // and the cut went flat and dark; without it they keep their shading and the fresh
+  // wood of the cut reads from every side. The ground still takes the trunk's shadow.
+  stump.receiveShadow = false;
+  band.receiveShadow = false;
+  const g = new THREE.Group();
+  g.add(stump, upper);
+  return { g, stump, upper, crown, band, setCut, hinge, crownY: E.H + 4, crownR: 11 };
+}
+const tmpMoss = new THREE.Color();
