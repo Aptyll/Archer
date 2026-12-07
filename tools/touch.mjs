@@ -38,9 +38,9 @@ const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 page.on('console', (m) => m.type() === 'error' && errors.push(`console: ${m.text()}`));
 const cdp = await ctx.newCDPSession(page);
-// Live touches by id; every event sends the whole set, as a real screen does.
+// Live touches by id; a start or a move sends the whole set, as a real screen does.
 const fingers = new Map();
-const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' && !fingers.size ? [] : [...fingers].map(([id, p]) => ({ id, x: p.x, y: p.y })) });
+const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...fingers].map(([id, p]) => ({ id, x: p.x, y: p.y })) });
 const down = async (id, x, y) => (fingers.set(id, { x, y }), send('touchStart'));
 const moveTo = async (id, x, y, steps = 4) => {
   const p = fingers.get(id);
@@ -51,7 +51,12 @@ const moveTo = async (id, x, y, steps = 4) => {
     await send('touchMove');
   }
 };
-const up = async (id) => (fingers.delete(id), send('touchEnd'));
+// One finger lifts: a touchEnd names the fingers that leave the screen.
+const up = async (id) => {
+  const p = fingers.get(id);
+  fingers.delete(id);
+  return cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ id, x: p.x, y: p.y }] });
+};
 const sim = (s) => page.evaluate((s) => window.__sim(s), s);
 const state = () =>
   page.evaluate(() => {

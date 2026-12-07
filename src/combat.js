@@ -7,7 +7,6 @@ import * as THREE from 'three';
 //   - Pack spawns: creatures arrive together from one side, then a breath.
 //   - Bodies fly: a slime killed by a full or perfect arrow is launched along the
 //     shot, bumps each thing it touches once, and splats against cover.
-//   - Bounce preview: near full draw the aim line shows the ricochet off cover.
 //   - Guard and opening: boar, beetle, golem and spitter only take chip damage until
 //     their opening (the rule itself is isOpen and hitEnemy in main.js; the ring is here).
 //   - Creatures lead their aim: boar charges and thorns aim where the archer is heading
@@ -28,6 +27,9 @@ export const COMBAT = {
   // Creatures lead their aim: a boar charge and a spitter thorn aim at where the archer
   // is heading. The share of the archer's travel they aim ahead by (0 = at the archer).
   lead: 0.8,
+  // Creatures appear this far from the archer, in ground the archer cannot see (sight is 10 m).
+  spawnNear: 14,
+  spawnFar: 17,
   // Guard and opening: a guarded tough creature takes this share of the arrow's damage,
   // and never more than guardChip. A full or perfect arrow chips 1; quick shots chip less,
   // so plinking a guard is always slower than playing the opening.
@@ -151,18 +153,62 @@ function endLunge(s, cd) {
 }
 
 // ---------------------------------------------------------------------------
-// Pack spawns: a group from one side, then a breath, then another side.
+// Where creatures appear. The glade is larger than one screen and the archer sees
+// 10 m, so creatures step out of unseen ground near the archer (spawnNear to
+// spawnFar metres away) instead of walking in from a rim that can be 48 m off.
+// A slime then reaches the archer in about 3.6 s, as in the first, 17 m glade,
+// which is what the wave tables and rests were tuned for.
 // ---------------------------------------------------------------------------
+export function spawnSpot(archer, playR, colliders, { near = COMBAT.spawnNear, far = COMBAT.spawnFar, angle = Math.random() * Math.PI * 2, keep = null } = {}) {
+  const lim = playR - 0.5;
+  for (let i = 0; i < 24; i++) {
+    // The asked direction first, then wider and wider to either side of it.
+    const a = angle + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.26;
+    const d = near + Math.random() * (far - near);
+    let x = archer.x + Math.cos(a) * d;
+    let z = archer.z + Math.sin(a) * d;
+    const r = Math.hypot(x, z);
+    if (r > lim) {
+      x *= lim / r;
+      z *= lim / r;
+    }
+    if (Math.hypot(x - archer.x, z - archer.z) < near - 2) continue; // the rim is too close on this side
+    if (colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 1.2)) continue;
+    if (keep && !keep(x, z)) continue;
+    return [x, z];
+  }
+  // Nothing fits: the rim on the far side of the glade.
+  const r = Math.hypot(archer.x, archer.z);
+  const a = r > 0.01 ? Math.atan2(-archer.z, -archer.x) : angle;
+  return [Math.cos(a) * lim, Math.sin(a) * lim];
+}
+
+// Pack spawns: a group from one side, then a breath, then another side.
 let lastPackAngle = Math.random() * Math.PI * 2;
-export function packPlan(count, playR) {
+export function packPlan(count, playR, archer, colliders) {
   // Each pack arrives at least a quarter turn away from the previous one.
   const a0 = lastPackAngle + Math.PI * (0.5 + Math.random());
   lastPackAngle = a0;
+  const [cx, cz] = spawnSpot(archer, playR, colliders, { angle: a0 });
+  // Side by side, facing the archer, about 2.3 m apart, every second one a step behind.
+  let fx = archer.x - cx;
+  let fz = archer.z - cz;
+  const l = Math.hypot(fx, fz) || 1;
+  fx /= l;
+  fz /= l;
+  const lim = playR - 0.5;
   const out = [];
   for (let i = 0; i < count; i++) {
-    const a = a0 + (i - (count - 1) / 2) * 0.15;
-    const r = playR - 0.5 - (i % 2) * 1.0;
-    out.push([Math.cos(a) * r, Math.sin(a) * r]);
+    const side = (i - (count - 1) / 2) * 2.3;
+    const back = i % 2;
+    let x = cx - fz * side - fx * back;
+    let z = cz + fx * side - fz * back;
+    const r = Math.hypot(x, z);
+    if (r > lim) {
+      x *= lim / r;
+      z *= lim / r;
+    }
+    out.push([x, z]);
   }
   return out;
 }
@@ -203,69 +249,6 @@ export function flyStep(e, dt, enemies, collide, onBump) {
   }
   if (collide(e.pos, e.r * 0.8) && speed > 4) return 'splat';
   return f.t >= COMBAT.bodyLife || speed < 2 ? 'pop' : null;
-}
-
-// ---------------------------------------------------------------------------
-// Bounce preview: where a full or perfect arrow will go after its ricochet.
-// ---------------------------------------------------------------------------
-export class BankPreview {
-  constructor(scene, color) {
-    const g = new THREE.PlaneGeometry(1, 1);
-    g.rotateX(-Math.PI / 2);
-    g.translate(0, 0, 0.5);
-    this.mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, fog: false });
-    this.line = new THREE.Mesh(g, this.mat);
-    this.line.layers.set(1);
-    this.line.renderOrder = 10;
-    this.dot = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.26, 24), this.mat);
-    this.dot.rotation.x = -Math.PI / 2;
-    this.dot.layers.set(1);
-    this.dot.renderOrder = 10;
-    scene.add(this.line, this.dot);
-    this.vis = 0;
-  }
-
-  // origin and dir are the arrow's start and heading; reach is how far its tip travels.
-  update(dt, on, origin, dir, reach, colliders) {
-    let hit = null;
-    if (on) {
-      let best = 1e9;
-      for (const c of colliders) {
-        const fx = origin.x - c.x;
-        const fz = origin.z - c.z;
-        const b = fx * dir.x + fz * dir.z;
-        const cc = fx * fx + fz * fz - c.r * c.r;
-        const disc = b * b - cc;
-        if (cc <= 0 || disc < 0) continue;
-        const t = -b - Math.sqrt(disc);
-        if (t > 0 && t < reach && t < best) {
-          best = t;
-          hit = { c, t };
-        }
-      }
-    }
-    this.vis += ((hit ? 1 : 0) - this.vis) * Math.min(1, dt * 18);
-    this.line.visible = this.dot.visible = this.vis > 0.02;
-    if (!hit) return -1;
-    const px = origin.x + dir.x * hit.t;
-    const pz = origin.z + dir.z * hit.t;
-    let nx = px - hit.c.x;
-    let nz = pz - hit.c.z;
-    const nl = Math.hypot(nx, nz) || 1;
-    nx /= nl;
-    nz /= nl;
-    const dot = dir.x * nx + dir.z * nz;
-    const rx = dir.x - 2 * dot * nx;
-    const rz = dir.z - 2 * dot * nz;
-    // A bank shot gets some reach back: it flies at least 60% of its range after the bounce.
-    const after = reach - Math.min(hit.t, reach * 0.4);
-    this.line.position.set(px, 0.17, pz);
-    this.line.rotation.y = Math.atan2(rx, rz);
-    this.line.scale.set(0.14, 1, Math.min(after, 12));
-    this.dot.position.set(px, 0.18, pz);
-    this.mat.opacity = 0.75 * this.vis;
-    return hit.t;
-  }
 }
 
 // Guard and opening: a cool ring under a tough creature while it is open to the

@@ -13,6 +13,7 @@
     "trial": "vite build && node tools/trial.mjs",
     "launch": "vite build && node tools/launch.mjs",
     "touch": "vite build && node tools/touch.mjs",
+    "layout": "node tools/layout.mjs",
     "opening": "vite build && node tools/opening.mjs"
   },
   "dependencies": {
