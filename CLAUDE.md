@@ -70,10 +70,9 @@ If you change how a run begins, keep Enter working as "begin" and "skip", or upd
 
 ## Decisions that bind all work
 
-- Finish line (Noah, 6 December): "Trial I, polished". One ten-wave trial with four
-  guardians, a win screen and records, tuned until Noah clears it and calls it fun.
-  Harder tiers, unlocks and new enemies wait until then. Before you build, ask whether
-  the change makes Trial I better.
+- There is no finish line (Noah, 7 December): this is a hobby project, made for fun,
+  and its scope is expected to grow. Do not hold, sequence or park work for a finish
+  line. The checks above are what let many things land without breaking the live game.
 - Art style is toon with ink outlines. Competitive desktop game: precise mouse and
   keyboard, tight timings, dense but clean HUD. Not mobile-style.
 - Orange-red is reserved for danger (enemy shots, telegraphs, enemy eyes and cores).

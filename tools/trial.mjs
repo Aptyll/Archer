@@ -1,6 +1,5 @@
 // Full-run check: the whole trial can be played from the first wave to the win card.
-// The finish line for the first version is "Trial I, polished", so the complete run
-// must never break silently: every wave starts and spawns, a guardian arrives on
+// Many threads change the game at once, so the complete run must never break silently: every wave starts and spawns, a guardian arrives on
 // waves 4, 6, 8 and 10, the tenth wave ends the run as a win, the win card shows, and the
 // clear is saved to the records.
 //
@@ -142,7 +141,8 @@ check('The win card shows', card && card.shown && card.won, card ? `shown ${card
 const rec = out.saved && out.saved.tiers && out.saved.tiers[1];
 check('The clear is saved to the records', rec && rec.clears >= 1 && rec.wave === 10, rec ? `Trial I record: clears ${rec.clears}, best wave ${rec.wave}, unlocked tier ${out.saved.unlocked}` : 'no Trial I record in storage');
 
-// The finish line names four guardians, on waves 4, 6, 8 and 10.
+// The wave table marks waves 4, 6, 8 and 10 as guardian waves. If the trial's shape
+// changes on purpose, change this check in the same pull request.
 const guardianWaves = [4, 6, 8, 10].map((n) => out.waves.find((x) => x.wave === n));
 check(
   'A guardian arrives on waves 4, 6, 8 and 10',
