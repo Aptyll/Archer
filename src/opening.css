@@ -44,7 +44,13 @@ body.title-out #title { opacity: 0; pointer-events: none; }
 body.title-out .title-mark { transform: translateY(-14px); transition: transform 0.7s ease-in; }
 
 /* ---- The world first, the interface as it matters ---- */
-body.title #reticle, body.title #banner { visibility: hidden; }
+/* Nothing of the HUD shows on the title, whatever a later change adds to it. */
+body.title #hud { visibility: hidden; }
+/* The party frames, orders and name tags (src/party.js) sit on the body, not in #hud:
+   hidden on the title, they arrive with the first stage. */
+body.title .party-ui, body.title .party-down { visibility: hidden; }
+.party-ui { transition: opacity 0.6s ease; }
+body.hud-wait-vitals .party-ui { opacity: 0; }
 /* The warm-up panel and the hint chip (src/flow.js) wait with the health bar and
    arrive just after it, never before. */
 body.hud-wait-vitals #warmup, body.hud-wait-vitals #hint { opacity: 0; }

@@ -20,7 +20,7 @@ function softDot() {
 
 // Drifting leaves, leaves kicked up by a roll, pollen motes and butterflies.
 // All CPU-animated but small in count; every system respects the density level.
-export function createAmbient(scene, S, field, FP, U, rng, flowerSpots) {
+export function createAmbient(scene, S, field, FP, U, rng, flowerSpots, flowerPts = []) {
   const R = field.R;
   const group = new THREE.Group();
   scene.add(group);
@@ -197,9 +197,56 @@ export function createAmbient(scene, S, field, FP, U, rng, flowerSpots) {
     // Butterflies: wander around a flower clump, scatter from anything moving.
     for (let i = 0; i < bCount; i++) {
       const b = B[i];
+      // Anyone close (a character or creature) scares a butterfly off.
+      let near = 99;
+      for (const m of movers) near = Math.min(near, Math.hypot(b.x - m.x, b.z - m.z));
+      if (b.perch) {
+        b.rest -= dt;
+        if (b.rest <= 0 || near < 2.4) {
+          b.perch = null;
+        } else {
+          // Resting on a bloom: wings open and close slowly.
+          const open = 0.15 + (0.5 + 0.5 * Math.sin(t * 1.4 + b.ph)) * 1.1;
+          for (const side of [1, -1]) {
+            dm.position.set(b.perch.x, 0.3, b.perch.z);
+            dm.rotation.order = 'YZX';
+            dm.rotation.set(0, b.yaw, side * (1.35 - open));
+            dm.scale.set(side * 1.15, 1, 1.15);
+            dm.updateMatrix();
+            wings.setMatrixAt(i * 2 + (side > 0 ? 0 : 1), dm.matrix);
+          }
+          dm.rotation.order = 'XYZ';
+          continue;
+        }
+      }
+      // Now and then, settle on a flower near home.
+      if (!b.goal && near > 3 && flowerPts.length && rng() < dt * 0.12) {
+        const f = flowerPts[Math.floor(rng() * flowerPts.length)];
+        if (Math.hypot(f.x - b.home.x, f.z - b.home.z) < 4) b.goal = f;
+      }
+      if (b.goal) {
+        const dx = b.goal.x - b.x;
+        const dz = b.goal.z - b.z;
+        const d = Math.hypot(dx, dz);
+        if (near < 2.4) b.goal = null;
+        else if (d < 0.12) {
+          b.perch = b.goal;
+          b.goal = null;
+          b.rest = 3 + rng() * 5;
+          b.y = 0.3;
+          b.x = b.perch.x;
+          b.z = b.perch.z;
+          b.vx = b.vz = 0;
+          continue;
+        } else {
+          b.vx += (dx / d) * 3 * dt - b.vx * dt;
+          b.vz += (dz / d) * 3 * dt - b.vz * dt;
+        }
+      }
       b.wander += (rng() - 0.5) * dt * 4;
-      let ax = Math.cos(b.wander) * 1.4 + (b.home.x - b.x) * 0.6;
-      let az = Math.sin(b.wander) * 1.4 + (b.home.z - b.z) * 0.6;
+      const g = b.goal ? 0.2 : 1;
+      let ax = (Math.cos(b.wander) * 1.4 + (b.home.x - b.x) * 0.6) * g;
+      let az = (Math.sin(b.wander) * 1.4 + (b.home.z - b.z) * 0.6) * g;
       let scare = 0;
       for (const m of movers) {
         const dx = b.x - m.x;
@@ -222,7 +269,7 @@ export function createAmbient(scene, S, field, FP, U, rng, flowerSpots) {
       }
       b.x += b.vx * dt;
       b.z += b.vz * dt;
-      const ty = 0.55 + Math.sin(t * 1.3 + b.ph) * 0.25 + scare * 0.9;
+      const ty = b.goal ? 0.3 + Math.min(0.4, Math.hypot(b.goal.x - b.x, b.goal.z - b.z) * 0.3) : 0.55 + Math.sin(t * 1.3 + b.ph) * 0.25 + scare * 0.9;
       b.y += (ty - b.y) * Math.min(1, dt * 3);
       if (sp > 0.05) b.yaw = Math.atan2(b.vx, b.vz);
       const flap = Math.sin(t * (16 + scare * 10) + b.ph) * 1.05;
