@@ -15,7 +15,7 @@ import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
 import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
-import { COMBAT, packPlan, spawnSpot, launchBody, flyStep, BankPreview, OpenCue } from './combat.js';
+import { COMBAT, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { createOpening, OPENING } from './opening.js';
@@ -157,7 +157,6 @@ const world = buildWorld(scene, S, M, mulberry32(1337));
 // Fog of war: what the hunter can see (src/vision.js). Post dims the rest.
 const vision = (post.vision = createVision({ colliders: world.colliders, half: PLAY_R + 11, dangerColor: P.danger }));
 const fx = new Particles(scene, S);
-const bankPreview = new BankPreview(scene, '#fff1c1');
 const openCue = new OpenCue(scene, '#bff4ff');
 const arrows = new Arrows(scene, S, M);
 
@@ -1477,14 +1476,6 @@ function updatePlayer(dt) {
   if (!state.over) archer.root.visible = player.invuln <= 0 || Math.floor(player.invuln * 14) % 2 === 0;
   player.bar.setSub(1 - player.dashCd / TUNE.rollCooldown);
   player.bar.update(dt, player.pos, 2.35, camera);
-
-  {
-    // Bounce preview: only full and perfect arrows ricochet, so it shows near full
-    // draw. There is no aim line; the draw ring at the cursor shows the draw.
-    const lead = ARROW.muzzle + ARROW.tip;
-    const o = tmp.set(player.pos.x + aimDir.x * lead, 0, player.pos.z + aimDir.z * lead);
-    bankPreview.update(dt, player.drawing && player.draw >= 0.85, o, aimDir, ARROW.range(1), world.colliders);
-  }
 }
 
 // A flying body bumps a living enemy: 1 damage and a shove, once per body.
