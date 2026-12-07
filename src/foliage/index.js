@@ -4,9 +4,10 @@ import { createField } from './field.js';
 import { buildGround } from './ground.js';
 import { foliagePalette } from './palette.js';
 import { createFoliageUniforms, patchFoliageMaterial, MAX_MOVERS, MAX_IMPULSES } from './shader.js';
-import { lilyGeometry, lilyPadGeometry, waterBloomGeometry, tuftGeometry, fernGeometry, bushGeometry, flowerGeometry, cloverGeometry, mushroomGeometry, vineGeometry, leafGeometry } from './geometry.js';
+import { lilyGeometry, lilyPadGeometry, reedGeometry, pebbleGeometry, waterBloomGeometry, tuftGeometry, fernGeometry, bushGeometry, flowerGeometry, cloverGeometry, mushroomGeometry, vineGeometry, leafGeometry } from './geometry.js';
 import { poisson, gauss, shuffle, smooth } from './noise.js';
 import { createAmbient } from './ambient.js';
+import { createPondLife } from './pond.js';
 import { QUALITY } from '../quality.js';
 
 // Which layers exist. Noah (12/6): grassy floor, decor is flowers (and lilies,
@@ -292,31 +293,31 @@ export function createFoliage(scene, S, opts) {
       layer('lilies-' + k, lilyGeometry(rng, pc, cc, FP), mat, items[k]);
     });
   }
+  let pondLife = null;
   if (ponds.length) {
-    // Small ponds at the edge with lily pads and water lilies.
+    // Small ponds with lily pads and water lilies. Water, ripples, glints
+    // and dragonflies live in pond.js.
+    pondLife = createPondLife(root, S, U, ponds, seed + 101);
+    const prng = mulberry32(seed + 202);
+    const reeds = [];
+    const pebbles = [];
     for (const p of ponds) {
-      const N = 48;
-      const shape = new THREE.Shape();
-      for (let i = 0; i <= N; i++) {
-        const a = (i / N) * Math.PI * 2;
-        const k = 1 + Math.sin(a * 3 + p.x) * 0.08 + Math.sin(a * 5 + p.z) * 0.05;
-        const x = Math.cos(a) * p.r * k;
-        const y = Math.sin(a) * p.r * k;
-        i ? shape.lineTo(x, y) : shape.moveTo(x, y);
+      // Reeds on the back bank (screen up is -(x + z)), so they never hide water.
+      const back = Math.atan2(-1, -1);
+      for (let i = 0; i < 4; i++) {
+        const a = back + (i - 1.5) * 0.55 + (prng() - 0.5) * 0.3;
+        const d = p.r * (0.98 + prng() * 0.12);
+        reeds.push({ x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, rot: prng() * 6.3, s: 0.8 + prng() * 0.35, c: '#ffffff' });
       }
-      const bank = new THREE.Mesh(new THREE.ShapeGeometry(shape), S.material('#6fb3a4'));
-      bank.rotation.x = -Math.PI / 2;
-      bank.scale.setScalar(1.08);
-      bank.position.set(p.x, 0.018, p.z);
-      const water = new THREE.Mesh(new THREE.ShapeGeometry(shape), S.material('#3f8fa6'));
-      water.rotation.x = -Math.PI / 2;
-      water.scale.setScalar(0.92);
-      water.position.set(p.x, 0.022, p.z);
-      bank.receiveShadow = water.receiveShadow = true;
-      bank.layers.set(1);
-      water.layers.set(1);
-      root.add(bank, water);
+      // Pebbles on the front and side banks.
+      for (let i = 0; i < 3; i++) {
+        const a = back + Math.PI + (i - 1) * 0.9 + (prng() - 0.5) * 0.4;
+        const d = p.r * (1.0 + prng() * 0.06);
+        pebbles.push({ x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, rot: prng() * 6.3, s: 0.9 + prng() * 0.4, c: '#ffffff' });
+      }
     }
+    layer('reeds', reedGeometry(prng), foliageMat({ sway: 0.12, bend: 0.6, flatten: 1, ao: 0.8, vertexColors: true, fade: true }), reeds);
+    layer('pebbles', pebbleGeometry(prng), foliageMat({ sway: 0, bend: 0, flatten: 0, ao: 1, drop: false, vertexColors: true }), pebbles, { renderOrder: 1, depthWrite: true });
     const pads = [];
     const blooms = [[], []];
     for (const p of ponds) {
@@ -420,6 +421,7 @@ export function createFoliage(scene, S, opts) {
       for (const m of L.meshes) m.count = Math.ceil(m.userData.full * k);
     }
     ambient.setDensity(f);
+    pondLife?.setDensity(f);
   }
   setDensity(level);
 
@@ -479,6 +481,7 @@ export function createFoliage(scene, S, opts) {
         U.uCamDir.value.copy(camDir);
       }
       ambient.update(dt, t, movers, wd.x, wd.y, gust);
+      pondLife?.update(dt, t, movers);
     },
     stats() {
       return Object.fromEntries(layers.map((L) => [L.name, L.meshes.reduce((n, m) => n + m.count, 0)]));
