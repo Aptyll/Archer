@@ -20,6 +20,7 @@
     "share": "vite build && node tools/share.mjs",
     "warmup": "vite build && node tools/warmup.mjs",
     "settings": "vite build && node tools/settings.mjs",
+    "pause": "vite build && node tools/pause.mjs",
     "sound": "vite build && node tools/sound.mjs",
     "samelook": "vite build && node tools/samelook.mjs",
     "rules": "vite build && node tools/rules.mjs",

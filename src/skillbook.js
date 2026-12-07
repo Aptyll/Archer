@@ -12,6 +12,7 @@
 // of the input layer (the touch button, the small K beside the ability icons) and
 // closes on K or Escape.
 import { POOL, SLOT_KEYS, ABIL } from './abilities.js';
+import { pauseMenu } from './pausemenu.js';
 
 const SLOT_WORD = ['Skill', 'Skill', 'Ultimate'];
 
@@ -144,6 +145,9 @@ export function createSkillBook(g) {
     true,
   );
   input.on('skills', toggle);
+
+  // Its line in the pause menu (src/pausemenu.js), between the wardrobe and the gear.
+  pauseMenu.add({ id: 'abilities', label: 'Abilities', key: 'K', order: 45, run: show });
 
   return {
     get open() {

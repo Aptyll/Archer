@@ -17,6 +17,8 @@ const NAMES = {
   ps: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', view: 'Create', r3: 'R3' },
   nintendo: { a: 'B', b: 'A', x: 'Y', y: 'X', lb: 'L', rb: 'R', lt: 'ZL', rt: 'ZR', start: '+', view: '−', r3: 'R3' },
 };
+// The button names of a pad family, for a screen that draws the pad's controls itself.
+export const padNames = (family) => NAMES[family] || NAMES.xbox;
 const COMMON = { ls: 'L stick', rs: 'R stick', dv: 'D-pad ↑↓', dh: 'D-pad ←→', left: 'D-pad ←', right: 'D-pad →' };
 
 // Key hint (the text inside a <kbd>) to pad control, most specific place first.
@@ -105,12 +107,14 @@ export function createPadHints({ input, active }) {
         if (shown) {
           shown = null;
           document.body.classList.remove('pad');
+          delete document.body.dataset.padFamily;
           revert();
         }
         return;
       }
       if (!shown) document.body.classList.add('pad');
       shown = family;
+      document.body.dataset.padFamily = family;
       apply(family);
     },
     get family() {

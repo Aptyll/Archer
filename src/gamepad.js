@@ -92,7 +92,8 @@ const PRESS = {
 // Screens made of buttons: the element the highlight lives in, and where it starts.
 // A presses the highlighted button; the key in MENU is what A does if there is none.
 const SCREENS = {
-  paused: { sel: '#pause' },
+  // The pause menu's list, or its open page (B goes back to the line that opened it).
+  paused: { sel: '#pause.paged .pz-pane, #pause:not(.paged)', first: '.pz-item.was' },
   over: { sel: '#gameover', first: '#restart' },
   gear: { sel: '.gear-ui:not(.perk-ui)', first: '.chest-pick:not(.taken), .bag-item' },
   perks: { sel: '.perk-ui', first: '.perk-pick' },

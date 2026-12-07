@@ -85,19 +85,17 @@ body.touch { touch-action: none; overscroll-behavior: none; -webkit-touch-callou
 /* No cursor on a touch screen: the draw ring shows only while the bow is drawn. */
 body.touch #reticle:not(.drawing) { opacity: 0; }
 /* Prompts that name a key: hide the key, or make the prompt itself the button. */
-body.touch button kbd, body.touch .party-orders, body.touch #pause .binds:not(.t-binds) { display: none; }
-body:not(.touch) .t-binds { display: none; }
-.t-binds td:last-child { color: var(--muted); font-weight: 500; }
+body.touch button kbd, body.touch .party-orders { display: none; }
 body.touch #warmup .skip { pointer-events: auto; margin-top: 8px; padding: 7px 12px; border: 1px solid var(--edge-hi); border-radius: 6px; color: var(--text); font-size: 12px; text-align: center; }
 body.touch #warmup .skip kbd { display: none; }
 body.touch .tier .keys kbd { pointer-events: auto; font-size: 0; min-width: 34px; height: 30px; padding: 0; margin-left: 8px; display: inline-grid; place-items: center; }
 body.touch .tier .keys kbd::after { font-size: 16px; content: '\203A'; }
 body.touch .tier .keys kbd:first-child::after { content: '\2039'; }
-body.touch #pause .menu, body.touch #gameover .card, body.touch .gear-modal { touch-action: pan-y; }
+body.touch #gameover .card, body.touch .gear-modal { touch-action: pan-y; }
 
 /* ---- Small screens: menus and cards fit a phone held sideways ---- */
 body.mobile { --mz: 1; }
-body.mobile #pause .menu, body.mobile #gameover .card { zoom: var(--mz); max-height: calc((100vh - 16px) / var(--mz)); overflow-y: auto; }
+body.mobile #gameover .card { zoom: var(--mz); max-height: calc((100vh - 16px) / var(--mz)); overflow-y: auto; }
 body.mobile .gear-modal { zoom: var(--mz); max-height: calc((100vh - 24px) / var(--mz)); }
 @media (max-height: 560px) { body.mobile { --mz: 0.78; } }
 @media (max-height: 440px) { body.mobile { --mz: 0.7; } }
