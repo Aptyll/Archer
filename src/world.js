@@ -231,14 +231,12 @@ export function buildWorld(scene, S, M, rng) {
       g.rotation.y = c.rot ?? 0;
       root.add(g);
       canopies.push(g); // whole tree: tall trunks cut away too
-      mushCluster(x + 0.9, z + 0.4, 2);
       const ph = rng() * 10;
       animated.push((t) => swayCrown(crown, x, z, ph, t));
     } else if (kind === 'stump') {
       const g = makeStump(size);
       g.position.set(x, 0, z);
       staticProps.add(g);
-      mushCluster(x - size * 1.2, z + size * 0.6, 3);
     } else {
       const g = rockGeometry(size, c.rot ?? 0, x * 1.37 + z * 0.71);
       g.translate(x, 0, z);
