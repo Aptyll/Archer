@@ -1,10 +1,16 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
-// The sun's soft shadows, drawn the same but for less work.
+// The sun's soft shadows, drawn the same but for less work. EXPERIMENTS, OFF BY
+// DEFAULT: every part below draws the same picture (tools/samelook.mjs), but on
+// the one real graphics card measured so far (RTX 2070, 1920 x 901, 7 December)
+// the frame took 2.5 ms with all of them on against 2.3 ms with them off. The
+// cover map cost 0.42 ms to build and saved about as much in the color pass, and
+// drawing the shadow map ahead of the scene cost about 0.15 ms. Turn a part on by
+// default only with `?gpu=1` numbers from a real card that say it pays.
 //
-// The look is fixed elsewhere (src/atmosphere.js: map size, softness, bias). This
-// file only removes work that cannot change a pixel:
+// The look is fixed elsewhere (src/atmosphere.js: map size, softness, bias). The
+// parts remove work that cannot change a pixel:
 //
 //   cover  Most of the screen is either in plain sun or deep inside a shadow, and
 //          there all 12 filter samples return the same answer. A small map (one
@@ -13,28 +19,28 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 //          of the nearest is lit, one behind the farthest is in shadow, and only
 //          the rest (the soft edges) pays for the 12 samples. The test is
 //          conservative, so the result is the one the full filter gives.
-//   fit    Only the part of the shadow map that the view can see is drawn and
-//          read: objects that fall outside it are not drawn into the map, and a
-//          scissor keeps the rest of the map untouched. The shadow camera and
-//          its matrix are not changed, so what is drawn is the same bit for bit.
+//   fit    Objects whose shadow falls outside what the view can see are not
+//          drawn into the shadow map. The shadow camera and its matrix are not
+//          changed, so what is drawn is the same bit for bit. (No scissor: a
+//          scissored clear is a slow path on Direct3D and cost 0.18 ms.)
 //   fold   The 12 sample offsets are constants turned once per pixel, in place of
 //          a sine and a cosine per sample. Same disk, same turn.
 //   once   The shadow map is drawn ahead of the scene's passes (the cover map
 //          needs it there), and the three passes of a frame share one update of
 //          the scene's world matrices in place of three (src/post.js).
 //
-// `?fast=0` turns all four off (the old path, for comparisons and timing on a
-// real graphics card), `?fast=cover:0,fit:0,fold:0,once:0` turns them off one by
-// one. tools/samelook.mjs compares the two pixel by pixel.
+// `?fast=1` turns all four on, `?fast=fold:1` or `?fast=cover:1,once:1` turns on
+// single parts, `?fast=0` (the default) is the path the game has always drawn
+// with. tools/samelook.mjs compares `?fast=0` with `?fast=1` pixel by pixel.
 
-export const FAST = { cover: true, fit: true, fold: true, once: true, show: false };
+export const FAST = { cover: false, fit: false, fold: false, once: false, show: false };
 // Samples in the soft-shadow filter. Baked into the shader: set it before the
 // first material compiles (a quality preset may lower it; 12 is the look Noah has).
 export const SHADOW = { taps: 12 };
 
 {
   const q = new URLSearchParams(location.search).get('fast');
-  if (q === '0') for (const k in FAST) FAST[k] = false;
+  if (q === '1') FAST.cover = FAST.fit = FAST.fold = FAST.once = true;
   else
     for (const pair of (q || '').split(',')) {
       const [k, v] = pair.split(':');
@@ -347,9 +353,9 @@ export function createSunShadow(scene, sun) {
   }
 
   // three sets up the shadow camera and its matrix exactly as before, so every
-  // depth written and every lookup is the same number, bit for bit. Then two
-  // things are narrowed to the rectangle: the test that decides which objects
-  // are drawn into the map, and (with a scissor) the texels that are touched.
+  // depth written and every lookup is the same number, bit for bit. Then the
+  // test that decides which objects are drawn into the map is narrowed to the
+  // rectangle. Texels outside it may still be written; nothing reads them.
   if (canFit()) {
     const whole = shadow.updateMatrices.bind(shadow);
     shadow.updateMatrices = function (light, camera) {
@@ -357,13 +363,7 @@ export function createSunShadow(scene, sun) {
       fit(camera);
       const W = this.mapSize.x;
       const H = this.mapSize.y;
-      const map = this.map;
-      const part = rect.w < W || rect.h < H;
-      if (map && map.scissor) {
-        map.scissorTest = part;
-        map.scissor.set(rect.x, rect.y, rect.w, rect.h);
-      }
-      if (!part || !map || !map.scissor) return;
+      if (rect.w >= W && rect.h >= H) return;
       const tx = (bounds.right - bounds.left) / W;
       const ty = (bounds.top - bounds.bottom) / H;
       _proj.makeOrthographic(

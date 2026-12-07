@@ -1,6 +1,6 @@
 // Same-look check: proves that a faster render path draws the same picture.
 //
-//   npm run samelook                 old path (?fast=0) against the new path, every view
+//   npm run samelook                 the path in use (?fast=0) against the experiments (?fast=1), every view
 //   node tools/samelook.mjs A B      compare any two query strings on the default view
 //   OUT=dir node tools/samelook.mjs  also write a.png, b.png and a difference image per view
 //
@@ -156,7 +156,7 @@ try {
       process.exitCode = 1;
     } else {
       for (const [name, q] of VIEWS) {
-        const r = await row(name, `${q}&fast=0`, q);
+        const r = await row(name, `${q}&fast=0`, `${q}&fast=1`);
         if (r.max > LIMIT) bad = true;
       }
     }
