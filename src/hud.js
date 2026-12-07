@@ -84,6 +84,12 @@ export class Hud {
           <button id="restart2">Restart run <kbd>R</kbd></button>
           <button id="open-settings">Settings</button>
           <div class="tier" id="pause-tier"></div>
+        </div>
+        <div class="menu panel plaque records">
+          <div class="eyebrow">Personal bests</div>
+          <h2>Your trials</h2>
+          <table class="reclist" id="records"></table>
+          <div class="note">Bests are kept in this browser, one row per trial.</div>
           <table class="binds">
             <caption>Controls</caption>
             <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
@@ -99,12 +105,6 @@ export class Hud {
             <tr class="devonly"><td>Clear the wave</td><td><kbd>]</kbd></td></tr>
             <tr><td>Developer overlay</td><td><kbd>F3</kbd></td></tr>
           </table>
-        </div>
-        <div class="menu panel plaque records">
-          <div class="eyebrow">Personal bests</div>
-          <h2>Your trials</h2>
-          <table class="reclist" id="records"></table>
-          <div class="note">Bests are kept in this browser, one row per trial.</div>
         </div>
       </div>
     `;
