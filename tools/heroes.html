@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Archer hero concept viewer (dev only)</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101c18; overflow: hidden; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <!--
+      Dev-only lineup of hero concept models under the game's light and ink outline pass.
+      ?items=A_ranger@20,A_tank@20,A_healer@-20   concept ids with a yaw each
+             today_ranger shows the ranger in the game now (rest pose). today_shieldbearer,
+             today_songweaver ... show a party hero, but only while buildHero in
+             src/party.js is exported locally (it is not exported on main)
+      ?half=1.3 ?pitch=25 ?y=0.8 ?gap=1.7 ?bg=hex
+    -->
+    <script type="module">
+      import * as THREE from 'three';
+      import { STYLES, matCache } from '../src/styles.js';
+      import { Post } from '../src/post.js';
+      import { make } from './hero-concepts.js';
+
+      const q = new URLSearchParams(location.search);
+      const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
+      const S = STYLES.toon;
+      const P = S.palette;
+      const gap = num('gap', 1.7);
+      const half = num('half', 1.3);
+      const pitch = (num('pitch', 25) * Math.PI) / 180;
+
+      const renderer = new THREE.WebGLRenderer({ antialias: false });
+      renderer.setPixelRatio(1);
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.toneMapping = THREE.NeutralToneMapping;
+      renderer.toneMappingExposure = S.exposure;
+      document.body.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(q.get('bg') ? '#' + q.get('bg') : P.grass);
+      scene.add(new THREE.HemisphereLight(...S.hemi));
+      const sun = new THREE.DirectionalLight(S.sun[0], S.sun[1]);
+      sun.position.set(...S.sunDir).normalize().multiplyScalar(30);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(4096, 4096);
+      const items = (q.get('items') || 'A_ranger@20,A_tank@20,A_healer@-20').split(',').map((t) => t.split('@'));
+      const sc = sun.shadow.camera;
+      const span = items.length * gap * 0.5 + 3;
+      sc.left = sc.bottom = -span;
+      sc.right = sc.top = span;
+      sc.near = 1;
+      sc.far = 80;
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.02;
+      scene.add(sun, sun.target);
+
+      const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), S.material(P.grass));
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      const today = async (name) => {
+        if (name === 'ranger') {
+          const A = await import('../src/archer.js');
+          const a = A.createArcher(S, null);
+          return a.root;
+        }
+        const Pm = await import('../src/party.js');
+        const cls = Pm.CLASSES[name] || Object.values(Pm.CLASSES).find((c) => c.id === name);
+        return Pm.buildHero(S, cls).g;
+      };
+
+      for (let c = 0; c < items.length; c++) {
+        const [id, yaw = '20'] = items[c];
+        const holder = new THREE.Group();
+        holder.position.set((c - (items.length - 1) / 2) * gap, 0, 0);
+        holder.rotation.y = (Number(yaw) * Math.PI) / 180;
+        try {
+          holder.add(id.startsWith('today_') ? await today(id.slice(6)) : make(S, id));
+        } catch (err) { console.error(id + ': ' + err.message); }
+        scene.add(holder);
+      }
+
+      const aspect = innerWidth / innerHeight;
+      const camera = new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.1, 200);
+      const lookY = num('y', 0.8);
+      camera.position.set(0, lookY + Math.sin(pitch) * 40, Math.cos(pitch) * 40);
+      camera.lookAt(0, lookY, 0);
+
+      const post = new Post(renderer, S);
+      post.setSize(innerWidth, innerHeight, 1);
+      let n = 0;
+      const draw = () => {
+        post.render(scene, camera);
+        if (++n < 4) requestAnimationFrame(draw);
+        else window.__ready = true;
+      };
+      draw();
+    </script>
+  </body>
+</html>
