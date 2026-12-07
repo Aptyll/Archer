@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { STYLES, matCache } from './styles.js';
 import { Post } from './post.js';
 import { buildWorld, PLAY_R } from './world.js';
+import { logDetour } from './layout.js';
 import { createArcher } from './archer.js';
 import { createEnemy, makeThornMesh, ENEMY_TYPES } from './enemies.js';
 import { GuardianBar } from './guardians.js';
@@ -14,7 +15,7 @@ import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
 import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
-import { COMBAT, packPlan, launchBody, flyStep, OpenCue } from './combat.js';
+import { COMBAT, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
 import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { createOpening, OPENING } from './opening.js';
@@ -658,7 +659,7 @@ async function toggleGui() {
   }
   {
     const c = gui.addFolder('Combat rules');
-    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 0.1], ['guardShare', 0, 1, 0.01], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05]]) c.add(COMBAT, k, min, max, step);
+    for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 0.1], ['guardShare', 0, 1, 0.01], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05], ['spawnNear', 11, 24, 0.5], ['spawnFar', 11, 26, 0.5]]) c.add(COMBAT, k, min, max, step);
   }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
@@ -712,6 +713,7 @@ const aimDir = new THREE.Vector3(0, 0, 1);
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 
+let lastCover = null; // the cover piece the last collideCircle call pushed against
 function collideCircle(pos, r) {
   let hitCover = false;
   for (const c of world.colliders) {
@@ -723,6 +725,7 @@ function collideCircle(pos, r) {
       pos.x = c.x + (dx / d) * min;
       pos.z = c.z + (dz / d) * min;
       hitCover = true;
+      lastCover = c;
     }
   }
   const d = Math.hypot(pos.x, pos.z);
@@ -756,20 +759,15 @@ function spawnEnemy(typeId, x, z) {
 
 function spawnPoint(typeId) {
   if (typeId === 'spitter') {
-    // Spitters root themselves in the open, away from the archer.
-    for (let i = 0; i < 30; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 6 + Math.random() * 7.5;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      if (Math.hypot(x - player.pos.x, z - player.pos.z) < 7) continue;
-      if (world.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 1.2)) continue;
-      if (enemies.some((e) => e.typeId === 'spitter' && Math.hypot(e.pos.x - x, e.pos.z - z) < 4)) continue;
-      return [x, z];
-    }
+    // Spitters root themselves in the open, out of sight but within reach of the archer,
+    // away from the rim and from each other.
+    return spawnSpot(player.pos, PLAY_R - 1.6, world.colliders, {
+      near: 12,
+      far: 17,
+      keep: (x, z) => !enemies.some((e) => e.typeId === 'spitter' && Math.hypot(e.pos.x - x, e.pos.z - z) < 4),
+    });
   }
-  const a = Math.random() * Math.PI * 2;
-  return [Math.cos(a) * (PLAY_R - 0.5), Math.sin(a) * (PLAY_R - 0.5)];
+  return spawnSpot(player.pos, PLAY_R, world.colliders);
 }
 
 const SLIMES = new Set(['small', 'purple', 'big']);
@@ -1594,6 +1592,12 @@ function updateEnemies(dt) {
       }
     }
     const slammed = collideCircle(a.pos, a.r * 0.8);
+    // A walker held up by a fallen log goes around its nearer end instead of pushing.
+    const way = slammed && a.type.speed > 0 && !(a.stun > 0) && !(a.dying >= 0) && logDetour(lastCover, a.pos, player.pos);
+    if (way) {
+      a.pos.x += way[0] * a.type.speed * dt;
+      a.pos.z += way[1] * a.type.speed * dt;
+    }
     if (a.slamWatch > 0) {
       a.slamWatch -= dt;
       if (slammed && !(a.dying >= 0)) {
@@ -1641,10 +1645,10 @@ function updateWaves(dt) {
     state.waveT += dt;
     state.spawnT -= dt;
     if (state.toSpawn > 0 && state.spawnT <= 0) {
-      // A pack of 3 to 5 arrives together, slimes side by side from one edge of the
-      // glade. Then a breath, then the next pack from another side.
+      // A pack of 3 to 5 arrives together, slimes side by side out of unseen ground
+      // near the archer. Then a breath, then the next pack from another side.
       const n = Math.min(state.toSpawn, 3 + Math.floor(Math.random() * 3));
-      const spots = packPlan(n, PLAY_R);
+      const spots = packPlan(n, PLAY_R, player.pos, world.colliders);
       for (let i = 0; i < n; i++) {
         const type = trial.queue[trial.queue.length - state.toSpawn + i];
         const [x, z] = SLIMES.has(type) ? spots[i] : spawnPoint(type);
