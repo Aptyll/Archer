@@ -19,6 +19,7 @@
     "opening": "vite build && node tools/opening.mjs",
     "warmup": "vite build && node tools/warmup.mjs",
     "settings": "vite build && node tools/settings.mjs",
+    "sound": "vite build && node tools/sound.mjs",
     "samelook": "vite build && node tools/samelook.mjs"
   },
   "dependencies": {
