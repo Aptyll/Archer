@@ -1,7 +1,9 @@
-// Full-run check: the whole trial can be played from the first wave to the win card.
+// Full-run check: the whole trial can be played from the first level to its clear.
 // Many threads change the game at once, so the complete run must never break silently:
-// every wave starts and spawns, a guardian arrives on waves 4, 6, 8 and 10, the tenth
-// wave ends the run as a win, the win card shows, and the clear is saved to the records.
+// every level starts and spawns, a guardian arrives on levels 4, 6, 8 and 10, the tenth
+// level clears the trial, the clear is saved to the records, and the run does not end
+// there: the bird comes to carry the party to the next world (tools/worlds.mjs follows
+// it from there).
 //
 //   npm run build && node tools/trial.mjs [baseUrl]
 //
@@ -34,7 +36,7 @@ function playThrough() {
   let cur = null;
   let ticks = 0;
   let stuckWave = 0;
-  while (!state.over && ticks < LIMIT) {
+  while (!state.over && !state.won && ticks < LIMIT) {
     player.invuln = 1;
     player.hp = TUNE.maxHp;
     state.time += DT;
@@ -61,6 +63,16 @@ function playThrough() {
       break;
     }
   }
+  // The trial is cleared. The run goes on: within a few seconds the bird has the party.
+  const wonAt = state.wave;
+  let flight = '';
+  for (let i = 0; i < 60 * 12 && !state.over && !flight; i++) {
+    player.hp = TUNE.maxHp;
+    state.time += DT;
+    g.step(DT);
+    ticks++;
+    if (g.journey && g.journey.active) flight = g.journey.phase;
+  }
   let saved = null;
   try {
     saved = JSON.parse(localStorage.getItem('archer-trial') || 'null');
@@ -72,7 +84,9 @@ function playThrough() {
     stuckWave,
     over: state.over,
     won: !!state.won,
-    wave: state.wave,
+    wave: wonAt,
+    phase: state.phase,
+    flight,
     simSeconds: Math.round(ticks * DT),
     saved,
   };
@@ -85,27 +99,8 @@ page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(`${base}?test=1&seed=7`, { waitUntil: 'load' });
 await page.waitForFunction(() => typeof window.__sim === 'function', null, { timeout: 60000 });
 let out;
-let card = null;
 try {
   out = await page.evaluate(playThrough);
-  if (!out.skipped) {
-    // The win card appears a moment after the last kill (real time, not simulated).
-    await page
-      .waitForFunction(() => {
-        const el = document.getElementById('gameover');
-        return el && !el.classList.contains('hidden');
-      }, null, { timeout: 8000 })
-      .catch(() => {});
-    card = await page.evaluate(() => {
-      const el = document.getElementById('gameover');
-      if (!el) return null;
-      return {
-        shown: !el.classList.contains('hidden'),
-        won: el.classList.contains('won'),
-        title: (document.getElementById('go-title') || {}).textContent || '',
-      };
-    });
-  }
 } catch (e) {
   out = { crashed: e.message.split('\n')[0] };
 }
@@ -126,18 +121,18 @@ const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail 
 
 const numbers = out.waves.map((w) => w.wave);
 check(
-  'Ten waves start in order',
+  'Ten levels start in order',
   numbers.length === 10 && numbers.every((n, i) => n === i + 1),
   `waves started: ${numbers.join(', ') || 'none'}${out.stuckWave ? `; wave ${out.stuckWave} never ended` : ''}`
 );
 const short = out.waves.filter((w) => Object.values(w.kinds).reduce((a, b) => a + b, 0) < w.total);
 check(
-  'Every wave spawns its whole pack',
+  'Every level spawns its whole pack',
   out.waves.length > 0 && short.length === 0,
   short.length ? `waves that spawned fewer creatures than planned: ${short.map((w) => w.wave).join(', ')}` : `packs: ${out.waves.map((w) => w.total).join(', ')}`
 );
-check('Clearing wave ten wins the run', out.over && out.won && out.wave === 10, `over ${out.over}, won ${out.won}, wave ${out.wave}, ${out.simSeconds} simulated seconds`);
-check('The win card shows', card && card.shown && card.won, card ? `shown ${card.shown}, win styling ${card.won}, title "${card.title}"` : 'no #gameover element');
+check('Clearing level ten clears the trial', out.won && out.wave === 10, `cleared ${out.won}, level ${out.wave}, ${out.simSeconds} simulated seconds`);
+check('The run goes on: the bird comes for the party', !out.over && out.phase === 'travel' && !!out.flight, `run over ${out.over}, phase "${out.phase}", flight ${out.flight ? `begun ("${out.flight}")` : 'never began'}`);
 const rec = out.saved && out.saved.tiers && out.saved.tiers[1];
 check('The clear is saved to the records', rec && rec.clears >= 1 && rec.wave === 10, rec ? `Trial I record: clears ${rec.clears}, best wave ${rec.wave}, unlocked tier ${out.saved.unlocked}` : 'no Trial I record in storage');
 
@@ -145,7 +140,7 @@ check('The clear is saved to the records', rec && rec.clears >= 1 && rec.wave ==
 // changes on purpose, change this check in the same pull request.
 const guardianWaves = [4, 6, 8, 10].map((n) => out.waves.find((x) => x.wave === n));
 check(
-  'A guardian arrives on waves 4, 6, 8 and 10',
+  'A guardian arrives on levels 4, 6, 8 and 10',
   guardianWaves.every((w) => w && w.guardian),
   out.waves.filter((w) => w.guardian || [4, 6, 8, 10].includes(w.wave)).map((w) => `wave ${w.wave}: ${w.guardian || 'no guardian'}`).join('; ')
 );

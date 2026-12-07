@@ -80,7 +80,7 @@ export function createSoundscape({ sfx, music, state, enemies, hunters, camera, 
       if (e.guardian) boss = true;
     }
     const fight = !state.over && !title && state.phase === 'fight' && state.wave > 0 && (alive > 0 || state.toSpawn > 0);
-    const next = title ? 'calm' : state.over ? (state.won ? 'win' : 'lose') : boss ? 'guardian' : fight ? 'combat' : 'calm';
+    const next = title ? 'calm' : state.phase === 'travel' ? 'win' : state.over ? 'lose' : boss ? 'guardian' : fight ? 'combat' : 'calm';
     bossDownT += dt;
     if (wasBoss && !boss && !state.over) {
       music.sting('guardianDown');

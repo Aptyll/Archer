@@ -25,7 +25,7 @@ export const PERKS = {
   heart: { name: 'Heartwood', max: 3, icon: 'heart', desc: () => '+20 health, and heal 20 now.' },
   sap: { name: 'Sap Drinker', max: 2, icon: 'sap', desc: (l) => `Every kill heals you ${l}.` },
   fleet: { name: 'Fleet Foot', max: 2, icon: 'fleet', desc: () => 'Run 6% faster and roll again 10% sooner.' },
-  ward: { name: 'Moss Ward', max: 1, icon: 'ward', desc: () => 'The first hit each wave is ignored.' },
+  ward: { name: 'Moss Ward', max: 1, icon: 'ward', desc: () => 'The first hit each level is ignored.' },
 };
 
 const FIRE = ['#fff1c1', '#ffe8a3', '#ffffff'];
@@ -173,7 +173,7 @@ export function createPerkUI({ perks, onPick }) {
     offer = ids;
     const taken = perks.taken;
     el.innerHTML = `<div class="gear-modal perk-modal panel">
-      <div class="gm-eyebrow">Wave ${wave} cleared · the forest offers a gift</div>
+      <div class="gm-eyebrow">Level ${wave} cleared · the forest offers a gift</div>
       <h2>Choose one</h2>
       <div class="perk-row">${ids.map((id, i) => {
         const p = PERKS[id];

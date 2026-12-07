@@ -30,13 +30,15 @@ export class TrialTrack {
 
   // wave: 0 before the first wave. total and killed: creatures in the current wave.
   // rest: 0..1 through the pause before the next wave, or -1 while fighting.
-  update({ guardians, wave, total, killed, rest }) {
+  // base: what to add to a bead's place for its numeral (10 in the second world, so
+  // its beads read 11 to 20).
+  update({ guardians, wave, total, killed, rest, base = 0 }) {
     const n = guardians.length;
     const segN = total > MAX_SEGMENTS ? 0 : Math.max(1, total);
-    const key = `${n}|${wave}|${segN}|${guardians.map((g) => (g ? 1 : 0)).join('')}`;
+    const key = `${n}|${wave}|${base}|${segN}|${guardians.map((g) => (g ? 1 : 0)).join('')}`;
     if (key !== this.key) {
       this.key = key;
-      this.build(guardians, wave, segN);
+      this.build(guardians, wave, segN, base);
       this.lit = -1;
       this.sweepK = -1;
     }
@@ -58,7 +60,7 @@ export class TrialTrack {
     }
   }
 
-  build(guardians, wave, segN) {
+  build(guardians, wave, segN, base = 0) {
     const n = guardians.length;
     const cy = H / 2;
     const xs = [];
@@ -108,7 +110,7 @@ export class TrialTrack {
         this.smoothLen = c;
         s += `<circle class="tt-seg" ${ring}/><circle class="tt-seg on smooth${g ? ' g' : ''}" ${ring} stroke-dasharray="0 ${c}"/>`;
       }
-      s += `<text class="tt-num${g ? ' g' : ''}" x="${cx}" y="${cy + 6.5}" text-anchor="middle">${w}</text>`;
+      s += `<text class="tt-num${g ? ' g' : ''}" x="${cx}" y="${cy + 6.5}" text-anchor="middle">${w + base}</text>`;
     }
     this.el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${s}</svg>`;
     this.segs = segN > 0 ? [...this.el.querySelectorAll('.tt-seg')] : [];

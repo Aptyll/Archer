@@ -161,7 +161,7 @@ export function isUnlocked(item) {
   return progress.bestWave >= item.unlock.wave;
 }
 
-export const unlockText = (item) => (item.unlock ? `Reach wave ${item.unlock.wave} in the trial` : 'Starter piece');
+export const unlockText = (item) => (item.unlock ? `Reach level ${item.unlock.wave} in the trial` : 'Starter piece');
 
 // ---- Saved slots ---------------------------------------------------------------
 function sanitize(raw) {
