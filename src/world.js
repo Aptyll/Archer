@@ -5,6 +5,7 @@ import { hash3 } from './rng.js';
 import { createFoliage } from './foliage/index.js';
 import { applyCutaway } from './foliage/cutaway.js';
 import { rockGeometry } from './foliage/rocks.js';
+import { QUALITY } from './quality.js';
 import { makeCoverTree, createTreeRing, speciesFor, treeCrown, addRustle, swayCrown } from './trees.js';
 
 export const GLADE_R = 17;
@@ -291,7 +292,7 @@ export function buildWorld(scene, S, M, rng) {
   ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
   ffGeo.setAttribute('color', new THREE.BufferAttribute(ffCol, 3));
   const ffMat = new THREE.PointsMaterial({
-    size: 22 * Math.min(window.devicePixelRatio || 1, 2),
+    size: 22 * QUALITY.dpr(innerWidth, innerHeight), // in render pixels: 2x on desktop, as before
     sizeAttenuation: false,
     map: glowTexture(),
     vertexColors: true,

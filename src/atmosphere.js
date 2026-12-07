@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WIND } from './wind.js';
+import { QUALITY } from './quality.js';
 
 // The glade's light and air: one strong warm sun, low in the sky, with soft
 // shadows and a cool fill from the sky, so warm light and cool shade give the
@@ -63,8 +64,9 @@ function patchShadowFilter() {
   const a = chunk.indexOf('shadow = (', chunk.indexOf('float getShadow( sampler2DShadow shadowMap'));
   const b = chunk.indexOf(') * 0.2;', a);
   if (a < 0 || b < 0) return; // three changed its filter: keep the stock one
-  const taps = Array.from({ length: 12 }, (_, i) => `texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( ${i}, 12, phi ) * radius, shadowCoord.z ) )`);
-  THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, a) + `shadow = ( ${taps.join(' + ')} ) / 12.0;` + chunk.slice(b + ') * 0.2;'.length);
+  const N = QUALITY.shadowTaps; // 12 on desktop, fewer on phones
+  const taps = Array.from({ length: N }, (_, i) => `texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( ${i}, ${N}, phi ) * radius, shadowCoord.z ) )`);
+  THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, a) + `shadow = ( ${taps.join(' + ')} ) / ${N}.0;` + chunk.slice(b + ') * 0.2;'.length);
 }
 
 // A tileable cloud field: two channels of fractal value noise, made once.
@@ -110,7 +112,8 @@ export function createAtmosphere(scene, post) {
   const hemi = new THREE.HemisphereLight();
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.mapSize.set(QUALITY.shadowMap, QUALITY.shadowMap);
+  if (!QUALITY.bloom) ATMO.bloom = 0;
   const sc = sun.shadow.camera;
   sc.left = sc.bottom = -34;
   sc.right = sc.top = 34;
@@ -134,7 +137,8 @@ export function createAtmosphere(scene, post) {
     sun.position.copy(sunDir).multiplyScalar(60);
     sun.color.set(ATMO.sunColor);
     sun.intensity = ATMO.sunPower;
-    sun.shadow.radius = ATMO.shadowSoft;
+    // shadowSoft is in texels of the 4096 map; a smaller map keeps the same width on the ground.
+    sun.shadow.radius = (ATMO.shadowSoft * QUALITY.shadowMap) / 4096;
     hemi.color.set(ATMO.skyColor);
     hemi.groundColor.set(ATMO.groundColor);
     hemi.intensity = ATMO.fillPower;

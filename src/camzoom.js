@@ -1,4 +1,4 @@
-// Mouse wheel zoom for the arena camera. It scales the orthographic view (how much of
+// Mouse wheel zoom (and pinch zoom, through zoomBy) for the arena camera. It scales the orthographic view (how much of
 // the glade fits on screen), never camera.zoom, which the title animation owns.
 // The choice is remembered between visits.
 import { store } from './store.js';
@@ -10,9 +10,10 @@ export const ZOOM_TUNE = {
   easeK: 12, // how fast the view eases to the wheel's goal (higher is snappier)
 };
 
-export function createCamZoom({ isBlocked }) {
+// initial: the view a first visit starts at (a phone starts closer than a desktop).
+export function createCamZoom({ isBlocked, initial = 1 }) {
   const saved = parseFloat(store.get('archer.zoom'));
-  let goal = Number.isFinite(saved) ? saved : 1;
+  let goal = Number.isFinite(saved) ? saved : initial;
   let cur = goal;
   const clamp = (v) => Math.min(ZOOM_TUNE.max, Math.max(ZOOM_TUNE.min, v));
   goal = cur = clamp(goal);
@@ -35,6 +36,12 @@ export function createCamZoom({ isBlocked }) {
   return {
     get value() {
       return cur;
+    },
+    // Pinch: scale the view by a factor (below 1 is closer).
+    zoomBy(mult) {
+      if (isBlocked() || !(mult > 0)) return;
+      goal = clamp(goal * mult);
+      saveT = 0.5;
     },
     // Returns true when the view changed and the projection needs rebuilding.
     update(dt) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { leafGeometry, wingGeometry } from './geometry.js';
 import { patchFoliageMaterial } from './shader.js';
+import { QUALITY } from '../quality.js';
 
 function softDot() {
   const c = document.createElement('canvas');
@@ -89,7 +90,7 @@ export function createAmbient(scene, S, field, FP, U, rng, flowerSpots) {
   const pollen = new THREE.Points(
     pGeo,
     new THREE.PointsMaterial({
-      size: 7 * Math.min(window.devicePixelRatio || 1, 2), sizeAttenuation: false, map: softDot(), color: FP.pollen,
+      size: 7 * QUALITY.dpr(innerWidth, innerHeight), sizeAttenuation: false, map: softDot(), color: FP.pollen,
       transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     })
   );
