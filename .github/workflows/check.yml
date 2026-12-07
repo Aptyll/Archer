@@ -60,3 +60,6 @@ jobs:
       - name: Sound check
         if: ${{ !cancelled() }}
         run: node tools/sound.mjs
+      - name: Trial rules check
+        if: ${{ !cancelled() }}
+        run: node tools/rules.mjs

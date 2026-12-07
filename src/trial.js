@@ -10,22 +10,37 @@ import { store } from './store.js';
 export const WAVE_COUNT = 10;
 
 // Waves 4, 6, 8 and 10 are guardian waves, and Razortusk ambushes wave 9. Every wave is
-// a duel: one to three tough creatures, each with its own opening to find (a boar
+// a duel: two or three tough creatures, each with its own opening to find (a boar
 // skids after a missed charge, a beetle is soft from behind, a golem opens after its
-// slam, a spitter while it spits), plus a single pack of three to five slimes that
-// harasses while you work. Tough creatures are listed first; slimes are the adds.
+// slam, a spitter while it spits), plus a single pack of four or five slimes that
+// harasses while you work. Tough creatures are listed first and arrive in this order;
+// slimes are the adds. The table is sized for a hunter with two AI teammates, and for
+// Trial I to be a real challenge from the first wave (Noah, 7 December).
 export const WAVES = [
-  { pack: { boar: 1, small: 3, purple: 1 }, line: 'The forest tests the exile' },
-  { pack: { beetle: 1, spitter: 1, small: 2, purple: 2 }, line: 'Thorns in the undergrowth' },
-  { pack: { golem: 1, boar: 1, purple: 3 }, line: 'Stone wakes beneath the moss' },
-  { pack: { gloop: 1, small: 3, purple: 2 }, line: 'Mother Gloop wakes', guardian: true },
-  { pack: { boar: 2, beetle: 1, small: 2, purple: 2 }, line: 'Hooves in the brush' },
-  { pack: { mossback: 1, spitter: 1, purple: 3 }, line: 'Old Mossback rises', guardian: true },
+  { pack: { boar: 1, beetle: 1, small: 3, purple: 1 }, line: 'The forest tests the exile' },
+  { pack: { beetle: 1, spitter: 1, boar: 1, small: 2, purple: 2 }, line: 'Thorns in the undergrowth' },
+  { pack: { golem: 1, boar: 2, purple: 4 }, line: 'Stone wakes beneath the moss' },
+  { pack: { gloop: 1, beetle: 1, small: 3, purple: 2 }, line: 'Mother Gloop wakes', guardian: true },
+  { pack: { boar: 2, golem: 1, small: 2, purple: 3 }, line: 'Hooves in the brush' },
+  { pack: { mossback: 1, spitter: 1, boar: 1, purple: 4 }, line: 'Old Mossback rises', guardian: true },
   { pack: { golem: 1, boar: 1, beetle: 1, small: 2, purple: 3 }, line: 'Bark that bites back' },
-  { pack: { widow: 1, boar: 1, purple: 4 }, line: 'The Briar Widow descends', guardian: true },
-  { pack: { razortusk: 1, golem: 1, small: 2, purple: 3 }, line: 'The trees are watching' },
+  { pack: { widow: 1, boar: 1, beetle: 1, purple: 4 }, line: 'The Briar Widow descends', guardian: true },
+  { pack: { razortusk: 1, golem: 1, spitter: 1, small: 2, purple: 3 }, line: 'The trees are watching' },
   { pack: { ironbark: 1, golem: 1, boar: 1, spitter: 1, purple: 4 }, line: 'Ironbark judges the exile', guardian: true },
 ];
+
+// How hard the trial is, as numbers (tuning panel: Trial rules; a change applies from
+// the next run). These are Trial I. Each later tier keeps them and adds a rule of its
+// own. Noah asked for a real challenge from the start: a first run should end in a
+// fall, and a clear should take several tries.
+export const RULES = {
+  hurt: 1.5, // damage creatures deal, to hunters and teammates
+  tough: 1.25, // health of every creature that is not a slime
+  allyHeal: 0.3, // how much of a teammate's healing lands
+  hold: 0.33, // how well the tank holds creatures: lower, and they come for the hunter
+  pickups: 1, // times each hunter can be picked up in one run; their next fall is final
+  heal: 0.4, // share of the health recovered between waves (of 25 after a clean wave, 10 after a hit)
+};
 
 // One new rule per tier. `apply` edits the run's modifiers in place.
 export const TIERS = [
@@ -47,7 +62,8 @@ export const MAX_TIER = TIERS.length;
 
 // Every rule up to and including this tier.
 export function modsFor(tier) {
-  const m = { countMul: 1, slimeHop: 1, heal: 1, maxHp: 100 };
+  // countMul, slimeHop: the slime adds. maxHp: the hunter's health. The rest: RULES.
+  const m = { countMul: 1, slimeHop: 1, maxHp: 100, ...RULES };
   for (const t of TIERS) if (t.n <= tier) t.apply(m);
   return m;
 }

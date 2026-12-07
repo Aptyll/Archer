@@ -20,7 +20,7 @@ import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, arrivalPlan, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
 import { Flow, makeTarget } from './flow.js';
-import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
+import { WAVES, WAVE_COUNT, TIERS, MAX_TIER, modsFor, RULES, tierLabel, spawnList, spawnGap, restAfter, START_REST, Records } from './trial.js';
 import { createOpening, OPENING } from './opening.js';
 import { store } from './store.js';
 import { createCamZoom, ZOOM_TUNE } from './camzoom.js';
@@ -371,7 +371,7 @@ function downPlayer(player = hunters[0]) {
   player.slideT = -1;
   player.bar.set(0);
   sfx.down();
-  if (hunters.length === 1) hud.banner('You are down<small>A teammate can pick you up</small>', 1.6);
+  if (hunters.length === 1) hud.banner(`You are down<small>A teammate can pick you up${party.pickupsLeft(player) ? '' : '. The next fall ends the run'}</small>`, party.pickupsLeft(player) ? 1.6 : 2.4);
   else coop.onDown(player);
 }
 party.hitEnemy = (e, dmg, by, kb) => allyHit(e, dmg, by, kb);
@@ -454,10 +454,13 @@ const trial = { tier: 1, next: records.tier, mods: modsFor(1), queue: [], startW
   const w = parseInt(params.get('wave'), 10);
   if (w >= 1 && w <= WAVE_COUNT) trial.startWave = w - 1;
 }
+// ?rules=hurt:1.5,allyHeal:0.5 overrides tier rules for a measurement (under ?test=1 only).
+const RULE_TEST = params.has('test') ? Object.fromEntries((params.get('rules') || '').split(',').filter(Boolean).map((kv) => kv.split(':')).map(([k, v]) => [k, +v])) : {};
 // Start a run on the chosen tier: every rule up to that tier applies.
 function applyTier() {
   trial.tier = trial.next;
-  trial.mods = modsFor(trial.tier);
+  trial.mods = Object.assign(modsFor(trial.tier), RULE_TEST);
+  party.rules = trial.mods; // hurt, allyHeal and pickups apply to teammates too
   trial.queue = [];
   trial.practice = false;
   trial.bestCalled = false;
@@ -787,6 +790,11 @@ async function toggleGui() {
     const c = gui.addFolder('Combat rules');
     for (const [k, min, max, step] of [['nockTime', 0, 0.8, 0.01], ['lungeRange', 1.5, 7, 0.1], ['lungeTell', 0.1, 1, 0.01], ['lungeDist', 1, 8, 0.1], ['lungeTime', 0.1, 0.8, 0.01], ['lungeRecover', 0, 1.5, 0.05], ['lungeCd', 0.5, 6, 0.1], ['bodySpeed', 4, 30, 0.5], ['bodySpeedPerfect', 4, 40, 0.5], ['bodyLife', 0.2, 1.5, 0.05], ['guardChip', 0, 3, 0.1], ['guardShare', 0, 1, 0.01], ['golemOpen', 0.4, 2.5, 0.05], ['lead', 0, 1.2, 0.05], ['spawnNear', 11, 24, 0.5], ['spawnFar', 11, 26, 0.5], ['packDelay', 0, 8, 0.1], ['packMax', 3, 8, 1]]) c.add(COMBAT, k, min, max, step);
   }
+  {
+    // How hard the trial is (src/trial.js). A change applies from the next run.
+    const r = gui.addFolder('Trial rules (next run)');
+    for (const [k, min, max, step, name] of [['hurt', 0.5, 3, 0.05, 'creature damage'], ['tough', 0.5, 3, 0.05, 'creature health'], ['allyHeal', 0, 1.5, 0.05, 'teammate healing'], ['hold', 0.1, 1.5, 0.01, 'tank holds creatures'], ['pickups', 0, 5, 1, 'pick-ups per run'], ['heal', 0, 2, 0.05, 'healing between waves']]) r.add(RULES, k, min, max, step).name(name);
+  }
   gui.add(debug, 'hitboxes').name('Show hitboxes (H)');
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
@@ -889,10 +897,14 @@ function spawnEnemy(typeId, x, z) {
   scene.add(e.group);
   enemies.push(e);
   if (e.guardian) hud.banner(`${e.guardian.name}<small>${e.guardian.title}</small>`, 2.4);
-  if (party.active && !SLIMES.has(typeId) && !e.practice) {
-    e.type = { ...e.type, hp: e.type.hp * party.hpMul() };
-    e.hp = e.type.hp;
-    if (e.guardian) party.onGuardian(e);
+  if (!SLIMES.has(typeId) && !e.practice) {
+    // Tougher in a party, and by the tier's rule (src/trial.js).
+    const mul = (party.active ? party.hpMul() : 1) * trial.mods.tough;
+    if (mul !== 1) {
+      e.type = { ...e.type, hp: e.type.hp * mul };
+      e.hp = e.type.hp;
+    }
+    if (party.active && e.guardian) party.onGuardian(e);
   }
   fx.burst(tmp.set(x, 0.2, z), typeId === 'spitter' ? P.leaf : P.dust, 10 + e.r * 8, { speed: 2.5, up: 2.5, size: 0.14, life: 0.6 });
   return e;
@@ -1160,6 +1172,7 @@ function updateShockwaves(dt) {
 
 function damagePlayer(amount, from, by = '', player = hunters[0]) {
   if (player.invuln > 0 || state.over || rollIframes(player) || player.downed) return;
+  amount = Math.round(amount * trial.mods.hurt); // the tier's rule (src/trial.js)
   if (gearB.fx.has('bramble')) brambleAt(from);
   if (state.bulwark > 0 || player.shield > 0) {
     // Gear (Bulwark, Mossback Mantle) or a healer's shield takes the hit first.
