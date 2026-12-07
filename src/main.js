@@ -453,6 +453,7 @@ const state = {
   toSpawn: 0,
   spawnT: 0,
   over: false,
+  paused: false, // never undefined: a classList.toggle(name, undefined) flips every frame
   time: 0,
   hitStop: 0,
   shake: 0,
