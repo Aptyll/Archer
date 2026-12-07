@@ -96,6 +96,9 @@ function glowTexture() {
 const MUSH_CAP = '#d6cde6';
 const MUSH_DOT = '#f5f2fa';
 
+// How bright the fireflies glow. 1 by day; the time of day raises it toward dusk (src/mood.js).
+export const FIREFLIES = { glow: 1 };
+
 export function buildWorld(scene, S, M, rng) {
   const P = S.palette;
   const seg = segFor(S);
@@ -328,7 +331,7 @@ export function buildWorld(scene, S, M, rng) {
       ffPos[i * 3] = d.x + Math.sin(tt) * d.rad + Math.sin(tt * 2.3) * 0.2;
       ffPos[i * 3 + 1] = d.y + Math.sin(tt * 1.7) * 0.3;
       ffPos[i * 3 + 2] = d.z + Math.cos(tt * 0.8) * d.rad;
-      const b = Math.pow(0.5 + 0.5 * Math.sin(t * 2.2 + d.ph * 3), 3) * 1.6;
+      const b = Math.pow(0.5 + 0.5 * Math.sin(t * 2.2 + d.ph * 3), 3) * 1.6 * FIREFLIES.glow;
       ffCol[i * 3] = ffBase.r * b;
       ffCol[i * 3 + 1] = ffBase.g * b;
       ffCol[i * 3 + 2] = ffBase.b * b;

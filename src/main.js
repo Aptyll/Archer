@@ -16,6 +16,7 @@ import { Particles, Arrows, ARROW, HpBar, barOverlay, setBarView, segCircle } fr
 import { mulberry32 } from './rng.js';
 import { updateWind, WIND_TUNE } from './wind.js';
 import { createAtmosphere } from './atmosphere.js';
+import { createMood } from './mood.js';
 import { createVision } from './vision.js';
 import { LAB, initLab, toggleLabPanel, skewerName, skewerBonus } from './lab.js';
 import { COMBAT, arrivalPlan, packPlan, spawnSpot, launchBody, flyStep, OpenCue } from './combat.js';
@@ -831,6 +832,7 @@ async function toggleGui() {
   const fol = { density: world.foliage.level };
   gui.addFolder('Foliage').add(fol, 'density', world.foliage.levels).onChange((v) => world.foliage.setDensity(v));
   atmo.gui(gui);
+  mood.gui(gui);
   camZoom.gui(gui);
   coop.gui(gui);
   touch.gui(gui);
@@ -2041,6 +2043,7 @@ function applySight() {
 // ---------------------------------------------------------------------------
 function feedFoliage(dt, t = state.time) {
   const fol = world.foliage;
+  mood.update(dt); // the hour, the hush, the calm: before the wind and light it moves
   updateWind(dt, t);
   atmo.update(dt);
   fol.beginFrame();
@@ -2096,6 +2099,8 @@ const soundscape = createSoundscape({
   chestOpen: () => gearUI.mode === 'chest',
   settings,
 });
+// The forest answers the trial: a day passes over the waves, a hush for guardians, a calm after a wave (src/mood.js).
+const mood = createMood({ atmo, state, enemies, waves: WAVES, isTitle: () => opening.active, still: !!SHOT });
 // The glade is alive behind the title: wind, fireflies, the ranger standing idle.
 function titleFrame(dt, openDt) {
   opening.update(openDt, 0);
@@ -2256,7 +2261,7 @@ if (params.has('test')) {
   // ?wave is handled by the trial (trial.startWave).
   if (params.has('seed')) Math.random = mulberry32(+params.get('seed'));
   window.__g = {
-    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision, settings, sfx, playR: PLAY_R,
+    THREE, keys, mouse, player, enemies, thorns, state, TUNE, camera, arrows, ARROW, world, step, camFwd, camRight, flow, LAB, COMBAT, isOpen, WAVES, vision, mood, settings, sfx, playR: PLAY_R,
     setMouseDown: (v) => (mouseDown = v),
     roll: () => (player.rollBuf = TUNE.rollBuffer),
     slide: () => (player.slideBuf = TUNE.rollBuffer),
