@@ -3,6 +3,7 @@
 // A bot is a per-tick policy with direct input access through window.__g (?test=1).
 // COVER=1 gives the bots cover sense: they pick targets with a clear shot, hold fire
 // when there is none, and steer around cover. Without it they ignore cover entirely.
+// HURTBY=1 lists what hurt the archer, by wave and source.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright');
 const [base = 'http://localhost:4173/', botList = 'afk,turretTap,kiteTap,kiteHalf,kiteFull', runs = '5', maxS = '600', extra = ''] = process.argv.slice(2);
@@ -231,6 +232,8 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
   let watching = false;
   let hitsAt = 0;
   const carry = { had: 0, kept: 0 };
+  const hurtBy = {};
+  let dmgSeen = state.damageTaken;
   const trail = []; // the archer's last 16 s, one point per 2 s: [x, z, 1 if the target was behind cover]
   while (t < maxS && !state.over && !state.won) {
     camera.updateMatrixWorld();
@@ -242,6 +245,12 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
     g.step(1 / 60);
     t += 1 / 60;
     if (firstHit < 0 && state.damageTaken > 0) firstHit = t;
+    if (state.damageTaken > dmgSeen) {
+      // What hurt the archer, and in which wave: damage by source name.
+      const k = `w${state.wave} ${state.killedBy || 'unknown'}`;
+      hurtBy[k] = (hurtBy[k] || 0) + state.damageTaken - dmgSeen;
+      dmgSeen = state.damageTaken;
+    }
     if (Math.floor(t / 2) !== Math.floor((t - 1 / 60) / 2)) { trail.push([+player.pos.x.toFixed(1), +player.pos.z.toFixed(1), hidden ? 1 : 0]); if (trail.length > 8) trail.shift(); }
     // Focus streak carry-over: does a streak alive at wave clear survive to the next wave's first hit?
     if (state.phase === 'intermission' && prevPhase === 'fight' && state.focus > 0) { carry.had++; watching = true; hitsAt = state.hits; }
@@ -256,7 +265,7 @@ function runBot({ bot, maxS, aimNoiseDeg, timingNoise, tapRange, waves, lead, co
   }
   return {
     bot, t: +t.toFixed(1), over: state.over, won: !!state.won, hp: Math.round(player.hp), wave: state.wave, kills: state.kills, shots: state.shots, hits: state.hits,
-    acc: state.shots ? +(state.hits / state.shots).toFixed(2) : 0, perfects: state.perfects || 0, bestSkewer: state.bestSkewer || 0, skewers: state.skewers || 0, tally: state.tally || {}, carry, dmg: Math.round(state.damageTaken), score: state.score, firstHit: +firstHit.toFixed(1), waves: wavesLog,
+    acc: state.shots ? +(state.hits / state.shots).toFixed(2) : 0, perfects: state.perfects || 0, bestSkewer: state.bestSkewer || 0, skewers: state.skewers || 0, tally: state.tally || {}, carry, dmg: Math.round(state.damageTaken), score: state.score, firstHit: +firstHit.toFixed(1), waves: wavesLog, hurtBy,
     // A run that hit the time limit: what was still standing, and where.
     left: state.over || state.won ? null : { archer: [+player.pos.x.toFixed(1), +player.pos.z.toFixed(1)], enemies: enemies.map((e) => [e.typeId, +e.pos.x.toFixed(1), +e.pos.z.toFixed(1)]), trail },
   };
@@ -303,6 +312,12 @@ for (const spec of botList.split(',')) {
   out.push(row);
   console.log(JSON.stringify(row));
   if (process.env.VERBOSE) console.log(JSON.stringify(res[0].waves));
+  // HURTBY=1: mean damage per run by wave and source, largest first.
+  if (process.env.HURTBY) {
+    const hb = {};
+    for (const r of res) for (const [k, v] of Object.entries(r.hurtBy)) hb[k] = (hb[k] || 0) + v / res.length;
+    console.log('  hurt by: ' + Object.entries(hb).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', '));
+  }
   for (const r of res) if (r.left) console.log('  timed out in wave ' + r.wave + ': ' + JSON.stringify(r.left));
   // Per wave across seeds: median seconds and median damage taken, with how many runs reached it.
   if (process.env.PERWAVE) {
