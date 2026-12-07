@@ -16,7 +16,8 @@
              hero_shieldbearer, hero_thornknight, hero_stonefist, hero_druid,
              hero_songweaver, hero_herbalist (src/hero-parts.js)
              today_ranger is the ranger at rest (unposed: use the wardrobe for a posed one)
-      ?half=1.3 ?pitch=25 ?y=0.8 ?gap=1.7 ?bg=hex
+      ?half=1.3 ?pitch=25 ?y=0.8 ?gap=1.7 ?bg=hex ?shadow=2048
+      Motion: see the notes by `tick` below (?move, ?play, ?down, ?combat, ?live=0).
     -->
     <script type="module">
       import * as THREE from 'three';
@@ -46,7 +47,7 @@
       const sun = new THREE.DirectionalLight(S.sun[0], S.sun[1]);
       sun.position.set(...S.sunDir).normalize().multiplyScalar(30);
       sun.castShadow = true;
-      sun.shadow.mapSize.set(4096, 4096);
+      sun.shadow.mapSize.set(num('shadow', 4096), num('shadow', 4096));
       const items = (q.get('items') || 'hero_shieldbearer@20,hero_thornknight@20,hero_stonefist@20,hero_druid@-20,hero_songweaver@-20,hero_herbalist@-20').split(',').map((t) => t.split('@'));
       const sc = sun.shadow.camera;
       const span = items.length * gap * 0.5 + 3;
@@ -64,13 +65,19 @@
       scene.add(ground);
 
       // hero_<class> is the look the game uses; today_ranger is the ranger at rest.
+      const H = await import('../src/hero-parts.js');
+      const HA = await import('../src/hero-anim.js');
+      const HF = await import('../src/hero-fx.js');
+      const heroes = [];
+      let fx = null;
       const real = async (id) => {
         if (id === 'today_ranger') {
           const A = await import('../src/archer.js');
           return A.createArcher(S, null).root;
         }
-        const H = await import('../src/hero-parts.js');
-        return H.heroLook(S, id.slice(5)).g;
+        const hero = H.heroLook(S, id.slice(5));
+        heroes.push({ hero, st: { vx: 0, vz: 0, yaw: 0, down: false, combat: false, channel: false, look: null } });
+        return hero.g;
       };
 
       for (let c = 0; c < items.length; c++) {
@@ -92,13 +99,58 @@
 
       const post = new Post(renderer, S);
       post.setSize(innerWidth, innerHeight, 1);
-      let n = 0;
-      const draw = () => {
-        post.render(scene, camera);
-        if (++n < 4) requestAnimationFrame(draw);
-        else window.__ready = true;
+      // Motion (src/hero-anim.js) and effects (src/hero-fx.js). A hero here walks on
+      // the spot: its state says how fast it is going, the holder does not move.
+      //   ?move=4.6        every hero runs at this speed (m/s); ?dir=deg turns the
+      //                    travel away from the facing (180 backpedals, 90 sidesteps)
+      //   ?play=smash      a clip or an action (attack, cast, bolt, taunt, roar, ring,
+      //                    hit, wave, cheer, bow, dance, point, shrug, flex), looping
+      //   ?down=1 ?combat=1 ?channel=1
+      //   ?live=0          do not run a clock: a tool steps it with __tick(dt)
+      fx = HF.createHeroFx(scene, camera);
+      const dustGeo = new THREE.SphereGeometry(0.05, 6, 5);
+      for (const h of heroes) h.anim = HA.createHeroAnim(h.hero, { fx });
+      const move = num('move', 0);
+      const dir = (num('dir', 0) * Math.PI) / 180;
+      const setAll = (o) => heroes.forEach((h) => Object.assign(h.st, o));
+      setAll({ vz: Math.cos(dir) * move, vx: Math.sin(dir) * move, down: q.get('down') === '1', combat: q.get('combat') === '1', channel: q.get('channel') === '1' });
+      // In the game the party code adds what a blow or a spell does (src/party.js). Here
+      // a stand-in shows where it would be: a star at the weapon, light at the staff.
+      const v3 = new THREE.Vector3();
+      const demo = (h, name) => {
+        const rig = h.hero.rig;
+        if (['attack', 'taunt'].includes(name) || /smash|slash|jab|bash|pound/.test(name)) fx.pop(rig.at('tip', v3), '#fff0b8', 0.45);
+        else if (name === 'roar') fx.ring(h.hero.g.getWorldPosition(v3), '#7fe0d2', 0.5, 2.2, 0.5);
+        else if (['cast', 'bolt', 'ring'].includes(name) && rig.glowColor) {
+          fx.sparkle(rig.at('cast', v3), rig.glowColor, 8, { speed: 2, size: 0.09, life: 0.4 });
+          if (rig.id === 'songweaver') fx.notes(v3, [rig.glowColor, '#f0c860', '#ffffff'], 4);
+          if (name === 'ring') fx.ring(h.hero.g.getWorldPosition(v3), rig.glowColor, 0.3, 1.6, 0.5);
+        }
       };
-      draw();
+      const playName = q.get('play');
+      let playT = 0;
+      const tick = (dt) => {
+        if (playName && (playT -= dt) <= 0) {
+          playT = num('every', 1.4);
+          window.__play(playName);
+        }
+        for (const h of heroes) h.anim.update(dt, h.st);
+        fx.update(dt);
+        post.render(scene, camera);
+      };
+      Object.assign(window, { __heroes: heroes, __tick: tick, __set: setAll, __play: (name, i) => (i === undefined ? heroes : [heroes[i]]).forEach((h) => h.anim.play(name, { from: { x: 0, z: 100 }, hit: () => demo(h, name), mark: () => demo(h, name) })), __fx: fx, __clips: HA.HERO_CLIPS });
+      let last = performance.now();
+      const draw = (now) => {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        tick(dt || 0.016);
+        requestAnimationFrame(draw);
+      };
+      if (q.get('live') === '0') {
+        tick(0.016);
+        tick(0.016);
+      } else requestAnimationFrame(draw);
+      window.__ready = true;
     </script>
   </body>
 </html>

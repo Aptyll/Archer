@@ -395,6 +395,8 @@ export function createArcher(S, M, initialLook = resolveLoadout()) {
       ry = PIVOT_Y - 0.25 * slide;
     }
     if (st.wasRolling && !rolling) st.land = 1;
+    if (st.wasDead && !dead) st.land = 1; // picked up again: back on the feet with a bounce
+    st.wasDead = dead;
     st.wasRolling = rolling;
     st.land = Math.max(0, st.land - dt * 7);
     st.tuck = tuck;

@@ -17,6 +17,8 @@
 //  - Human touches: pings, emotes, short chat lines (can be turned off).
 import * as THREE from 'three';
 import { heroLook } from './hero-parts.js';
+import { createHeroAnim, HERO_ANIM } from './hero-anim.js';
+import { createHeroFx, HERO_FX } from './hero-fx.js';
 import { store } from './store.js';
 import { HpBar, HP_SEG } from './fx.js';
 
@@ -114,6 +116,13 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   const ordersEl = root.querySelector('.party-orders');
   root.style.display = active ? '' : 'none';
 
+  // What the heroes' motion throws off: ribbons, sparkles, rings (src/hero-fx.js).
+  const hfx = createHeroFx(scene, camera);
+  const dustColor = S.palette.dust || '#fff3d6';
+  const footDust = (p) => party.fx?.burst(tmp2.set(p.x, 0.06, p.z), dustColor, 2, { speed: 0.9, up: 0.7, size: 0.09, life: 0.4 });
+  const _at = new THREE.Vector3();
+  const _zero = new THREE.Vector3();
+
   const pingGeo = new THREE.RingGeometry(0.7, 0.85, 32);
   const shotGeo = new THREE.SphereGeometry(0.13, 8, 6);
   const potGeo = new THREE.SphereGeometry(0.16, 8, 6);
@@ -144,8 +153,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     const P = PERSONALITIES[m.pers];
     if (Math.random() > 0.6 * P.emote) return;
     bubble(m, EMOTES[kind], true);
-    m.emoteAnim = kind === 'dance' ? 2 : 1;
-    m.emoteKind = kind;
+    m.anim.play(kind);
   }
   function ping(pos, color = '#7fe0d2') {
     const mesh = new THREE.Mesh(pingGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, fog: false }));
@@ -158,7 +166,8 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
 
   function makeMember(role, used) {
     const clsIds = Object.keys(CLASSES).filter((k) => CLASSES[k].role === role);
-    const cls = pick(clsIds);
+    // party.cast = { tank: 'stonefist', healer: 'druid' } picks the classes (for stills and clips).
+    const cls = (party.cast && clsIds.includes(party.cast[role]) && party.cast[role]) || pick(clsIds);
     const C = CLASSES[cls];
     const pers = pick(Object.keys(PERSONALITIES));
     let name = pick(HANDLES);
@@ -177,19 +186,24 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       pos: hero.g.position, vel: new THREE.Vector3(), yaw: 0, r: 0.42,
       hp: C.hp, maxHp: C.hp, down: false, out: false, downT: 0, invuln: 0, shield: 0, hot: 0, hotT: 0,
       react, think: Math.random() * 0.2, goal: new THREE.Vector3(), target: null,
-      cd: { atk: 0, taunt: 0, roar: 2, heal: 0, ring: 4, bolt: 1 }, chatT: 0, swing: 0, emoteAnim: 0, revive: null,
+      cd: { atk: 0, taunt: 0, roar: 2, heal: 0, ring: 4, bolt: 1 }, chatT: 0, revive: null,
+      anim: createHeroAnim(hero, { fx: hfx, dust: footDust }), faceAt: null, faceT: 0, moteT: 0,
       bar: new HpBar(scene, { width: 0.95, height: 0.09, color: '#7fe0d2', seg: 'hunter', max: C.hp }),
     };
     m.bar.fit(hero.g); // the bar floats over this hero's top, whatever its build (fx.js)
     return m;
   }
 
+  function drop(m) {
+    scene.remove(m.hero.g);
+    m.anim.dispose();
+    m.hero.dispose();
+    m.bar.dispose(scene);
+    m.tag.remove();
+  }
   function clear() {
-    for (const m of members) {
-      scene.remove(m.hero.g);
-      m.bar.dispose(scene);
-      m.tag.remove();
-    }
+    for (const m of members) drop(m);
+    hfx.clear();
     members.length = 0;
     for (const s of shots) scene.remove(s.mesh);
     shots.length = 0;
@@ -220,9 +234,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     const extra = members.length - botCount();
     for (let i = 0; i < extra; i++) {
       const m = members.splice(Math.floor(Math.random() * members.length), 1)[0];
-      scene.remove(m.hero.g);
-      m.bar.dispose(scene);
-      m.tag.remove();
+      drop(m);
       for (const e of party.enemies || []) if (e.threat) e.threat.delete(m);
     }
     if (extra > 0) renderFrames();
@@ -361,6 +373,8 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     m.hp = Math.max(0, m.hp - a);
     m.invuln = 0.35;
     m.hurtT = 1;
+    m.anim.play('hit', { from });
+    hfx.pop(_at.set(m.pos.x, 0.75, m.pos.z), '#ffffff', 0.36);
     if (from) {
       tmp.set(m.pos.x - from.x, 0, m.pos.z - from.z).normalize();
       m.vel.addScaledVector(tmp, 6);
@@ -372,6 +386,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     m.down = true;
     m.downT = PARTY.downTime;
     m.revive = null;
+    party.fx?.burst(tmp2.set(m.pos.x, 0.15, m.pos.z), dustColor, 9, { speed: 2.4, up: 1.4, size: 0.13, life: 0.5 });
     say(m, 'down', true);
     for (const e of party.enemies || []) if (e.threat) e.threat.delete(m);
   }
@@ -462,9 +477,11 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   // ---- Projectiles from healers (and their weak bolts) ----
   function launch(kind, from, to, onArrive, color) {
     const mesh = new THREE.Mesh(kind === 'potion' ? potGeo : shotGeo, new THREE.MeshBasicMaterial({ color, toneMapped: false }));
-    mesh.position.set(from.x, 1.1, from.z);
+    mesh.position.copy(from); // the staff's light or the throwing hand
+    mesh.layers.set(1);
     scene.add(mesh);
-    shots.push({ mesh, to, kind, onArrive, t: 0, from: mesh.position.clone(), speed: kind === 'potion' ? 9 : 13 });
+    shots.push({ mesh, to, kind, onArrive, color, t: 0, from: mesh.position.clone(), speed: kind === 'potion' ? 9 : 13 });
+    hfx.sparkle(from, color, 5, { speed: 1.4, size: 0.08, life: 0.3 });
   }
 
   // ---- Brains ----
@@ -485,6 +502,9 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       if (t && Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z) < 9) {
         taunt(t, m);
         m.cd.taunt = 7 / party.rules.hold;
+        const clang = () => hfx.pop(m.hero.rig.at('tip', _at), '#fff3c4', 0.34);
+        m.anim.play('taunt', { hit: clang, mark: clang });
+        hfx.ring(m.pos, '#7fe0d2', 0.5, 2.4, 0.45);
         ping(t.pos);
         bubble(m, 'Taunt!', true);
         if (t.tgt && t.tgt.isPlayer && Math.random() < 0.5) say(m, 'pull');
@@ -495,6 +515,12 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       const near = foes.filter((e) => Math.hypot(e.pos.x - m.pos.x, e.pos.z - m.pos.z) < 6.5 && e.tgt !== m);
       if (near.length >= 3) {
         for (const e of near) taunt(e, m);
+        m.anim.play('roar', {
+          hit: () => {
+            hfx.ring(m.pos, '#7fe0d2', 0.6, 6.5, 0.6);
+            hfx.ring(m.pos, '#ffffff', 0.4, 4, 0.45, { opacity: 0.6 });
+          },
+        });
         m.cd.roar = 14;
         bubble(m, 'Roar', true);
         ping(m.pos);
@@ -592,27 +618,44 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
     if (m.cd.heal <= 0 && worst && wf < 0.8) {
       const dist = Math.hypot(worst.pos.x - m.pos.x, worst.pos.z - m.pos.z);
       if (dist < 11) {
+        // The heal leaves at the cast's moment (src/hero-anim.js), from the staff or the hand.
+        const glow = m.hero.rig.glowColor;
+        m.faceAt = worst;
+        m.faceT = 0.6;
         if (C.heal === 'orb') {
-          launch('orb', m.pos, worst, () => {
-            heal(worst, 14, m);
-            if (worst.isAlly) {
-              worst.hot = 4 * party.rules.allyHeal;
-              worst.hotT = 3;
-            } else party.hotPlayer(4 * party.rules.allyHeal, 3, worst);
-          }, '#c9f5b0');
+          m.anim.play('cast', {
+            hit: () => launch('orb', m.hero.rig.at('cast', _at), worst, () => {
+              heal(worst, 14, m);
+              hfx.healed(worst.pos, glow, true);
+              if (worst.isAlly) {
+                worst.hot = 4 * party.rules.allyHeal;
+                worst.hotT = 3;
+              } else party.hotPlayer(4 * party.rules.allyHeal, 3, worst);
+            }, '#c9f5b0'),
+          });
           m.cd.heal = 1.8;
         } else if (C.heal === 'shield') {
-          if (worst.isAlly) worst.shield = Math.max(worst.shield, 25 * party.rules.allyHeal);
-          else party.shieldPlayer(25 * party.rules.allyHeal, worst);
-          heal(worst, 8, m);
-          ping(worst.pos, '#d9d4ff');
+          m.anim.play('cast', {
+            hit: () => {
+              if (worst.isAlly) worst.shield = Math.max(worst.shield, 25 * party.rules.allyHeal);
+              else party.shieldPlayer(25 * party.rules.allyHeal, worst);
+              heal(worst, 8, m);
+              ping(worst.pos, '#d9d4ff');
+              hfx.notes(m.hero.rig.at('cast', _at), [glow, '#f0c860', '#ffffff'], 4);
+              hfx.bubble(worst, glow);
+              hfx.healed(worst.pos, glow);
+            },
+          });
           m.cd.heal = 3.2;
         } else {
           const at = worst.pos.clone();
-          launch('potion', m.pos, at, () => {
-            for (const a of all) if (Math.hypot(a.pos.x - at.x, a.pos.z - at.z) < 2.6) heal(a, 18, m);
-            party.fx?.burst(new THREE.Vector3(at.x, 0.4, at.z), '#d8f5a0', 14, { speed: 3, up: 2, size: 0.1, life: 0.5 });
-          }, '#e9e0b0');
+          m.anim.play('cast', {
+            hit: () => launch('potion', m.hero.rig.at('cast', _at), at, () => {
+              for (const a of all) if (Math.hypot(a.pos.x - at.x, a.pos.z - at.z) < 2.6 && heal(a, 18, m) > 0) hfx.healed(a.pos, glow);
+              party.fx?.burst(new THREE.Vector3(at.x, 0.4, at.z), '#d8f5a0', 14, { speed: 3, up: 2, size: 0.1, life: 0.5 });
+              hfx.ring(at, glow, 0.4, 2.6, 0.45);
+            }, '#e9e0b0'),
+          });
           m.cd.heal = 2.4;
         }
         if (worst.isPlayer && Math.random() < 0.15) say(m, 'heal');
@@ -624,20 +667,30 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       if (hurt.length >= 2) {
         m.cd.ring = 11;
         const c = hurt.reduce((v, a) => v.add(a.pos), new THREE.Vector3()).multiplyScalar(1 / hurt.length);
-        party.rings.push({ x: c.x, z: c.z, t: 4, healer: m });
-        ping(c, '#c9f5b0');
+        m.anim.play('ring', {
+          hit: () => {
+            party.rings.push({ x: c.x, z: c.z, t: 4, healer: m });
+            hfx.zone(c.x, c.z, 3, 4, '#c9f5b0');
+            ping(c, '#c9f5b0');
+          },
+        });
       }
     }
     // Chip damage when nothing needs healing.
     if (m.cd.bolt <= 0 && wf > 0.85 && foes.length) {
       const e = (focus && focus.e && !focus.e.dead ? focus.e : null) || nearest(foes, m.pos);
       if (e && Math.hypot(e.pos.x - m.pos.x, e.pos.z - m.pos.z) < 10) {
-        launch('bolt', m.pos, e, () => {
-          if (!e.dead && !(e.dying >= 0)) {
-            party.hitEnemy(e, 0.6, m);
-            addThreat(e, m, 0.6);
-          }
-        }, CLASSES[m.cls].trim);
+        m.faceAt = e;
+        m.faceT = 0.45;
+        m.anim.play('bolt', {
+          hit: () => launch('bolt', m.hero.rig.at('tip', _at), e, () => {
+            if (!e.dead && !(e.dying >= 0)) {
+              party.hitEnemy(e, 0.6, m);
+              addThreat(e, m, 0.6);
+              hfx.pop(_at.set(e.pos.x, 0.7, e.pos.z), CLASSES[m.cls].trim, 0.3);
+            }
+          }, CLASSES[m.cls].trim),
+        });
         m.cd.bolt = 1.7;
       }
     }
@@ -676,6 +729,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         if (h.rez >= PARTY.reviveTime) {
           h.rez = 0;
           party.revivePlayer(PARTY.reviveHp, h);
+          hfx.revived(h.pos);
           if (rescuer.isAlly) say(rescuer, 'reviving');
         }
       } else if (h.rez) h.rez = Math.max(0, h.rez - dt * 0.5);
@@ -708,6 +762,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
             m.rez = 0;
             m.hp = m.maxHp * PARTY.reviveHp;
             m.invuln = 1.2;
+            hfx.revived(m.pos);
             say(m, 'thanks', true);
             if (byPlayer) emote(m, 'bow');
           } else if (m.downT <= 0) m.out = true;
@@ -760,7 +815,9 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
       if (pd > playR - m.r) m.pos.multiplyScalar((playR - m.r) / pd);
       // Face the target while fighting, else the way we walk.
       const face = m.role === 'tank' && m.target ? m.target.pos : null;
+      m.faceT -= dt;
       if (face) m.yaw = Math.atan2(face.x - m.pos.x, face.z - m.pos.z);
+      else if (m.faceT > 0 && m.faceAt) m.yaw = Math.atan2(m.faceAt.pos.x - m.pos.x, m.faceAt.pos.z - m.pos.z); // turned to whoever the spell is for
       else if (m.vel.lengthSq() > 0.3) m.yaw = Math.atan2(m.vel.x, m.vel.z);
       // Tank swings.
       if (m.role === 'tank' && m.target && m.cd.atk <= 0) {
@@ -768,11 +825,22 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         const reach = (e.r || 0.6) + 1.15;
         if (!e.dead && !(e.dying >= 0) && Math.hypot(e.pos.x - m.pos.x, e.pos.z - m.pos.z) < reach) {
           m.cd.atk = C.atk;
-          m.swing = 1;
           const dmg = C.dmg * (1 + 0.1 * (tier - 1));
-          party.hitEnemy(e, dmg, m, C.knock ? tmp2.set(e.pos.x - m.pos.x, 0, e.pos.z - m.pos.z).normalize().multiplyScalar(C.knock) : null);
-          addThreat(e, m, dmg * 3 * party.rules.hold);
-          if (C.leech) heal(m, C.leech, null);
+          // The blow lands when the swing does (src/hero-anim.js), if the creature is
+          // still there to be hit.
+          m.anim.play('attack', {
+            hit: () => {
+              const dx = e.pos.x - m.pos.x;
+              const dz = e.pos.z - m.pos.z;
+              const d = Math.hypot(dx, dz) || 1;
+              if (e.dead || e.dying >= 0 || d > reach + 1) return;
+              const er = (e.r || 0.6) * 0.7;
+              hfx.pop(_at.set(e.pos.x - (dx / d) * er, 0.65, e.pos.z - (dz / d) * er), '#fff0b8', 0.5 + (C.knock ? 0.2 : 0));
+              party.hitEnemy(e, dmg, m, C.knock ? tmp2.set(dx, 0, dz).normalize().multiplyScalar(C.knock) : null);
+              addThreat(e, m, dmg * 3 * party.rules.hold);
+              if (C.leech) heal(m, C.leech, null);
+            },
+          });
         }
       }
       // Reviving pose.
@@ -804,6 +872,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         continue;
       }
       s.mesh.position.addScaledVector(tmp, Math.min(1, (s.speed * dt) / d));
+      if (Math.random() < dt * 45) hfx.shape('star', s.mesh.position, _zero, s.color, 0.07, 0.3, { spin: 3 });
       if (s.kind === 'potion') s.mesh.position.y += Math.sin(Math.min(1, s.t * 2) * Math.PI) * dt * 3;
     }
     for (let i = pings.length - 1; i >= 0; i--) {
@@ -818,30 +887,36 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         pings.splice(i, 1);
       }
     }
+    hfx.update(dt);
   }
 
+  // Motion lives in src/hero-anim.js. This says what the hero is doing: how fast it
+  // goes, where it faces, what it looks at, and whether it kneels over someone.
+  const animState = { vx: 0, vz: 0, yaw: 0, down: false, combat: false, channel: false, look: null };
   function animate(m, dt) {
-    const { body, hand, ring } = m.hero;
-    m.hero.g.rotation.y = m.yaw;
-    const sp = Math.hypot(m.vel.x, m.vel.z);
-    m.walk = (m.walk || 0) + dt * sp * 2.2;
-    m.swing = Math.max(0, m.swing - dt * 4);
-    const downK = m.down ? 1 : 0;
-    m.lie = (m.lie || 0) + (downK - (m.lie || 0)) * Math.min(1, dt * 8);
-    body.rotation.x = -m.lie * 1.45;
-    body.position.y = Math.abs(Math.sin(m.walk)) * 0.07 * (1 - m.lie) + m.lie * 0.25;
-    body.rotation.z = Math.sin(m.walk) * 0.05;
-    hand.rotation.x = -Math.sin(m.swing * Math.PI) * 1.8;
-    if (m.emoteAnim > 0) {
-      m.emoteAnim -= dt;
-      if (m.emoteKind === 'dance') body.rotation.y = Math.sin(m.emoteAnim * 10) * 0.6;
-      else if (m.emoteKind === 'bow') body.rotation.x = -Math.sin(Math.min(1, m.emoteAnim) * Math.PI) * 0.6;
-      else if (m.emoteKind === 'wave' || m.emoteKind === 'cheer') hand.rotation.z = (Math.sin(m.emoteAnim * 14) * 0.6 + 0.8) * (m.hero.side || 1);
-    } else {
-      body.rotation.y = 0;
-      hand.rotation.z = 0;
+    const st = animState;
+    st.vx = m.vel.x;
+    st.vz = m.vel.z;
+    st.yaw = m.yaw;
+    st.down = m.down;
+    const rez = !m.down && m.rezTarget && Math.hypot(m.rezTarget.pos.x - m.pos.x, m.rezTarget.pos.z - m.pos.z) < PARTY.reviveRange ? m.rezTarget : null;
+    st.channel = !!rez;
+    const tgt = m.target && !m.target.dead && !(m.target.dying >= 0) ? m.target : null;
+    st.combat = m.role === 'tank' ? !!tgt && Math.hypot(tgt.pos.x - m.pos.x, tgt.pos.z - m.pos.z) < 6 : (party.enemies || []).some((e) => !e.dead && !(e.dying >= 0) && !e.practice);
+    let look = rez || (m.faceT > 0 ? m.faceAt : null) || tgt;
+    if (!look) {
+      const h = nearest(hunters.filter((x) => !x.downed), m.pos);
+      if (h && Math.hypot(h.pos.x - m.pos.x, h.pos.z - m.pos.z) < 6) look = h;
     }
-    ring.material.opacity = m.down ? 0.25 + Math.sin(time * 6) * 0.15 : 0.55;
+    st.look = look ? look.pos : null;
+    m.anim.update(dt, st);
+    // Light flows from the staff to the one being picked up.
+    if (rez && (m.moteT -= dt) <= 0) {
+      m.moteT = 0.07;
+      m.hero.rig.at('tip', _at);
+      hfx.shape('star', _at, tmp2.set((Math.random() - 0.5) * 2, 1.2, (Math.random() - 0.5) * 2), m.hero.rig.glowColor || '#bff8ff', 0.08, 0.55, { home: new THREE.Vector3(rez.pos.x, 0.4, rez.pos.z), pull: 26, drag: 3 });
+    }
+    m.hero.ring.material.opacity = m.down ? 0.25 + Math.sin(time * 6) * 0.15 : 0.55;
   }
 
   // HUD bits: bars above heads, name tags, frames.
@@ -902,6 +977,7 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
         m.out = false;
         m.rez = 0;
         m.hp = m.maxHp * 0.5;
+        hfx.revived(m.pos);
       } else m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.3);
       m.shield = 0;
     }
@@ -965,10 +1041,24 @@ export function createParty({ scene, S, camera, hudEl, active = true }) {
   }
 
   const party = {
-    active, members, rings: [], enemies: null, fx: null,
+    active, members, rings: [], enemies: null, fx: null, cast: null,
     reset, update, updateHud, targetFor, ctxFor, addThreat, damage, areaHit, segHit, contact, tryDownPlayer, order,
     onWaveClear, onGuardian, onGuardianKill, onPerfectKill, onEnd, setChat, setActive, setHunters, hpMul,
     get chatOn() { return chatOn; },
+    // Tuning panel: how the heroes move and how much their effects throw off.
+    gui(root) {
+      const f = root.addFolder('Hero motion');
+      f.add(HERO_ANIM, 'cadence', 0.6, 1.6, 0.05);
+      f.add(HERO_ANIM, 'bob', 0, 2, 0.05);
+      f.add(HERO_ANIM, 'lean', 0, 2, 0.05);
+      f.add(HERO_ANIM, 'swing', 0, 2, 0.05);
+      f.add(HERO_ANIM, 'spring', 0, 2, 0.05);
+      f.add(HERO_ANIM, 'turn', 4, 30, 1);
+      f.add(HERO_FX, 'amount', 0, 2, 0.1);
+      f.add(HERO_FX, 'trail', 0, 0.4, 0.01);
+      f.close();
+      return f;
+    },
     // The tier's rules that reach the party, set by main.js for each run.
     rules: { hurt: 1, allyHeal: 1, pickups: Infinity, hold: 1 },
     pickupsLeft: (h = hunters[0]) => Math.max(0, party.rules.pickups - (pickups.get(h) || 0)),

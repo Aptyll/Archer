@@ -31,6 +31,7 @@ npm run firstlook  # pictures of what a new player sees, title to win card, on o
 npm run mood     # the light follows the run: morning to dusk over the waves, a hush for guardians, a calm after a wave
 npm run abilities # one scripted check per ability, the shared rules, choosing, the real keys and the skill book
 npm run worlds   # past level ten: the bird's flight, the world swap, the chop objective, levels 11 to 21
+npm run heroes   # the party heroes' motion: one skinned body each, every action reaches its moment once, blows land with the swing
 ```
 
 `npm run smoke` takes a few seconds and exits 1 when the game is broken (page error,
@@ -209,6 +210,17 @@ should be inked is its own shape or has a hard edge. Smooth shading keeps a roun
 one part however few triangles it has. A custom vertex shader is not seen by this pass
 (it draws with its own material), as before.
 
+`npm run heroes` checks the party heroes' motion (`src/hero-anim.js`) where nobody can
+watch it: each of the six classes is one skinned body, a hero that follows the ranger
+moves its legs, every action of every class reaches its moment exactly once and leaves
+no broken bone, a second action started over the first loses neither moment, a tank's
+blow and a healer's spell land at the swing's moment and not at its start, a hero who
+falls drops the blow it was swinging, lies down and gets up when picked up, and new
+parties leave nothing behind in the scene. Run it when you change a clip, the rig, or
+how the party starts an action. It cannot say whether the motion looks good: watch
+`/tools/heroes.html` under `npm run dev` for that (`?move=4.8`, `?play=attack&every=1.4`,
+`?down=1`).
+
 ## Landing work
 
 - There is no CI (Noah, 7 December: he does not want it). GitHub only builds and deploys
@@ -284,8 +296,10 @@ one part however few triangles it has. A custom vertex shader is not seen by thi
 | `src/journey.js`, `src/journey.css` | The flight between worlds, on game time: the bird calls, lands, everyone hops on, it lifts off, a loading card names the next world (the swap happens under it), it lands there, everyone hops off. Black bars, fog of war lifted, wider camera, nobody can be hurt. Enter or confirm skips. Values in `JOURNEY` (panel: Worlds). Presentation only: the game hands it actors and a `load()` |
 | `src/bird.js` | Looks and wing motion of the great bird: three candidate looks while Noah chooses (`owl`, the default, `jay`, `wren`; `?bird=`), seats on its back. View them at `/tools/bird.html` under `npm run dev` |
 | `src/layout.js` | The arena's size (`GLADE_R`, `PLAY_R`; never hard-code them) and the hand-placed cover table: where each tree, stump, boulder and fallen log stands and what it is for. Data only. Run `npm run layout` after editing it |
-| `src/archer.js` | Ranger model and animation, in the Storybook proportions Noah picked (7 December): a big head, a broad short body, short sturdy legs. Parts come from `src/ranger-parts.js`, the look from a loadout (`src/loadout.js`) |
-| `src/hero-parts.js` | Looks only for the six party classes (Shieldbearer, Thornknight, Stonefist, Hedge Druid, Songweaver, Herbalist), Storybook style: each hero is baked into one painted mesh for the body, one for the weapon arm and one unlit mesh for what glows. `heroLook(S, classId)`. View them at `/tools/heroes.html` under `npm run dev` |
+| `src/archer.js` | Ranger model and animation, in the Storybook proportions Noah picked (7 December): a big head, a broad short body, short sturdy legs. Parts come from `src/ranger-parts.js`, the look from a loadout (`src/loadout.js`). A ranger who is down in a party lies down (the fall pose) until picked up |
+| `src/hero-parts.js` | Looks only for the six party classes (Shieldbearer, Thornknight, Stonefist, Hedge Druid, Songweaver, Herbalist), Storybook style. A hero is built from loose pieces, each tagged with the bone it follows (`B('head')`), then baked into ONE skinned mesh plus one unlit skinned mesh for what glows, so twenty joints cost what a statue did. `heroLook(S, classId)` returns the root, the rig (bones, anchors such as the weapon's tip) and `dispose`. View them at `/tools/heroes.html` under `npm run dev` |
+| `src/hero-anim.js` | Motion for the party heroes, put together every frame from layers: a walk that becomes a run timed by the ground covered, lean and turn, breathing and blinking, a ready stance, one hand-keyed clip per action and class (`CLIPS`: attacks, taunt, roar, casts, emotes), a flinch, falling and lying down, getting up, and loose ends on springs. `anim.play(name, { hit })` calls `hit` at the clip's moment: the party's blows and spells land there, not at the start. Values in `HERO_ANIM` (panel: Hero motion). The play camera looks down from above, so poses keep the head up |
+| `src/hero-fx.js` | Effects for the heroes, unlit on layer 1 (one draw each, no shadow, no ink): instanced flat shapes that face the camera (sparkles, plus signs, music notes), a ribbon behind a swung weapon, a star where a blow lands, rings, a shield bubble, a healing circle. `HERO_FX.amount` scales them |
 | `src/enemies.js`, `src/slime.js`, `src/beasts.js` | Slimes, mossy golem, thorn spitter, tusk boar, bark beetle |
 | `src/creature-parts.js` | Looks only for every creature (slimes, golem, spitter, boar, beetle, guardians): merged, vertex painted meshes and their materials, all in the simple round style Noah chose. View them at `/tools/creatures.html` under `npm run dev` |
 | `src/trial.js` | The first world's ten levels (the wave table; `waveAt(level)` reads any world's), how hard it is (`RULES`: creature damage and health, teammate healing, how well the tank holds creatures, pick-ups per run, healing between waves; panel: Trial rules), tiers that add one rule each, and per-tier bests. Trial I is meant to be a real challenge from the first wave (Noah, 7 December) |
@@ -307,7 +321,7 @@ one part however few triangles it has. A custom vertex shader is not seen by thi
 | `src/trialtrack.js` | The trial track: a bead per wave, diamonds for guardians, the current wave as a ring with one segment per creature, a sweep for the rest between waves. It shows under the wave banner between waves and as a wave begins, then leaves |
 | `src/edge-arrows.js` | Arrows on the screen edge that point at creatures in sight but out of view. They respect the fog of war; `EDGE` holds the switches (tuning panel, Edge arrows) |
 | `src/guardians.js` | Named guardians and the guardian bar |
-| `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. It treats hunters (humans) and bots alike as actors: a second hunter takes one bot's place, and its rules run for two hunters even with no bots. Bots are off under `?test=1` unless `?party=1`; `?party=0` turns them off |
+| `src/party.js`, `src/party.css` | Co-op party: two randomized AI heroes (tank, healer) per run, threat tables, telegraph-reading bots, downed and revive, orders 1 to 3, pings, emotes, chat lines. It treats hunters (humans) and bots alike as actors: a second hunter takes one bot's place, and its rules run for two hunters even with no bots. Bots are off under `?test=1` unless `?party=1`; `?party=0` turns them off. It tells each hero's motion what the hero is doing (`animate`) and starts actions with `m.anim.play`; `party.cast = { tank, healer }` before `reset` picks the classes for a still or a clip |
 | `src/gear.js`, `src/gearui.js` | Gear: six slots, item level, rarity, effects, guardian chests, final chest, gear screen (I), saved as `archer-gear`. Off under `?test=1` unless `?gear=1` |
 | `src/perks.js` | Perks: pick 1 of 3 after every cleared wave, for this run only, shared by every hunter (Split Arrows, Sunfire Tips, Seedburst, Keen Edge, Quickdraw, Ricochet, Heartpiercer, Heartwood, Sap Drinker, Fleet Foot, Moss Ward). Hooks sit next to the gear hooks in main.js; stats fold into `applyGear`. The pick waits for any chest and pauses the run. Off under `?test=1` unless `?perks=1`. No orange-red: fire is white-gold |
 | `src/audio.js` | Synthesized sound effects and the mix (WebAudio, no sample files). Buses: `master` (the Volume setting, M mutes), `sfxBus` and `musicBus` (Effects and Music, `sfx.setBus`, kept in `archer-mix`), a limiter, one shared echo. Loud moments duck the music (`sfx.duck`), a pause muffles it. A cue takes a `pos` to be panned and softened by distance. Cues: the bow by draw level (`release`), hits by kind (`hit`: clean, full draw, perfect, weak point, guard chip, opening, deflect), `pop`, `slam`, creature tells (`tell`), `down`, `revive`, `chest`, `loot`, menu sounds (`ui`). Values in `SOUND` (panel: Sound, with a button per cue). An envelope's gain must start at 0 (`g.gain.value = 0`) or its first sample leaks at full level |
@@ -342,6 +356,7 @@ one part however few triangles it has. A custom vertex shader is not seen by thi
 | `share/`, `tools/share.mjs` | What a shared link and a phone's home screen show: `share/og.jpg` (the title shot at 1200 x 630, named in the `og:` tags of `index.html` by the live site's full address) and `share/icon-180.png`. `vite.config.js` copies the folder into the build unchanged, so the address also works when the raw source is served. `npm run share` renders the picture again; do it when the title or the hunter's look changes |
 | `tools/opening.mjs` | Opening check (`npm run opening`, about 40 s, run by hand): title, begin, staged HUD, restart, that no shader is built between the title and the first creature, the ending shot (camera in, creatures off the body, the card a moment later, restart hands the camera back) and the way back to the title |
 | `tools/abilities.mjs` | Ability check: a staged scene per ability, the shared and choosing rules, the real keys, the skill book, the end card |
+| `tools/heroes.mjs` | Hero motion check: the six party heroes' rig, actions and their moments, falling and getting up |
 | `tools/bots.mjs` | Seeded bots that play the trial and report balance numbers |
 | `tools/playtest.mjs`, `tools/shots.mjs` | Longer bot run with a screenshot, style renders |
 
